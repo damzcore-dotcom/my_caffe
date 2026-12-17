@@ -34,7 +34,7 @@ const ADMIN_NAV = [
   { href: "/dashboard/landing", label: "Tampilan Landing Page", icon: Palette },
   { href: "/dashboard/menus", label: "Kelola Menu & Harga", icon: UtensilsCrossed },
   { href: "/dashboard/inventory", label: "Kelola Stok Bahan", icon: Package },
-  { href: "/dashboard/tables", label: "Denah Meja & Booking", icon: MapPin },
+  { href: "/dashboard/tables", label: "Denah & Layout Meja", icon: MapPin },
   { href: "/dashboard/receipt", label: "Tampilan Struk", icon: Receipt },
   { href: "/dashboard/settings", label: "Pengaturan & Payment", icon: Settings },
   { href: "/pos", label: "Layar Kasir (POS)", icon: CreditCard },

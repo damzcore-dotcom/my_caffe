@@ -12,7 +12,9 @@ import {
   Coffee,
   DoorOpen,
   LayoutDashboard,
+  LayoutGrid,
   LogOut,
+  Map as MapIcon,
   MapPin,
   Minus,
   Plus,
@@ -22,6 +24,7 @@ import {
   Search,
   Send,
   Split,
+  Star,
   Trash2,
   UserCheck,
   Users,
@@ -35,7 +38,9 @@ import {
   WS_BASE,
 } from "@/lib/api";
 import type {
+  BranchFloorLayoutResponse,
   CafeTable,
+  FloorLandmark,
   Order,
   Payment,
   PublicMenuItem,
@@ -50,6 +55,7 @@ import {
   ThermalReceiptModal,
   type ThermalReceiptData,
 } from "@/components/ThermalReceipt";
+import { FloorPlanCanvas } from "@/components/FloorPlanCanvas";
 
 interface PosCartItem {
   menu: PublicMenuItem;
@@ -90,7 +96,13 @@ function CashierPosContent({
   const [menuItems, setMenuItems] = useState<PublicMenuItem[]>([]);
   const [categories, setCategories] = useState<string[]>(["Semua"]);
   const [selectedCategory, setSelectedCategory] = useState("Semua");
+  const [compactGrid, setCompactGrid] = useState<boolean>(true);
+  const [bestSellerOnly, setBestSellerOnly] = useState<boolean>(false);
   const [tables, setTables] = useState<CafeTable[]>([]);
+  const [landmarks, setLandmarks] = useState<FloorLandmark[]>([]);
+  const [floorNames, setFloorNames] = useState<string[]>([]);
+  const [pickerFloor, setPickerFloor] = useState<string>("Area Joglo Utama & Indoor");
+  const [pickerView, setPickerView] = useState<"map" | "grid">("map");
   const [shift, setShift] = useState<Shift | null>(null);
   const [mode, setMode] = useState<"dine_in" | "takeaway" | "booking_preorder">("dine_in");
 
@@ -134,16 +146,23 @@ function CashierPosContent({
 
   const loadPosData = useCallback(async () => {
     try {
-      const [menuRes, tablesRes, shiftRes] = await Promise.all([
+      const [menuRes, layoutRes, shiftRes] = await Promise.all([
         apiFetch<{ categories: string[]; items: PublicMenuItem[] }>(
           `/public/${DEFAULT_CAFE_SLUG}/purwakarta/menu`
         ),
-        apiFetch<CafeTable[]>(`/branches/${BRANCH_KEMANG_ID}/tables`),
+        apiFetch<BranchFloorLayoutResponse>(`/branches/${BRANCH_KEMANG_ID}/floor-layout`),
         apiFetch<Shift | null>(`/branches/${BRANCH_KEMANG_ID}/shifts/current`),
       ]);
       setCategories(["Semua", ...menuRes.categories]);
       setMenuItems(menuRes.items);
-      setTables(tablesRes);
+      setTables(layoutRes.tables);
+      setLandmarks(layoutRes.landmarks);
+      setFloorNames(layoutRes.floors);
+      if (layoutRes.floors.length > 0) {
+        setPickerFloor((prev) =>
+          layoutRes.floors.includes(prev) ? prev : layoutRes.floors[0]
+        );
+      }
       setShift(shiftRes);
       if (shiftRes) setActualCashInput(String(shiftRes.expected_cash));
     } catch {
@@ -200,13 +219,22 @@ function CashierPosContent({
   const selectedTable = tables.find((t) => t.id === selectedTableId) || null;
   const needsTable = mode !== "takeaway";
 
+  const categoryCounts = useMemo(() => {
+    const map: Record<string, number> = { Semua: menuItems.length };
+    for (const item of menuItems) {
+      map[item.category] = (map[item.category] || 0) + 1;
+    }
+    return map;
+  }, [menuItems]);
+
   const filteredItems = useMemo(() => {
     return menuItems.filter((item) => {
       const catOk = selectedCategory === "Semua" || item.category === selectedCategory;
+      const favOk = !bestSellerOnly || item.is_best_seller;
       const q = search.trim().toLowerCase();
-      return catOk && (!q || item.name.toLowerCase().includes(q));
+      return catOk && favOk && (!q || item.name.toLowerCase().includes(q));
     });
-  }, [menuItems, selectedCategory, search]);
+  }, [menuItems, selectedCategory, bestSellerOnly, search]);
 
   function addOrStep(menu: PublicMenuItem, delta: number) {
     if (!menu.is_available && delta > 0) return;
@@ -487,9 +515,9 @@ function CashierPosContent({
   }
 
   return (
-    <div className="flex min-h-screen flex-col overflow-x-hidden bg-[#FDFCF6] pb-20 text-[#1F3A2B] lg:pb-0">
+    <div className="flex min-h-screen flex-col overflow-x-hidden bg-[#FDFCF6] pb-20 text-[#1F3A2B] lg:h-screen lg:overflow-hidden lg:pb-0">
       {/* Vibrant Matcha Header */}
-      <header className="bg-[#5D9668] px-4 py-3 text-white shadow-sm">
+      <header className="shrink-0 bg-[#5D9668] px-4 py-2.5 text-white shadow-sm">
         <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-[#477A52] shadow-xs">
@@ -571,7 +599,7 @@ function CashierPosContent({
       </header>
 
       {toast && (
-        <div className="border-b border-[#F5DF98] bg-[#FEF5D4] px-4 py-2 text-center text-xs font-bold text-[#1F3A2B]">
+        <div className="shrink-0 border-b border-[#F5DF98] bg-[#FEF5D4] px-4 py-1.5 text-center text-xs font-bold text-[#1F3A2B]">
           {toast}
           <button onClick={() => setToast(null)} className="ml-4 underline">
             Tutup
@@ -581,7 +609,7 @@ function CashierPosContent({
 
       {/* Mandatory Table Banner if Dine-In/Booking and table not chosen yet */}
       {needsTable && !selectedTable && (
-        <div className="border-b-2 border-[#EE6C4D] bg-[#FCE4E4] px-4 py-2.5 text-center text-xs font-extrabold text-[#DC2626]">
+        <div className="shrink-0 border-b-2 border-[#EE6C4D] bg-[#FCE4E4] px-4 py-2 text-center text-xs font-extrabold text-[#DC2626]">
           <span className="inline-flex items-center gap-1.5">
             <AlertTriangle className="h-4 w-4" />
             Langkah 1 Wajib: Pilih meja tamu terlebih dahulu agar pesanan tidak salah meja!
@@ -595,83 +623,144 @@ function CashierPosContent({
         </div>
       )}
 
-      {/* Split Workspace */}
-      <div className="mx-auto grid w-full max-w-[1600px] flex-1 gap-4 p-4 lg:grid-cols-12">
-        <section className="flex flex-col lg:col-span-8">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="relative min-w-[220px] flex-1">
-              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#5D9668]" />
-              <input
-                type="text"
-                placeholder="Cari menu cepat..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="w-full rounded-xl border border-[#DCE7DD] bg-white py-2.5 pl-10 pr-3 text-sm focus:border-[#5D9668] focus:outline-none"
-              />
+      {/* Fixed-Viewport Split Workspace (No More Endless Page Scrolling!) */}
+      <div className="mx-auto grid w-full max-w-[1600px] flex-1 gap-3 p-3 lg:min-h-0 lg:grid-cols-12 lg:overflow-hidden">
+        <section className="flex flex-col lg:col-span-8 lg:min-h-0">
+          {/* Sticky Search + Quick Filter Bar */}
+          <div className="shrink-0 space-y-2 rounded-2xl border border-[#DCE7DD] bg-white p-2.5 shadow-2xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative min-w-[200px] flex-1">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#5D9668]" />
+                <input
+                  type="text"
+                  placeholder="Cari menu cepat (ketik nama kopi/makanan)..."
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  className="w-full rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] py-2 pl-9 pr-8 text-xs font-semibold focus:border-[#5D9668] focus:bg-white focus:outline-none"
+                />
+                {search && (
+                  <button
+                    onClick={() => setSearch("")}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#5C7265] hover:text-[#1F3A2B]"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+
+              <button
+                onClick={() => setBestSellerOnly((v) => !v)}
+                className={`inline-flex items-center gap-1 rounded-xl border px-3 py-2 text-xs font-extrabold transition ${
+                  bestSellerOnly
+                    ? "border-[#F59E0B] bg-[#FEF5D4] text-[#92400E]"
+                    : "border-[#DCE7DD] bg-[#FDFCF6] text-[#5C7265] hover:bg-[#E5F3E7]"
+                }`}
+              >
+                <Star className={`h-3.5 w-3.5 ${bestSellerOnly ? "fill-[#F59E0B] text-[#F59E0B]" : ""}`} />
+                Favorit
+              </button>
+
+              <button
+                onClick={() => setCompactGrid((v) => !v)}
+                title="Ubah kerapatan grid menu"
+                className="inline-flex items-center gap-1 rounded-xl border border-[#B8DABF] bg-[#E5F3E7]/70 px-3 py-2 text-xs font-extrabold text-[#1F3A2B] hover:bg-[#E5F3E7]"
+              >
+                <LayoutGrid className="h-3.5 w-3.5 text-[#5D9668]" />
+                {compactGrid ? "Mode Padat" : "Mode Besar"}
+              </button>
+
+              <span className="hidden rounded-lg bg-[#FDFCF6] px-2.5 py-1.5 text-[11px] font-extrabold text-[#5C7265] sm:inline-block">
+                {filteredItems.length} menu
+              </span>
             </div>
 
-            <div className="flex gap-1.5 overflow-x-auto">
+            {/* Clean Category Pills with Counts */}
+            <div className="flex flex-wrap gap-1.5 max-h-[72px] overflow-y-auto pr-0.5">
               {categories.map((cat) => (
                 <button
                   key={cat}
                   onClick={() => setSelectedCategory(cat)}
-                  className={`shrink-0 rounded-full border px-4 py-2 text-xs font-bold transition ${
+                  className={`shrink-0 rounded-full border px-3 py-1 text-[11px] font-bold transition ${
                     selectedCategory === cat
-                      ? "border-[#5D9668] bg-[#5D9668] text-white"
-                      : "border-[#B8DABF] bg-[#E5F3E7]/60 text-[#1F3A2B] hover:bg-[#E5F3E7]"
+                      ? "border-[#5D9668] bg-[#5D9668] text-white shadow-2xs"
+                      : "border-[#B8DABF] bg-[#E5F3E7]/50 text-[#1F3A2B] hover:bg-[#E5F3E7]"
                   }`}
                 >
-                  {cat}
+                  {cat}{" "}
+                  <span className={selectedCategory === cat ? "text-[#E5F3E7]" : "text-[#5C7265]"}>
+                    ({categoryCounts[cat] || 0})
+                  </span>
                 </button>
               ))}
             </div>
           </div>
 
-          <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {/* Independently Scrollable Compact Menu Grid */}
+          <div
+            className={`mt-2.5 grid gap-2.5 lg:flex-1 lg:min-h-0 lg:content-start lg:overflow-y-auto lg:pr-1 ${
+              compactGrid
+                ? "grid-cols-2 sm:grid-cols-3 xl:grid-cols-4"
+                : "grid-cols-1 sm:grid-cols-2 xl:grid-cols-3"
+            }`}
+          >
             {filteredItems.map((item) => {
               const inCart = cart.find((c) => c.menu.id === item.id)?.quantity || 0;
               return (
                 <div
                   key={item.id}
                   onClick={() => addOrStep(item, 1)}
-                  className={`cursor-pointer rounded-2xl border-2 bg-white p-3 transition hover:shadow-md ${
+                  className={`cursor-pointer rounded-2xl border-2 bg-white transition hover:shadow-md ${
+                    compactGrid ? "p-2.5" : "p-3"
+                  } ${
                     inCart > 0
                       ? "border-[#EE6C4D] bg-[#FEF5D4]/35"
                       : "border-[#DCE7DD] hover:border-[#5D9668]"
                   } ${!item.is_available ? "opacity-50" : ""}`}
                 >
-                  <div className="flex gap-3">
+                  <div className="flex items-start gap-2.5">
                     <img
                       src={item.image_url}
                       alt={item.name}
-                      className="h-16 w-16 shrink-0 rounded-xl object-cover"
+                      className={`${
+                        compactGrid ? "h-12 w-12" : "h-16 w-16"
+                      } shrink-0 rounded-xl object-cover`}
                     />
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-extrabold">{item.name}</p>
-                      <p className="tabular-nums mt-0.5 text-sm font-extrabold text-[#EE6C4D]">
+                      <p
+                        className={`line-clamp-2 font-extrabold leading-snug ${
+                          compactGrid ? "text-xs" : "text-sm"
+                        }`}
+                      >
+                        {item.name}
+                      </p>
+                      <p
+                        className={`tabular-nums mt-0.5 font-extrabold text-[#EE6C4D] ${
+                          compactGrid ? "text-xs" : "text-sm"
+                        }`}
+                      >
                         {formatRp(item.price)}
                       </p>
-                      <div className="mt-1 flex items-center justify-between text-[11px]">
+                      <div className="mt-1 flex items-center justify-between gap-1 text-[10px]">
                         <span
-                          className={`font-bold ${
+                          className={`truncate font-bold ${
                             (item.stock_portion ?? 20) <= 10
                               ? "text-[#D97706]"
                               : "text-[#2F855A]"
                           }`}
                         >
                           {item.is_available
-                            ? `Sisa ${item.stock_portion ?? "∞"} porsi`
+                            ? `Sisa ${item.stock_portion ?? "∞"}`
                             : "Habis"}
                         </span>
                         {inCart > 0 && (
                           <div
                             onClick={(e) => e.stopPropagation()}
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-[#5D9668] px-1.5 py-0.5 text-white"
+                            className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#5D9668] px-1.5 py-0.5 text-white"
                           >
                             <button onClick={() => addOrStep(item, -1)}>
                               <Minus className="h-3 w-3" />
                             </button>
-                            <span className="tabular-nums px-1 text-xs font-extrabold">
+                            <span className="tabular-nums px-0.5 text-[11px] font-extrabold">
                               {inCart}
                             </span>
                             <button onClick={() => addOrStep(item, 1)}>
@@ -685,15 +774,31 @@ function CashierPosContent({
                 </div>
               );
             })}
+            {filteredItems.length === 0 && (
+              <div className="col-span-full flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#B8DABF] bg-white py-12 text-center text-xs text-[#5C7265]">
+                <Search className="h-7 w-7 text-[#B8DABF]" />
+                <p className="mt-2 font-bold">Menu tidak ditemukan</p>
+                <button
+                  onClick={() => {
+                    setSearch("");
+                    setSelectedCategory("Semua");
+                    setBestSellerOnly(false);
+                  }}
+                  className="mt-2 rounded-lg bg-[#E5F3E7] px-3 py-1 font-extrabold text-[#1F3A2B]"
+                >
+                  Reset Pencarian
+                </button>
+              </div>
+            )}
           </div>
         </section>
 
-        {/* Right Panel: Active Table Open Bill + New Order Cart */}
+        {/* Right Panel: Fixed-Height Active Table Open Bill + New Order Cart (Buttons ALWAYS Visible!) */}
         <aside
           id="pos-cart-panel"
-          className="flex flex-col rounded-2xl border-2 border-[#B8DABF] bg-white p-4 shadow-sm lg:col-span-4"
+          className="flex flex-col rounded-2xl border-2 border-[#B8DABF] bg-white p-3.5 shadow-sm lg:col-span-4 lg:h-full lg:min-h-0 lg:overflow-hidden"
         >
-          <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#DCE7DD] pb-3">
+          <div className="flex shrink-0 flex-wrap items-start justify-between gap-2 border-b border-[#DCE7DD] pb-2.5">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5">
                 <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#5D9668]">
@@ -752,9 +857,11 @@ function CashierPosContent({
             )}
           </div>
 
+          {/* Scrollable Middle Area: Open Bill + New Cart Items */}
+          <div className="mt-2.5 flex-1 min-h-0 space-y-2.5 overflow-y-auto pr-0.5">
           {/* OPEN BILL / ACTIVE TABLE SESSION PANEL */}
           {needsTable && selectedTable && (loadingBill || tableBill?.active_session) && (
-            <div className="mt-3 rounded-2xl border-2 border-[#F5DF98] bg-[#FEF5D4]/65 p-3">
+            <div className="rounded-2xl border-2 border-[#F5DF98] bg-[#FEF5D4]/65 p-3">
               <button
                 type="button"
                 onClick={() => setBillExpanded((v) => !v)}
@@ -900,11 +1007,11 @@ function CashierPosContent({
             </div>
           )}
 
-          <div className="mt-2 min-h-[160px] flex-1 space-y-2 overflow-y-auto">
+          <div className="space-y-2">
             {cart.length === 0 ? (
-              <div className="flex h-full flex-col items-center justify-center py-8 text-center text-xs text-[#5C7265]">
-                <Coffee className="h-8 w-8 text-[#B8DABF]" />
-                <p className="mt-2 font-bold">
+              <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[#DCE7DD] py-6 text-center text-xs text-[#5C7265]">
+                <Coffee className="h-7 w-7 text-[#B8DABF]" />
+                <p className="mt-1.5 font-bold">
                   {needsTable && !selectedTable
                     ? "Pilih meja terlebih dahulu, lalu ketuk menu"
                     : tableBill?.active_session
@@ -916,7 +1023,7 @@ function CashierPosContent({
               cart.map((line) => (
                 <div
                   key={line.menu.id}
-                  className="rounded-xl bg-[#E5F3E7]/50 px-3 py-2.5 text-xs"
+                  className="rounded-xl bg-[#E5F3E7]/50 px-3 py-2 text-xs"
                 >
                   <div className="flex items-center justify-between">
                     <div className="min-w-0 pr-2">
@@ -942,24 +1049,26 @@ function CashierPosContent({
                     placeholder="Catatan item (es pisah, pedas, alergi...)"
                     value={line.note}
                     onChange={(e) => updatePosItemNote(line.menu.id, e.target.value)}
-                    className="mt-1.5 w-full rounded-lg border border-[#DCE7DD] bg-white px-2.5 py-1 text-[11px] focus:border-[#5D9668] focus:outline-none"
+                    className="mt-1 w-full rounded-lg border border-[#DCE7DD] bg-white px-2.5 py-1 text-[11px] focus:border-[#5D9668] focus:outline-none"
                   />
                 </div>
               ))
             )}
           </div>
+          </div>
 
-          <div className="mt-3 border-t border-[#DCE7DD] pt-3">
+          {/* Sticky Bottom Checkout Footer — ALWAYS visible without scrolling */}
+          <div className="mt-2.5 shrink-0 border-t border-[#DCE7DD] pt-2.5">
             <input
               type="text"
               placeholder="Kode promo (BOTANI15 / PENDOPO20K)"
               value={promoCode}
               onChange={(e) => setPromoCode(e.target.value)}
-              className="w-full rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] px-3 py-2 text-xs font-bold uppercase"
+              className="w-full rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] px-3 py-1.5 text-xs font-bold uppercase"
             />
           </div>
 
-          <div className="mt-3 space-y-1.5 border-t border-[#DCE7DD] pt-3 text-xs">
+          <div className="mt-2 shrink-0 space-y-1 text-xs">
             <div className="flex justify-between text-[#5C7265]">
               <span>Subtotal</span>
               <span className="tabular-nums font-bold text-[#1F3A2B]">{formatRp(subtotal)}</span>
@@ -971,20 +1080,18 @@ function CashierPosContent({
               </div>
             )}
             <div className="flex justify-between text-[#5C7265]">
-              <span>Service Charge ({mode === "takeaway" ? "0%" : "5%"})</span>
-              <span className="tabular-nums font-bold text-[#1F3A2B]">{formatRp(serviceCharge)}</span>
+              <span>Service ({mode === "takeaway" ? "0%" : "5%"}) + PBJT (10%)</span>
+              <span className="tabular-nums font-bold text-[#1F3A2B]">
+                {formatRp(serviceCharge + pbjtTax)}
+              </span>
             </div>
-            <div className="flex justify-between text-[#5C7265]">
-              <span>PBJT Restoran (10%)</span>
-              <span className="tabular-nums font-bold text-[#1F3A2B]">{formatRp(pbjtTax)}</span>
-            </div>
-            <div className="flex justify-between border-t border-[#DCE7DD] pt-2 text-base font-extrabold">
-              <span>Total Tagihan</span>
-              <span className="tabular-nums text-lg text-[#EE6C4D]">{formatRp(grandTotal)}</span>
+            <div className="flex justify-between border-t border-[#DCE7DD] pt-1.5 text-sm font-extrabold">
+              <span>Total Order Baru</span>
+              <span className="tabular-nums text-base text-[#EE6C4D]">{formatRp(grandTotal)}</span>
             </div>
           </div>
 
-          <div className="mt-4 space-y-2">
+          <div className="mt-2.5 shrink-0 space-y-1.5">
             {needsTable && (
               <button
                 disabled={busy || cart.length === 0}
@@ -1038,71 +1145,150 @@ function CashierPosContent({
         </aside>
       </div>
 
-      {/* MODAL 1: MANDATORY TABLE-FIRST PICKER */}
+      {/* MODAL 1: MANDATORY TABLE-FIRST PICKER (VISUAL FLOOR PLAN MAP + CARD LIST) */}
       {tablePickerOpen && needsTable && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F3A2B]/70 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-2xl rounded-3xl border-2 border-[#B8DABF] bg-[#FDFCF6] p-6 shadow-2xl">
-            <div className="flex items-start justify-between border-b border-[#DCE7DD] pb-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F3A2B]/70 p-3 backdrop-blur-xs sm:p-4">
+          <div className="flex max-h-[94vh] w-full max-w-5xl flex-col rounded-3xl border-2 border-[#B8DABF] bg-[#FDFCF6] p-4 shadow-2xl sm:p-5">
+            <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#DCE7DD] pb-3">
               <div>
-                <span className="inline-block rounded-full bg-[#FEF5D4] px-3 py-0.5 text-[11px] font-extrabold text-[#92400E]">
+                <span className="inline-block rounded-full bg-[#FEF5D4] px-3 py-0.5 text-[10px] font-extrabold text-[#92400E]">
                   Langkah 1 Wajib • Pencegahan Salah Meja
                 </span>
-                <h2 className="font-display mt-1 text-2xl font-extrabold text-[#1F3A2B]">
+                <h2 className="font-display mt-1 text-xl font-extrabold text-[#1F3A2B] sm:text-2xl">
                   Pilih Meja Tamu Terlebih Dahulu
                 </h2>
                 <p className="text-xs text-[#5C7265]">
-                  Ketuk meja tempat tamu duduk atau pindah ke mode Take Away jika dibawa pulang.
+                  Ketuk langsung meja pada peta ruangan atau beralih ke tampilan kartu.
                 </p>
               </div>
-              {selectedTable && (
-                <button
-                  onClick={() => setTablePickerOpen(false)}
-                  className="rounded-lg p-1.5 text-[#5C7265] hover:bg-[#E5F3E7]"
-                >
-                  <X className="h-5 w-5" />
-                </button>
+              <div className="flex items-center gap-2">
+                <div className="flex rounded-xl border border-[#B8DABF] bg-[#E5F3E7] p-1 text-xs font-extrabold">
+                  <button
+                    onClick={() => setPickerView("map")}
+                    className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 transition ${
+                      pickerView === "map"
+                        ? "bg-[#5D9668] text-white"
+                        : "text-[#1F3A2B]"
+                    }`}
+                  >
+                    <MapIcon className="h-3.5 w-3.5" />
+                    Peta Denah
+                  </button>
+                  <button
+                    onClick={() => setPickerView("grid")}
+                    className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 transition ${
+                      pickerView === "grid"
+                        ? "bg-[#5D9668] text-white"
+                        : "text-[#1F3A2B]"
+                    }`}
+                  >
+                    <LayoutGrid className="h-3.5 w-3.5" />
+                    Daftar Kartu
+                  </button>
+                </div>
+                {selectedTable && (
+                  <button
+                    onClick={() => setTablePickerOpen(false)}
+                    className="rounded-lg p-1.5 text-[#5C7265] hover:bg-[#E5F3E7]"
+                  >
+                    <X className="h-5 w-5" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Floor Zone Tabs inside Table Picker */}
+            {pickerView === "map" && (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap gap-1.5">
+                  {(floorNames.length > 0
+                    ? floorNames
+                    : Array.from(new Set(tables.map((t) => t.floor)))
+                  ).map((fl) => (
+                    <button
+                      key={fl}
+                      onClick={() => setPickerFloor(fl)}
+                      className={`rounded-full border px-3 py-1 text-xs font-bold transition ${
+                        pickerFloor === fl
+                          ? "border-[#5D9668] bg-[#5D9668] text-white"
+                          : "border-[#B8DABF] bg-[#E5F3E7]/70 text-[#1F3A2B]"
+                      }`}
+                    >
+                      {fl}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex items-center gap-3 text-[11px] font-bold">
+                  <span className="inline-flex items-center gap-1 text-[#2F855A]">
+                    <span className="h-2.5 w-2.5 rounded-full bg-[#2F855A]" /> Kosong
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-[#DC2626]">
+                    <span className="h-2.5 w-2.5 rounded-full bg-[#DC2626]" /> Terisi (Bill/Tambah)
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-[#B45309]">
+                    <span className="h-2.5 w-2.5 rounded-full bg-[#D97706]" /> Reservasi
+                  </span>
+                </div>
+              </div>
+            )}
+
+            <div className="mt-3 flex-1 overflow-y-auto pr-0.5">
+              {pickerView === "map" ? (
+                <FloorPlanCanvas
+                  tables={tables}
+                  landmarks={landmarks}
+                  floorName={pickerFloor}
+                  editable={false}
+                  zoom={0.9}
+                  selectedTableId={selectedTableId}
+                  onSelectTable={(t) => {
+                    setSelectedTableId(t.id);
+                    setTablePickerOpen(false);
+                    setToast(`Meja aktif dipilih: ${t.label} (${t.floor})`);
+                  }}
+                />
+              ) : (
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                  {tables.map((t) => {
+                    const isSelected = selectedTableId === t.id;
+                    const statusBadge =
+                      t.status === "available"
+                        ? { label: "Kosong", cls: "bg-[#E5F3E7] border-[#5D9668] text-[#2F855A]" }
+                        : t.status === "occupied"
+                        ? { label: "Terisi • Bill / Tambah", cls: "bg-[#FCE4E4] border-[#EE6C4D] text-[#DC2626]" }
+                        : { label: "Reservasi", cls: "bg-[#FEF5D4] border-[#F59E0B] text-[#B45309]" };
+
+                    return (
+                      <button
+                        key={t.id}
+                        onClick={() => {
+                          setSelectedTableId(t.id);
+                          setTablePickerOpen(false);
+                          setToast(`Meja aktif dipilih: ${t.label} (${t.floor})`);
+                        }}
+                        className={`rounded-2xl border-2 p-4 text-left transition hover:scale-[1.01] ${statusBadge.cls} ${
+                          isSelected ? "ring-4 ring-[#EE6C4D]/40" : ""
+                        }`}
+                      >
+                        <p className="font-display text-base font-extrabold text-[#1F3A2B]">
+                          {t.label}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-[#5C7265]">{t.floor}</p>
+                        <div className="mt-2 flex items-center justify-between text-[11px] font-bold">
+                          <span className="inline-flex items-center gap-1 text-[#5C7265]">
+                            <Users className="h-3 w-3" />
+                            {t.capacity} org
+                          </span>
+                          <span>{statusBadge.label}</span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
               )}
             </div>
 
-            <div className="mt-4 grid max-h-[52vh] grid-cols-2 gap-3 overflow-y-auto pr-1 sm:grid-cols-3">
-              {tables.map((t) => {
-                const isSelected = selectedTableId === t.id;
-                const statusBadge =
-                  t.status === "available"
-                    ? { label: "Kosong", cls: "bg-[#E5F3E7] border-[#5D9668] text-[#2F855A]" }
-                    : t.status === "occupied"
-                    ? { label: "Terisi • Bill / Tambah", cls: "bg-[#FCE4E4] border-[#EE6C4D] text-[#DC2626]" }
-                    : { label: "Reservasi", cls: "bg-[#FEF5D4] border-[#F59E0B] text-[#B45309]" };
-
-                return (
-                  <button
-                    key={t.id}
-                    onClick={() => {
-                      setSelectedTableId(t.id);
-                      setTablePickerOpen(false);
-                      setToast(`Meja aktif dipilih: ${t.label} (${t.floor})`);
-                    }}
-                    className={`rounded-2xl border-2 p-4 text-left transition hover:scale-[1.01] ${statusBadge.cls} ${
-                      isSelected ? "ring-4 ring-[#EE6C4D]/40" : ""
-                    }`}
-                  >
-                    <p className="font-display text-base font-extrabold text-[#1F3A2B]">
-                      {t.label}
-                    </p>
-                    <p className="mt-0.5 text-[11px] text-[#5C7265]">{t.floor}</p>
-                    <div className="mt-2 flex items-center justify-between text-[11px] font-bold">
-                      <span className="inline-flex items-center gap-1 text-[#5C7265]">
-                        <Users className="h-3 w-3" />
-                        {t.capacity} org
-                      </span>
-                      <span>{statusBadge.label}</span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-[#DCE7DD] pt-4">
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#DCE7DD] pt-3">
               <button
                 onClick={() => {
                   setMode("takeaway");

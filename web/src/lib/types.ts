@@ -76,6 +76,8 @@ export interface PublicMenuResponse {
   items: PublicMenuItem[];
 }
 
+export type TableShape = "rect" | "round" | "booth" | "long" | "gazebo";
+
 export interface CafeTable {
   id: string;
   tenant_id: string;
@@ -86,9 +88,41 @@ export interface CafeTable {
   capacity: number;
   pos_x: number;
   pos_y: number;
-  shape: "rect" | "round" | "booth";
+  width?: number;
+  height?: number;
+  rotation?: number;
+  shape: TableShape;
   status: TableStatus;
   qr_token: string;
+}
+
+export type LandmarkKind =
+  | "bar"
+  | "entrance"
+  | "kitchen"
+  | "garden"
+  | "stage"
+  | "restroom"
+  | "wall";
+
+export interface FloorLandmark {
+  id: string;
+  branch_id: string;
+  floor: string;
+  kind: LandmarkKind | string;
+  label: string;
+  pos_x: number;
+  pos_y: number;
+  width: number;
+  height: number;
+  rotation: number;
+}
+
+export interface BranchFloorLayoutResponse {
+  branch_id: string;
+  floors: string[];
+  tables: CafeTable[];
+  landmarks: FloorLandmark[];
 }
 
 export interface TableSession {

@@ -249,9 +249,38 @@ pub struct CafeTable {
     pub capacity: i32,
     pub pos_x: i32,
     pub pos_y: i32,
-    pub shape: String,
+    #[serde(default = "default_table_width")]
+    pub width: i32,
+    #[serde(default = "default_table_height")]
+    pub height: i32,
+    #[serde(default)]
+    pub rotation: i32,
+    pub shape: String, // "round" | "rect" | "booth" | "long" | "gazebo"
     pub status: TableStatus,
     pub qr_token: String,
+}
+
+fn default_table_width() -> i32 {
+    112
+}
+
+fn default_table_height() -> i32 {
+    96
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct FloorLandmark {
+    pub id: Uuid,
+    pub branch_id: Uuid,
+    pub floor: String,
+    pub kind: String, // "bar" | "entrance" | "kitchen" | "garden" | "stage" | "restroom" | "wall"
+    pub label: String,
+    pub pos_x: i32,
+    pub pos_y: i32,
+    pub width: i32,
+    pub height: i32,
+    #[serde(default)]
+    pub rotation: i32,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

@@ -8,8 +8,8 @@ use uuid::Uuid;
 
 use crate::error::{AppError, AppResult};
 use crate::models::{
-    Branch, CafeTable, MerchantTier, Order, OrderItem, OrderStatus, OrderType, Payment,
-    PaymentMethod, PaymentStatus, TableSession, TableStatus, Tenant, WsEvent,
+    Branch, CafeTable, FloorLandmark, MerchantTier, Order, OrderItem, OrderStatus, OrderType,
+    Payment, PaymentMethod, PaymentStatus, TableSession, TableStatus, Tenant, WsEvent,
 };
 use crate::modules::payment::compute_qris_mdr;
 use crate::state::AppState;
@@ -625,5 +625,418 @@ pub async fn settle_table_session(
         change_amount: 0,
         table_closed: false,
         qris_payment: Some(payment),
+    }))
+}
+
+#[derive(Debug, Serialize)]
+pub struct BranchFloorLayoutResponse {
+    pub branch_id: Uuid,
+    pub floors: Vec<String>,
+    pub tables: Vec<CafeTable>,
+    pub landmarks: Vec<FloorLandmark>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateTableRequest {
+    pub code: String,
+    pub label: String,
+    pub floor: String,
+    pub capacity: i32,
+    pub shape: String,
+    pub pos_x: i32,
+    pub pos_y: i32,
+    pub width: Option<i32>,
+    pub height: Option<i32>,
+    pub rotation: Option<i32>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateTableRequest {
+    pub code: Option<String>,
+    pub label: Option<String>,
+    pub floor: Option<String>,
+    pub capacity: Option<i32>,
+    pub shape: Option<String>,
+    pub pos_x: Option<i32>,
+    pub pos_y: Option<i32>,
+    pub width: Option<i32>,
+    pub height: Option<i32>,
+    pub rotation: Option<i32>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SaveLayoutTablePatch {
+    pub id: Uuid,
+    pub code: Option<String>,
+    pub label: Option<String>,
+    pub floor: Option<String>,
+    pub capacity: Option<i32>,
+    pub shape: Option<String>,
+    pub pos_x: i32,
+    pub pos_y: i32,
+    pub width: i32,
+    pub height: i32,
+    pub rotation: i32,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SaveLayoutLandmarkInput {
+    pub id: Option<Uuid>,
+    pub floor: String,
+    pub kind: String,
+    pub label: String,
+    pub pos_x: i32,
+    pub pos_y: i32,
+    pub width: i32,
+    pub height: i32,
+    pub rotation: Option<i32>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SaveBranchFloorLayoutRequest {
+    pub tables: Vec<SaveLayoutTablePatch>,
+    pub landmarks: Vec<SaveLayoutLandmarkInput>,
+}
+
+/// GET /branches/{branch_id}/floor-layout — Full floor map (floors, tables, landmarks) for Admin Editor & POS Map View
+pub async fn get_branch_floor_layout(
+    Path(branch_id): Path<Uuid>,
+    State(state): State<AppState>,
+) -> AppResult<Json<BranchFloorLayoutResponse>> {
+    let store = state.store.read().await;
+
+    let tables: Vec<CafeTable> = store
+        .tables
+        .iter()
+        .filter(|t| t.branch_id == branch_id)
+        .cloned()
+        .collect();
+
+    let landmarks: Vec<FloorLandmark> = store
+        .floor_landmarks
+        .iter()
+        .filter(|l| l.branch_id == branch_id)
+        .cloned()
+        .collect();
+
+    let mut floors: Vec<String> = Vec::new();
+    for t in &tables {
+        if !floors.contains(&t.floor) {
+            floors.push(t.floor.clone());
+        }
+    }
+    for l in &landmarks {
+        if !floors.contains(&l.floor) {
+            floors.push(l.floor.clone());
+        }
+    }
+    if floors.is_empty() {
+        floors.push("Area Utama".to_string());
+    }
+
+    Ok(Json(BranchFloorLayoutResponse {
+        branch_id,
+        floors,
+        tables,
+        landmarks,
+    }))
+}
+
+/// POST /admin/branches/{branch_id}/tables — Create a new table on the floor map
+pub async fn create_branch_table(
+    Path(branch_id): Path<Uuid>,
+    State(state): State<AppState>,
+    Json(payload): Json<CreateTableRequest>,
+) -> AppResult<Json<CafeTable>> {
+    let code = payload.code.trim().to_uppercase();
+    let label = payload.label.trim().to_string();
+    let floor = payload.floor.trim().to_string();
+    if code.is_empty() || label.is_empty() || floor.is_empty() {
+        return Err(AppError::BadRequest(
+            "Kode, nama meja, dan nama lantai/zona wajib diisi".into(),
+        ));
+    }
+
+    let mut store = state.store.write().await;
+
+    let branch = store
+        .branches
+        .iter()
+        .find(|b| b.id == branch_id)
+        .cloned()
+        .ok_or_else(|| AppError::NotFound("Cabang tidak ditemukan".into()))?;
+
+    if store
+        .tables
+        .iter()
+        .any(|t| t.branch_id == branch_id && t.code.eq_ignore_ascii_case(&code))
+    {
+        return Err(AppError::Conflict(format!(
+            "Kode meja '{}' sudah digunakan di cabang ini",
+            code
+        )));
+    }
+
+    let table = CafeTable {
+        id: Uuid::new_v4(),
+        tenant_id: branch.tenant_id,
+        branch_id,
+        code: code.clone(),
+        label,
+        floor,
+        capacity: payload.capacity.clamp(1, 30),
+        pos_x: payload.pos_x.clamp(0, 1200),
+        pos_y: payload.pos_y.clamp(0, 800),
+        width: payload.width.unwrap_or(112).clamp(64, 360),
+        height: payload.height.unwrap_or(96).clamp(64, 300),
+        rotation: payload.rotation.unwrap_or(0) % 360,
+        shape: payload.shape,
+        status: TableStatus::Available,
+        qr_token: format!("qr-{}-{}", branch.slug, code.to_lowercase()),
+    };
+
+    store.tables.push(table.clone());
+    drop(store);
+
+    state
+        .broadcast_branch(
+            branch_id,
+            WsEvent::TableStatusUpdated {
+                table_id: table.id,
+                table_code: table.code.clone(),
+                status: TableStatus::Available,
+            },
+        )
+        .await;
+
+    Ok(Json(table))
+}
+
+/// PATCH /admin/branches/{branch_id}/tables/{table_id} — Update table metadata/layout
+pub async fn update_branch_table(
+    Path((branch_id, table_id)): Path<(Uuid, Uuid)>,
+    State(state): State<AppState>,
+    Json(payload): Json<UpdateTableRequest>,
+) -> AppResult<Json<CafeTable>> {
+    let mut store = state.store.write().await;
+
+    let idx = store
+        .tables
+        .iter()
+        .position(|t| t.id == table_id && t.branch_id == branch_id)
+        .ok_or_else(|| AppError::NotFound("Meja tidak ditemukan".into()))?;
+
+    if let Some(ref c) = payload.code {
+        let code = c.trim().to_uppercase();
+        if !code.is_empty() {
+            if store
+                .tables
+                .iter()
+                .any(|t| t.branch_id == branch_id && t.id != table_id && t.code.eq_ignore_ascii_case(&code))
+            {
+                return Err(AppError::Conflict(format!("Kode meja '{}' sudah digunakan", code)));
+            }
+            store.tables[idx].code = code;
+        }
+    }
+    if let Some(label) = payload.label {
+        if !label.trim().is_empty() {
+            store.tables[idx].label = label.trim().to_string();
+        }
+    }
+    if let Some(floor) = payload.floor {
+        if !floor.trim().is_empty() {
+            store.tables[idx].floor = floor.trim().to_string();
+        }
+    }
+    if let Some(cap) = payload.capacity {
+        store.tables[idx].capacity = cap.clamp(1, 30);
+    }
+    if let Some(shape) = payload.shape {
+        store.tables[idx].shape = shape;
+    }
+    if let Some(x) = payload.pos_x {
+        store.tables[idx].pos_x = x.clamp(0, 1200);
+    }
+    if let Some(y) = payload.pos_y {
+        store.tables[idx].pos_y = y.clamp(0, 800);
+    }
+    if let Some(w) = payload.width {
+        store.tables[idx].width = w.clamp(64, 360);
+    }
+    if let Some(h) = payload.height {
+        store.tables[idx].height = h.clamp(64, 300);
+    }
+    if let Some(rot) = payload.rotation {
+        store.tables[idx].rotation = rot % 360;
+    }
+
+    let updated = store.tables[idx].clone();
+    drop(store);
+
+    state
+        .broadcast_branch(
+            branch_id,
+            WsEvent::TableStatusUpdated {
+                table_id: updated.id,
+                table_code: updated.code.clone(),
+                status: updated.status.clone(),
+            },
+        )
+        .await;
+
+    Ok(Json(updated))
+}
+
+/// DELETE /admin/branches/{branch_id}/tables/{table_id} — Delete an idle table from floor layout
+pub async fn delete_branch_table(
+    Path((branch_id, table_id)): Path<(Uuid, Uuid)>,
+    State(state): State<AppState>,
+) -> AppResult<Json<serde_json::Value>> {
+    let mut store = state.store.write().await;
+
+    let idx = store
+        .tables
+        .iter()
+        .position(|t| t.id == table_id && t.branch_id == branch_id)
+        .ok_or_else(|| AppError::NotFound("Meja tidak ditemukan".into()))?;
+
+    if store.tables[idx].status == TableStatus::Occupied {
+        return Err(AppError::Conflict(
+            "Meja sedang terisi tamu! Kosongkan meja terlebih dahulu sebelum menghapusnya.".into(),
+        ));
+    }
+
+    let removed = store.tables.remove(idx);
+    drop(store);
+
+    state
+        .broadcast_branch(
+            branch_id,
+            WsEvent::TableStatusUpdated {
+                table_id: removed.id,
+                table_code: removed.code.clone(),
+                status: TableStatus::Available,
+            },
+        )
+        .await;
+
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "deleted_table_id": removed.id,
+        "label": removed.label
+    })))
+}
+
+/// PUT /admin/branches/{branch_id}/floor-layout — Batch save entire floor plan (positions, sizes, rotations, landmarks)
+pub async fn save_branch_floor_layout(
+    Path(branch_id): Path<Uuid>,
+    State(state): State<AppState>,
+    Json(payload): Json<SaveBranchFloorLayoutRequest>,
+) -> AppResult<Json<BranchFloorLayoutResponse>> {
+    let mut store = state.store.write().await;
+
+    for patch in &payload.tables {
+        if let Some(tbl) = store
+            .tables
+            .iter_mut()
+            .find(|t| t.id == patch.id && t.branch_id == branch_id)
+        {
+            if let Some(ref c) = patch.code {
+                if !c.trim().is_empty() {
+                    tbl.code = c.trim().to_uppercase();
+                }
+            }
+            if let Some(ref l) = patch.label {
+                if !l.trim().is_empty() {
+                    tbl.label = l.trim().to_string();
+                }
+            }
+            if let Some(ref f) = patch.floor {
+                if !f.trim().is_empty() {
+                    tbl.floor = f.trim().to_string();
+                }
+            }
+            if let Some(cap) = patch.capacity {
+                tbl.capacity = cap.clamp(1, 30);
+            }
+            if let Some(ref shape) = patch.shape {
+                tbl.shape = shape.clone();
+            }
+            tbl.pos_x = patch.pos_x.clamp(0, 1200);
+            tbl.pos_y = patch.pos_y.clamp(0, 800);
+            tbl.width = patch.width.clamp(64, 360);
+            tbl.height = patch.height.clamp(64, 300);
+            tbl.rotation = patch.rotation % 360;
+        }
+    }
+
+    // Replace branch landmarks with latest edited set
+    store.floor_landmarks.retain(|l| l.branch_id != branch_id);
+    for lm in payload.landmarks {
+        store.floor_landmarks.push(FloorLandmark {
+            id: lm.id.unwrap_or_else(Uuid::new_v4),
+            branch_id,
+            floor: lm.floor,
+            kind: lm.kind,
+            label: lm.label,
+            pos_x: lm.pos_x.clamp(0, 1200),
+            pos_y: lm.pos_y.clamp(0, 800),
+            width: lm.width.clamp(48, 600),
+            height: lm.height.clamp(24, 420),
+            rotation: lm.rotation.unwrap_or(0) % 360,
+        });
+    }
+
+    let tables: Vec<CafeTable> = store
+        .tables
+        .iter()
+        .filter(|t| t.branch_id == branch_id)
+        .cloned()
+        .collect();
+
+    let landmarks: Vec<FloorLandmark> = store
+        .floor_landmarks
+        .iter()
+        .filter(|l| l.branch_id == branch_id)
+        .cloned()
+        .collect();
+
+    let mut floors: Vec<String> = Vec::new();
+    for t in &tables {
+        if !floors.contains(&t.floor) {
+            floors.push(t.floor.clone());
+        }
+    }
+    for l in &landmarks {
+        if !floors.contains(&l.floor) {
+            floors.push(l.floor.clone());
+        }
+    }
+    if floors.is_empty() {
+        floors.push("Area Utama".to_string());
+    }
+
+    let notify_table = tables.first().map(|t| (t.id, t.code.clone(), t.status.clone()));
+    drop(store);
+
+    if let Some((tid, tcode, tstatus)) = notify_table {
+        state
+            .broadcast_branch(
+                branch_id,
+                WsEvent::TableStatusUpdated {
+                    table_id: tid,
+                    table_code: tcode,
+                    status: tstatus,
+                },
+            )
+            .await;
+    }
+
+    Ok(Json(BranchFloorLayoutResponse {
+        branch_id,
+        floors,
+        tables,
+        landmarks,
     }))
 }

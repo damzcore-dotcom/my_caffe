@@ -99,10 +99,26 @@ pub fn build_router(state: AppState) -> Router {
             get(promo::list_admin_promos).post(promo::create_promo),
         )
         .route("/admin/promos/{promo_id}/toggle", patch(promo::toggle_promo))
-        // Table & Sessions
+        // Table & Sessions + Visual Floor Plan Layout CRUD
         .route(
             "/branches/{branch_id}/tables",
             get(table_session::list_branch_tables),
+        )
+        .route(
+            "/branches/{branch_id}/floor-layout",
+            get(table_session::get_branch_floor_layout),
+        )
+        .route(
+            "/admin/branches/{branch_id}/floor-layout",
+            axum::routing::put(table_session::save_branch_floor_layout),
+        )
+        .route(
+            "/admin/branches/{branch_id}/tables",
+            post(table_session::create_branch_table),
+        )
+        .route(
+            "/admin/branches/{branch_id}/tables/{table_id}",
+            patch(table_session::update_branch_table).delete(table_session::delete_branch_table),
         )
         .route(
             "/branches/{branch_id}/tables/{table_id}/active-bill",

@@ -1,10 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import {
+  ArrowRight,
   Building2,
   CheckCircle2,
   CreditCard,
+  PencilRuler,
   Plus,
   ShieldCheck,
   Tag,
@@ -225,6 +228,34 @@ function AdminSettingsContent({
           <button onClick={() => setNotice(null)}>✕</button>
         </div>
       )}
+
+      {/* Quick Access Card: Visual Floor Plan / Table Map Layout Studio */}
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border-2 border-[#B8DABF] bg-gradient-to-r from-[#E5F3E7] via-[#FDFCF6] to-[#FEF5D4] p-5 shadow-xs">
+        <div className="flex items-start gap-3.5">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#5D9668] text-white shadow-xs">
+            <PencilRuler className="h-6 w-6" />
+          </div>
+          <div>
+            <span className="inline-block rounded-full bg-[#FEF5D4] px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#92400E]">
+              Pengaturan Tata Letak Kafe
+            </span>
+            <h2 className="font-display mt-0.5 text-lg font-extrabold text-[#1F3A2B]">
+              Desainer Peta &amp; Layout Meja (Drag-and-Drop)
+            </h2>
+            <p className="mt-0.5 text-xs text-[#5C7265]">
+              Atur posisi meja bundar/persegi/booth/gazebo, tambah zona lantai baru, gambar area Bar, Dapur, Pintu Masuk &amp; Taman — langsung tampil di Layar Kasir (POS).
+            </p>
+          </div>
+        </div>
+        <Link
+          href="/dashboard/tables?mode=designer"
+          className="inline-flex items-center gap-2 rounded-xl bg-[#EE6C4D] px-5 py-3 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#DC5A3B]"
+        >
+          <PencilRuler className="h-4 w-4" />
+          Buka Layout Studio Meja
+          <ArrowRight className="h-4 w-4" />
+        </Link>
+      </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
         {/* 1. Payment Gateway QRIS Settings */}

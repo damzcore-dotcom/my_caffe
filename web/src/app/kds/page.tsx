@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import {
   AlertTriangle,
   BookOpen,
@@ -8,6 +9,7 @@ import {
   ChefHat,
   Clock,
   Flame,
+  LayoutDashboard,
   LogOut,
   Printer,
   Wifi,
@@ -24,7 +26,15 @@ export default function KitchenDisplaySystemPage() {
       areaName="Layar Dapur (KDS)"
     >
       {(session, logout) => (
-        <KitchenDisplayContent staffName={session.user.full_name} onLogout={logout} />
+        <KitchenDisplayContent
+          staffName={session.user.full_name}
+          canOpenDashboard={
+            session.user.role === "owner" ||
+            session.user.role === "branch_manager" ||
+            session.user.role === "super_admin"
+          }
+          onLogout={logout}
+        />
       )}
     </StaffGuard>
   );
@@ -32,9 +42,11 @@ export default function KitchenDisplaySystemPage() {
 
 function KitchenDisplayContent({
   staffName,
+  canOpenDashboard,
   onLogout,
 }: {
   staffName: string;
+  canOpenDashboard: boolean;
   onLogout: () => void;
 }) {
   const [orders, setOrders] = useState<Order[]>([]);
@@ -191,6 +203,15 @@ function KitchenDisplayContent({
           </div>
 
           <div className="flex items-center gap-2.5">
+            {canOpenDashboard && (
+              <Link
+                href="/dashboard"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-white/20 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/30"
+              >
+                <LayoutDashboard className="h-3.5 w-3.5" />
+                Dashboard
+              </Link>
+            )}
             <div className="tabular-nums flex items-center gap-1.5 rounded-xl bg-[#1F3A2B] px-3 py-1.5 text-sm font-extrabold text-[#FEF5D4]">
               <Clock className="h-4 w-4 text-[#EE6C4D]" />
               {clockStr}

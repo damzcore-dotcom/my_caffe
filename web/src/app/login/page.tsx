@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Coffee, KeyRound, Lock, Mail, ShieldCheck } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import {
+  canRoleAccessPath,
   getDefaultRouteForRole,
   saveStoredSession,
   type StoredSession,
@@ -39,7 +40,7 @@ function StaffLoginForm() {
 
       saveStoredSession(res);
       const target =
-        nextPath && nextPath.startsWith("/")
+        nextPath && canRoleAccessPath(res.user.role, nextPath)
           ? nextPath
           : getDefaultRouteForRole(res.user.role);
       router.replace(target);

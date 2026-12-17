@@ -56,9 +56,40 @@ export function getDefaultRouteForRole(role: RoleCode): string {
       return "/pos";
     case "kitchen":
       return "/kds";
+    case "waiter":
+      return "/dashboard/tables";
     default:
       return "/";
   }
+}
+
+/**
+ * Validates whether a logged-in role is authorized to open a requested `next` path.
+ * Prevents redirecting a newly logged-in user (e.g. Cashier or Kitchen) into an
+ * unauthorized route left over in `?next=...` from a previous session or deep link.
+ */
+export function canRoleAccessPath(role: RoleCode, path: string): boolean {
+  if (role === "super_admin") return true;
+  if (!path.startsWith("/") || path.startsWith("//")) return false;
+
+  if (path.startsWith("/dashboard/tables")) {
+    return (
+      role === "owner" ||
+      role === "branch_manager" ||
+      role === "cashier" ||
+      role === "waiter"
+    );
+  }
+  if (path.startsWith("/dashboard")) {
+    return role === "owner" || role === "branch_manager";
+  }
+  if (path.startsWith("/pos")) {
+    return role === "cashier" || role === "branch_manager" || role === "owner";
+  }
+  if (path.startsWith("/kds")) {
+    return role === "kitchen" || role === "branch_manager" || role === "owner";
+  }
+  return true;
 }
 
 export function getRoleLabel(role: RoleCode): string {

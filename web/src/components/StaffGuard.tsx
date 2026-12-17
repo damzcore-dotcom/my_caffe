@@ -40,7 +40,9 @@ export function StaffGuard({
 
   function handleLogout() {
     clearStoredSession();
-    router.replace(`/login?next=${encodeURIComponent(pathname)}`);
+    // Redirect cleanly to /login without ?next=... so the next user
+    // always lands on their own role's default home page.
+    router.replace("/login");
   }
 
   if (!checked || !session) {

@@ -1,10 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import {
   Banknote,
   CheckCircle2,
   Coffee,
+  LayoutDashboard,
   LogOut,
   Minus,
   Plus,
@@ -46,7 +48,15 @@ export default function CashierPosPage() {
       areaName="Kasir / POS"
     >
       {(session, logout) => (
-        <CashierPosContent staffName={session.user.full_name} onLogout={logout} />
+        <CashierPosContent
+          staffName={session.user.full_name}
+          canOpenDashboard={
+            session.user.role === "owner" ||
+            session.user.role === "branch_manager" ||
+            session.user.role === "super_admin"
+          }
+          onLogout={logout}
+        />
       )}
     </StaffGuard>
   );
@@ -54,9 +64,11 @@ export default function CashierPosPage() {
 
 function CashierPosContent({
   staffName,
+  canOpenDashboard,
   onLogout,
 }: {
   staffName: string;
+  canOpenDashboard: boolean;
   onLogout: () => void;
 }) {
   const [menuItems, setMenuItems] = useState<PublicMenuItem[]>([]);
@@ -266,6 +278,15 @@ function CashierPosContent({
           </div>
 
           <div className="flex items-center gap-2">
+            {canOpenDashboard && (
+              <Link
+                href="/dashboard"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-white/20 px-3 py-2 text-xs font-bold text-white hover:bg-white/30"
+              >
+                <LayoutDashboard className="h-3.5 w-3.5" />
+                Dashboard
+              </Link>
+            )}
             <button
               onClick={() => setCloseShiftModal(true)}
               className="rounded-xl bg-[#FEF5D4] px-3.5 py-2 text-xs font-bold text-[#92400E] hover:brightness-95"

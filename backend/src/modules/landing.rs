@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::error::{AppError, AppResult};
-use crate::models::{AuditLog, CafeEvent, LandingPageConfig, ReceiptConfig, RoleCode};
+use crate::models::{AuditLog, CafeEvent, LandingPageConfig, ReceiptConfig, RoleCode, WsEvent};
 use crate::modules::auth::{ensure_roles, Claims};
 use crate::state::AppState;
 
@@ -168,6 +168,16 @@ pub async fn update_admin_landing(
         ),
         created_at: Utc::now(),
     });
+    drop(store);
+
+    state
+        .broadcast_tenant(
+            tenant_id,
+            WsEvent::CatalogUpdated {
+                kind: "landing".into(),
+            },
+        )
+        .await;
 
     Ok(Json(payload))
 }
@@ -465,6 +475,16 @@ pub async fn create_admin_event(
         details: format!("Event baru dibuat: {} ({})", event.title, event.category),
         created_at: Utc::now(),
     });
+    drop(store);
+
+    state
+        .broadcast_tenant(
+            tenant_id,
+            WsEvent::CatalogUpdated {
+                kind: "event".into(),
+            },
+        )
+        .await;
 
     Ok(Json(event))
 }
@@ -524,6 +544,16 @@ pub async fn update_admin_event(
         details: format!("Event diperbarui: {}", updated.title),
         created_at: Utc::now(),
     });
+    drop(store);
+
+    state
+        .broadcast_tenant(
+            tenant_id,
+            WsEvent::CatalogUpdated {
+                kind: "event".into(),
+            },
+        )
+        .await;
 
     Ok(Json(updated))
 }
@@ -558,6 +588,16 @@ pub async fn delete_admin_event(
         details: format!("Event dihapus: {}", removed.title),
         created_at: Utc::now(),
     });
+    drop(store);
+
+    state
+        .broadcast_tenant(
+            tenant_id,
+            WsEvent::CatalogUpdated {
+                kind: "event".into(),
+            },
+        )
+        .await;
 
     Ok(Json(serde_json::json!({ "ok": true, "deleted_id": removed.id })))
 }

@@ -586,4 +586,7 @@ pub enum WsEvent {
         table_code: String,
         status: TableStatus,
     },
+    CatalogUpdated {
+        kind: String, // "menu" | "event" | "landing" | "branch_settings"
+    },
 }

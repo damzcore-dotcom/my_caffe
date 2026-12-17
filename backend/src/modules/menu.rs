@@ -9,7 +9,7 @@ use uuid::Uuid;
 use crate::error::{AppError, AppResult};
 use crate::models::{
     AuditLog, Branch, BranchMenuOverride, KitchenStation, MenuItem, PublicMenuItem, RoleCode,
-    Tenant,
+    Tenant, WsEvent,
 };
 use crate::modules::auth::{ensure_roles, ensure_tenant_access, Claims};
 use crate::state::AppState;
@@ -219,6 +219,16 @@ pub async fn update_menu_availability(
             });
     }
 
+    drop(store);
+    state
+        .broadcast_branch(
+            payload.branch_id,
+            WsEvent::CatalogUpdated {
+                kind: "menu".into(),
+            },
+        )
+        .await;
+
     Ok(Json(serde_json::json!({
         "menu_id": menu_id,
         "branch_id": payload.branch_id,
@@ -359,6 +369,16 @@ pub async fn create_menu(
         details: format!("Menu baru '{}' ditambahkan (Rp{})", item.name, item.base_price),
         created_at: Utc::now(),
     });
+    drop(store);
+
+    state
+        .broadcast_tenant(
+            tenant_id,
+            WsEvent::CatalogUpdated {
+                kind: "menu".into(),
+            },
+        )
+        .await;
 
     Ok(Json(item))
 }
@@ -432,6 +452,17 @@ pub async fn update_menu(
         ),
         created_at: Utc::now(),
     });
+    let tenant_id = updated.tenant_id;
+    drop(store);
+
+    state
+        .broadcast_tenant(
+            tenant_id,
+            WsEvent::CatalogUpdated {
+                kind: "menu".into(),
+            },
+        )
+        .await;
 
     Ok(Json(updated))
 }
@@ -465,6 +496,17 @@ pub async fn delete_menu(
         details: format!("Menu '{}' dihapus dari katalog", removed.name),
         created_at: Utc::now(),
     });
+    let tenant_id = removed.tenant_id;
+    drop(store);
+
+    state
+        .broadcast_tenant(
+            tenant_id,
+            WsEvent::CatalogUpdated {
+                kind: "menu".into(),
+            },
+        )
+        .await;
 
     Ok(Json(serde_json::json!({ "deleted": true, "id": menu_id })))
 }

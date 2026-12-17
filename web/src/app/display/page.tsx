@@ -88,9 +88,15 @@ export default function CustomerMenuDisplayBoardPage() {
 
   useEffect(() => {
     loadDisplayData();
+    // 1. Instant real-time sync via WebSocket whenever menu/event/promo/order changes
     const ws = new WebSocket(`${WS_BASE}/ws/branches/${BRANCH_KEMANG_ID}`);
     ws.onmessage = () => loadDisplayData();
-    return () => ws.close();
+    // 2. Fallback auto-refresh every 30s so unattended TV screens always stay synced
+    const poll = setInterval(() => loadDisplayData(), 30_000);
+    return () => {
+      ws.close();
+      clearInterval(poll);
+    };
   }, [loadDisplayData]);
 
   // Live Clock

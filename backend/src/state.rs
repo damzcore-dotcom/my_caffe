@@ -95,6 +95,24 @@ impl AppState {
             let _ = tx.send(event);
         }
     }
+
+    pub async fn broadcast_tenant(&self, tenant_id: Uuid, event: WsEvent) {
+        let branch_ids: Vec<Uuid> = {
+            let store = self.store.read().await;
+            store
+                .branches
+                .iter()
+                .filter(|b| b.tenant_id == tenant_id)
+                .map(|b| b.id)
+                .collect()
+        };
+        let channels = self.ws_channels.read().await;
+        for bid in branch_ids {
+            if let Some(tx) = channels.get(&bid) {
+                let _ = tx.send(event.clone());
+            }
+        }
+    }
 }
 
 impl DataStore {

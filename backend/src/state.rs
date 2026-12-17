@@ -56,6 +56,7 @@ pub struct DataStore {
     pub payments: Vec<Payment>,
     pub payment_settings: Vec<PaymentGatewaySettings>,
     pub landing_configs: Vec<LandingPageConfig>,
+    pub receipt_configs: Vec<ReceiptConfig>,
     pub audit_logs: Vec<AuditLog>,
     pub order_seq: u32,
 }
@@ -880,6 +881,28 @@ impl DataStore {
             footer_copyright: "© 2026 Pendopo Coffee Purwakarta • #TimelessCoffee".into(),
         }];
 
+        let receipt_configs = vec![ReceiptConfig {
+            tenant_id: TENANT_KOPI_BOTANI,
+            paper_width_mm: 58,
+            show_logo: false,
+            logo_url: "".into(),
+            store_name: "PENDOPO COFFEE".into(),
+            branch_subtitle: "Purwakarta (Sadang)".into(),
+            address_line1: "Jl. Veteran / Sadang No.15".into(),
+            address_line2: "Mulyamekar, Purwakarta 41151".into(),
+            phone: "Telp: 0264-8304821".into(),
+            show_cashier_name: true,
+            show_table_info: true,
+            show_item_notes: true,
+            show_tax_breakdown: true,
+            show_kitchen_status: true,
+            show_wifi_info: true,
+            wifi_name: "PendopoCoffee_Free".into(),
+            wifi_password: "kopipendopo".into(),
+            footer_line1: "Terima kasih telah berkunjung!".into(),
+            footer_line2: "@pendopo.coffee • #TimelessCoffee".into(),
+        }];
+
         Self {
             tenants,
             branches,
@@ -897,6 +920,7 @@ impl DataStore {
             payments: vec![],
             payment_settings,
             landing_configs,
+            receipt_configs,
             audit_logs,
             order_seq: 1044,
         }

@@ -253,7 +253,7 @@ function PublicBookingContent() {
   }
 
   return (
-    <div className="min-h-screen bg-[#FDFCF6] text-[#1F3A2B]">
+    <div className="min-h-screen overflow-x-hidden bg-[#FDFCF6] text-[#1F3A2B]">
       <header className="bg-[#5D9668] px-4 py-4 text-white shadow-xs">
         <div className="mx-auto flex max-w-6xl items-center justify-between">
           <Link href="/" className="flex items-center gap-2.5">
@@ -590,7 +590,7 @@ function PublicBookingContent() {
               </h2>
 
               <div className="mt-4 space-y-3.5 text-xs">
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <label className="font-bold">
                     Tanggal
                     <div className="mt-1 flex items-center gap-1.5 rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] px-2.5 py-2">

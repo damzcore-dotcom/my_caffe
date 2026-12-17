@@ -301,6 +301,28 @@ export interface LandingPageConfig {
   footer_copyright: string;
 }
 
+export interface ReceiptConfig {
+  tenant_id: string;
+  paper_width_mm: 58 | 80;
+  show_logo: boolean;
+  logo_url: string;
+  store_name: string;
+  branch_subtitle: string;
+  address_line1: string;
+  address_line2: string;
+  phone: string;
+  show_cashier_name: boolean;
+  show_table_info: boolean;
+  show_item_notes: boolean;
+  show_tax_breakdown: boolean;
+  show_kitchen_status: boolean;
+  show_wifi_info: boolean;
+  wifi_name: string;
+  wifi_password: string;
+  footer_line1: string;
+  footer_line2: string;
+}
+
 export interface DashboardSummary {
   tenant_name: string;
   plan_code: string;

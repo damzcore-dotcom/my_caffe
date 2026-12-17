@@ -62,6 +62,7 @@ echo   [INTERNAL STAF & OWNER - WAJIB LOGIN]
 echo   Login Staf/Owner : http://127.0.0.1:3000/login
 echo   Dashboard Owner  : http://127.0.0.1:3000/dashboard           (PIN: 9999)
 echo   Atur Landing Page: http://127.0.0.1:3000/dashboard/landing   (PIN: 9999)
+echo   Atur Struk Kasir : http://127.0.0.1:3000/dashboard/receipt   (PIN: 9999)
 echo   Kelola Menu      : http://127.0.0.1:3000/dashboard/menus     (PIN: 9999)
 echo   Kelola Stok      : http://127.0.0.1:3000/dashboard/inventory (PIN: 9999)
 echo   Payment & Promo  : http://127.0.0.1:3000/dashboard/settings  (PIN: 9999)

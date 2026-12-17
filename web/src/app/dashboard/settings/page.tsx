@@ -248,7 +248,7 @@ function AdminSettingsContent({
 
           {pg && (
             <div className="mt-4 space-y-3.5 text-xs">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <label className="font-bold">
                   Penyedia Pembayaran
                   <select
@@ -354,7 +354,7 @@ function AdminSettingsContent({
           onSubmit={saveBranchSettings}
           className="rounded-2xl border-2 border-[#F5DF98] bg-white p-6 shadow-2xs"
         >
-          <div className="flex items-center justify-between gap-3 border-b border-[#DCE7DD] pb-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#DCE7DD] pb-4">
             <div className="flex items-center gap-3">
               <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#FEF5D4] text-[#B45309]">
                 <Building2 className="h-5 w-5" />
@@ -382,7 +382,7 @@ function AdminSettingsContent({
           </div>
 
           <div className="mt-4 space-y-3.5 text-xs">
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label className="font-bold">
                 Pajak Restoran PBJT (%)
                 <input
@@ -410,7 +410,7 @@ function AdminSettingsContent({
               </label>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label className="font-bold">
                 Jam Operasional
                 <input

@@ -268,7 +268,78 @@ function AdminMenusContent({
         </div>
       )}
 
-      <div className="overflow-hidden rounded-2xl border border-[#DCE7DD] bg-white shadow-xs">
+      {/* Mobile Card List (No wide horizontal table scroll on phones) */}
+      <div className="space-y-3 md:hidden">
+        {menus.map((m) => {
+          const margin =
+            m.effective_price > 0
+              ? Math.round(((m.effective_price - m.cost_of_goods) * 100) / m.effective_price)
+              : 0;
+          return (
+            <div
+              key={m.id}
+              className="rounded-2xl border border-[#DCE7DD] bg-white p-3.5 shadow-2xs"
+            >
+              <div className="flex items-start gap-3">
+                <img
+                  src={m.image_url}
+                  alt={m.name}
+                  className="h-14 w-14 shrink-0 rounded-xl border border-[#DCE7DD] object-cover"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="truncate text-sm font-extrabold text-[#1F3A2B]">
+                      {m.name}
+                    </p>
+                    <span className="tabular-nums shrink-0 text-sm font-extrabold text-[#EE6C4D]">
+                      {formatRp(m.effective_price)}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[#5C7265]">
+                    {m.category} • {m.station} • Margin {margin}%
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#DCE7DD] pt-2.5">
+                <button
+                  onClick={() => toggleAvailability(m)}
+                  className={`rounded-full px-3 py-1 text-[11px] font-bold ${
+                    m.is_available
+                      ? "bg-[#E5F3E7] text-[#2F855A]"
+                      : "bg-[#FCE4E4] text-[#DC2626]"
+                  }`}
+                >
+                  {m.is_available
+                    ? `Tersedia (${m.stock_portion ?? "∞"})`
+                    : "Habis"}
+                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    onClick={() => openEdit(m)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#B8DABF] bg-[#E5F3E7] px-2.5 py-1.5 text-xs font-bold text-[#1F3A2B]"
+                  >
+                    <Edit3 className="h-3.5 w-3.5" />
+                    Edit
+                  </button>
+                  {session.user.role === "owner" && (
+                    <button
+                      onClick={() => handleDelete(m)}
+                      className="rounded-lg border border-[#F3BFC2] bg-[#FCE4E4] p-1.5 text-[#DC2626]"
+                      aria-label="Hapus Menu"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Desktop Table */}
+      <div className="hidden overflow-hidden rounded-2xl border border-[#DCE7DD] bg-white shadow-xs md:block">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="border-b border-[#DCE7DD] bg-[#E5F3E7]/70 text-[11px] uppercase tracking-wider text-[#477A52]">
@@ -377,10 +448,10 @@ function AdminMenusContent({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F3A2B]/60 p-4 backdrop-blur-xs">
           <form
             onSubmit={handleSave}
-            className="w-full max-w-lg rounded-2xl border-2 border-[#B8DABF] bg-[#FDFCF6] p-6 shadow-2xl"
+            className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border-2 border-[#B8DABF] bg-[#FDFCF6] p-5 shadow-2xl sm:p-6"
           >
             <div className="flex items-center justify-between border-b border-[#DCE7DD] pb-3">
-              <h2 className="font-display text-xl font-extrabold">
+              <h2 className="font-display text-lg font-extrabold sm:text-xl">
                 {editing ? `Edit Menu: ${editing.name}` : "Tambah Menu Baru"}
               </h2>
               <button type="button" onClick={() => setModalOpen(false)}>
@@ -388,8 +459,8 @@ function AdminMenusContent({
               </button>
             </div>
 
-            <div className="mt-4 grid grid-cols-2 gap-3 text-xs">
-              <label className="col-span-2 font-bold">
+            <div className="mt-4 grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
+              <label className="font-bold sm:col-span-2">
                 Nama Menu
                 <input
                   required
@@ -483,7 +554,7 @@ function AdminMenusContent({
                 </div>
               </label>
 
-              <label className="col-span-2 font-bold">
+              <label className="font-bold sm:col-span-2">
                 Deskripsi Menu
                 <textarea
                   rows={2}
@@ -493,7 +564,7 @@ function AdminMenusContent({
                 />
               </label>
 
-              <div className="col-span-2 space-y-1.5 font-bold">
+              <div className="space-y-1.5 font-bold sm:col-span-2">
                 <p>Foto Menu (Upload dari Komputer atau URL)</p>
                 <div className="flex items-center gap-2">
                   <input
@@ -534,7 +605,7 @@ function AdminMenusContent({
                 </div>
               </div>
 
-              <label className="col-span-2 inline-flex items-center gap-2 font-bold">
+              <label className="inline-flex items-center gap-2 font-bold sm:col-span-2">
                 <input
                   type="checkbox"
                   checked={bestSeller}

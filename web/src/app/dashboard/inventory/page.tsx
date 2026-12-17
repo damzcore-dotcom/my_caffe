@@ -185,17 +185,17 @@ function AdminInventoryContent({
                   </p>
                 </div>
 
-                <div className="flex gap-2">
+                <div className="grid w-full grid-cols-3 gap-2 sm:flex sm:w-auto">
                   <button
                     onClick={() => {
                       setSelectedIng(ing);
                       setMoveType("purchase");
                       setMoveQty(500);
                     }}
-                    className="inline-flex items-center gap-1 rounded-xl bg-[#5D9668] px-3 py-2 text-xs font-bold text-white hover:bg-[#477A52]"
+                    className="inline-flex items-center justify-center gap-1 rounded-xl bg-[#5D9668] px-2.5 py-2 text-xs font-bold text-white hover:bg-[#477A52] sm:px-3"
                   >
                     <ArrowUpCircle className="h-3.5 w-3.5" />
-                    Pembelian
+                    Beli
                   </button>
                   <button
                     onClick={() => {
@@ -203,7 +203,7 @@ function AdminInventoryContent({
                       setMoveType("waste");
                       setMoveQty(50);
                     }}
-                    className="inline-flex items-center gap-1 rounded-xl border border-[#F3BFC2] bg-[#FCE4E4] px-3 py-2 text-xs font-bold text-[#DC2626]"
+                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#F3BFC2] bg-[#FCE4E4] px-2.5 py-2 text-xs font-bold text-[#DC2626] sm:px-3"
                   >
                     <ArrowDownCircle className="h-3.5 w-3.5" />
                     Waste
@@ -214,7 +214,7 @@ function AdminInventoryContent({
                       setMoveType("opname_adjustment");
                       setMoveQty(0);
                     }}
-                    className="inline-flex items-center gap-1 rounded-xl border border-[#F5DF98] bg-[#FEF5D4] px-3 py-2 text-xs font-bold text-[#92400E]"
+                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#F5DF98] bg-[#FEF5D4] px-2.5 py-2 text-xs font-bold text-[#92400E] sm:px-3"
                   >
                     <ClipboardCheck className="h-3.5 w-3.5" />
                     Opname

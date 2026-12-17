@@ -131,9 +131,9 @@ function KitchenDisplayContent({
       : "SEMUA STASIUN KDS";
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#1F3A2B] text-[#FDFCF6]">
+    <div className="flex min-h-screen flex-col overflow-x-hidden bg-[#1F3A2B] text-[#FDFCF6]">
       {/* Vibrant Matcha KDS Header */}
-      <header className="border-b-2 border-[#477A52] bg-[#5D9668] px-5 py-3.5 text-white shadow-sm">
+      <header className="border-b-2 border-[#477A52] bg-[#5D9668] px-3 py-3 text-white shadow-sm sm:px-5 sm:py-3.5">
         <div className="mx-auto flex max-w-[1680px] flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-[#477A52]">
@@ -158,8 +158,8 @@ function KitchenDisplayContent({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex rounded-xl bg-[#477A52] p-1 text-xs font-bold">
+          <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto">
+            <div className="flex max-w-full overflow-x-auto rounded-xl bg-[#477A52] p-1 text-xs font-bold">
               {[
                 { id: "all", label: "Semua" },
                 { id: "bar", label: "Barista & Bar" },
@@ -169,7 +169,7 @@ function KitchenDisplayContent({
                 <button
                   key={st.id}
                   onClick={() => setStation(st.id as "all" | KitchenStation)}
-                  className={`rounded-lg px-3 py-1.5 transition ${
+                  className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 transition ${
                     station === st.id
                       ? "bg-[#EE6C4D] text-white"
                       : "text-[#E5F3E7] hover:text-white"
@@ -180,7 +180,7 @@ function KitchenDisplayContent({
               ))}
             </div>
 
-            <div className="flex rounded-xl bg-[#477A52] p-1 text-xs font-bold">
+            <div className="flex max-w-full overflow-x-auto rounded-xl bg-[#477A52] p-1 text-xs font-bold">
               {[
                 { id: "all", label: "Semua" },
                 { id: "received", label: "Diterima" },
@@ -190,7 +190,7 @@ function KitchenDisplayContent({
                 <button
                   key={s.id}
                   onClick={() => setStatusFilter(s.id as "all" | OrderStatus)}
-                  className={`rounded-lg px-2.5 py-1.5 transition ${
+                  className={`shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1.5 transition ${
                     statusFilter === s.id
                       ? "bg-[#FEF5D4] text-[#1F3A2B]"
                       : "text-[#E5F3E7] hover:text-white"

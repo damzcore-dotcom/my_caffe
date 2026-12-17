@@ -44,13 +44,21 @@ pub fn build_router(state: AppState) -> Router {
             get(landing::get_public_landing),
         )
         .route(
+            "/public/{cafe_slug}/receipt-config",
+            get(landing::get_public_receipt_config),
+        )
+        .route(
             "/public/{cafe_slug}/branches",
             get(tenant::get_public_cafe_branches),
         )
-        // Admin Landing Page CMS & Direct Image Uploads
+        // Admin Landing Page CMS, Receipt Template & Direct Image Uploads
         .route(
             "/admin/landing",
             get(landing::get_admin_landing).patch(landing::update_admin_landing),
+        )
+        .route(
+            "/admin/receipt-config",
+            get(landing::get_admin_receipt_config).patch(landing::update_admin_receipt_config),
         )
         .route(
             "/admin/upload-image",

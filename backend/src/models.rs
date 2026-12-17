@@ -156,6 +156,29 @@ pub struct LandingPageConfig {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ReceiptConfig {
+    pub tenant_id: Uuid,
+    pub paper_width_mm: u16, // 58 or 80
+    pub show_logo: bool,
+    pub logo_url: String,
+    pub store_name: String,
+    pub branch_subtitle: String,
+    pub address_line1: String,
+    pub address_line2: String,
+    pub phone: String,
+    pub show_cashier_name: bool,
+    pub show_table_info: bool,
+    pub show_item_notes: bool,
+    pub show_tax_breakdown: bool,
+    pub show_kitchen_status: bool,
+    pub show_wifi_info: bool,
+    pub wifi_name: String,
+    pub wifi_password: String,
+    pub footer_line1: String,
+    pub footer_line2: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct PaymentGatewaySettings {
     pub tenant_id: Uuid,
     pub provider: String, // "midtrans" | "xendit" | "doku"

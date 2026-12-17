@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::error::{AppError, AppResult};
-use crate::models::{AuditLog, LandingPageConfig, RoleCode};
+use crate::models::{AuditLog, LandingPageConfig, ReceiptConfig, RoleCode};
 use crate::modules::auth::{ensure_roles, Claims};
 use crate::state::AppState;
 
@@ -253,4 +253,96 @@ pub async fn serve_uploaded_image(Path(filename): Path<String>) -> impl IntoResp
         }
         Err(_) => (StatusCode::NOT_FOUND, "File not found").into_response(),
     }
+}
+
+/// GET /public/{cafe_slug}/receipt-config — Receipt template used by POS thermal printer
+pub async fn get_public_receipt_config(
+    Path(cafe_slug): Path<String>,
+    State(state): State<AppState>,
+) -> AppResult<Json<ReceiptConfig>> {
+    let store = state.store.read().await;
+    let resolved = if cafe_slug == "kopi-botani" {
+        "pendopo-coffee"
+    } else {
+        cafe_slug.as_str()
+    };
+
+    let tenant = store
+        .tenants
+        .iter()
+        .find(|t| t.slug == resolved && t.is_active)
+        .ok_or_else(|| AppError::NotFound("Kafe tidak ditemukan".into()))?;
+
+    let cfg = store
+        .receipt_configs
+        .iter()
+        .find(|c| c.tenant_id == tenant.id)
+        .cloned()
+        .ok_or_else(|| AppError::NotFound("Konfigurasi struk tidak ditemukan".into()))?;
+
+    Ok(Json(cfg))
+}
+
+/// GET /admin/receipt-config — Fetch receipt template for Owner/Manager editor
+pub async fn get_admin_receipt_config(
+    claims: Claims,
+    State(state): State<AppState>,
+) -> AppResult<Json<ReceiptConfig>> {
+    ensure_roles(&claims, &[RoleCode::Owner, RoleCode::BranchManager])?;
+    let tenant_id = claims
+        .tenant_id
+        .ok_or_else(|| AppError::Forbidden("Tenant tidak ditemukan".into()))?;
+
+    let store = state.store.read().await;
+    let cfg = store
+        .receipt_configs
+        .iter()
+        .find(|c| c.tenant_id == tenant_id)
+        .cloned()
+        .ok_or_else(|| AppError::NotFound("Konfigurasi struk tidak ditemukan".into()))?;
+
+    Ok(Json(cfg))
+}
+
+/// PATCH /admin/receipt-config — Save receipt layout settings (58mm/80mm, header, Wi-Fi, footer)
+pub async fn update_admin_receipt_config(
+    claims: Claims,
+    State(state): State<AppState>,
+    Json(mut payload): Json<ReceiptConfig>,
+) -> AppResult<Json<ReceiptConfig>> {
+    ensure_roles(&claims, &[RoleCode::Owner, RoleCode::BranchManager])?;
+    let tenant_id = claims
+        .tenant_id
+        .ok_or_else(|| AppError::Forbidden("Tenant tidak ditemukan".into()))?;
+
+    payload.tenant_id = tenant_id;
+    payload.paper_width_mm = if payload.paper_width_mm == 80 { 80 } else { 58 };
+
+    let mut store = state.store.write().await;
+    if let Some(existing) = store
+        .receipt_configs
+        .iter_mut()
+        .find(|c| c.tenant_id == tenant_id)
+    {
+        *existing = payload.clone();
+    } else {
+        store.receipt_configs.push(payload.clone());
+    }
+
+    store.audit_logs.push(AuditLog {
+        id: Uuid::new_v4(),
+        tenant_id,
+        branch_id: None,
+        actor_name: claims.full_name,
+        action: "receipt_config_updated".into(),
+        entity_type: "receipt".into(),
+        entity_id: None,
+        details: format!(
+            "Tampilan struk diperbarui ({}mm • Header: {})",
+            payload.paper_width_mm, payload.store_name
+        ),
+        created_at: Utc::now(),
+    });
+
+    Ok(Json(payload))
 }

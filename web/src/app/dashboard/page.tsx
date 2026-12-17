@@ -262,11 +262,41 @@ function OwnerDashboardContent({
 
         {/* Bottom Tables: Branch Status + Top 5 + Audit Log */}
         <section className="grid gap-5 lg:grid-cols-12">
-          <div className="rounded-2xl border border-[#DCE7DD] bg-white p-5 lg:col-span-7">
+          <div className="rounded-2xl border border-[#DCE7DD] bg-white p-4 sm:p-5 lg:col-span-7">
             <h2 className="font-display text-lg font-extrabold">
               Status Operasional Cabang Hari Ini
             </h2>
-            <div className="mt-4 overflow-x-auto">
+
+            {/* Mobile Cards */}
+            <div className="mt-4 space-y-2.5 sm:hidden">
+              {summary?.branch_performances.map((b) => (
+                <div
+                  key={b.branch_id}
+                  className="rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] p-3 text-xs"
+                >
+                  <div className="flex items-center justify-between">
+                    <p className="font-extrabold">{b.branch_name}</p>
+                    <span className="rounded-full bg-[#E5F3E7] px-2 py-0.5 text-[10px] font-bold text-[#2F855A]">
+                      {b.is_open ? "BUKA" : "TUTUP"}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[#5C7265]">
+                    {b.city} • Kasir: {b.active_cashier}
+                  </p>
+                  <div className="mt-2 flex items-center justify-between border-t border-[#DCE7DD] pt-2">
+                    <span className="tabular-nums font-extrabold text-[#EE6C4D]">
+                      {formatRp(b.revenue_today)}
+                    </span>
+                    <span className="tabular-nums font-bold text-[#5C7265]">
+                      Meja: {b.occupied_tables}/{b.total_tables}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Desktop Table */}
+            <div className="mt-4 hidden overflow-x-auto sm:block">
               <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="border-b border-[#DCE7DD] text-[11px] uppercase text-[#5C7265]">

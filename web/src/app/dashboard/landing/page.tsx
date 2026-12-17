@@ -228,8 +228,8 @@ function AdminLandingCmsContent({
         </div>
       )}
 
-      {/* Section Tabs */}
-      <div className="mb-6 flex flex-wrap gap-2">
+      {/* Section Tabs (Horizontal Scrollable on Mobile) */}
+      <div className="mb-6 flex gap-2 overflow-x-auto pb-1">
         {[
           { id: "brand_promo", label: "1. Banner Promo & Brand" },
           { id: "hero_booking", label: "2. Hero & Booking Cepat" },
@@ -239,7 +239,7 @@ function AdminLandingCmsContent({
           <button
             key={t.id}
             onClick={() => setTab(t.id as EditorTab)}
-            className={`rounded-full border-2 px-4 py-2 text-xs font-extrabold transition ${
+            className={`shrink-0 whitespace-nowrap rounded-full border-2 px-4 py-2 text-xs font-extrabold transition ${
               tab === t.id
                 ? "border-[#5D9668] bg-[#5D9668] text-white shadow-xs"
                 : "border-[#B8DABF] bg-white text-[#1F3A2B] hover:bg-[#E5F3E7]"
@@ -294,7 +294,7 @@ function AdminLandingCmsContent({
                 <h2 className="font-display text-lg font-extrabold">
                   Identitas Brand &amp; Navbar
                 </h2>
-                <div className="grid grid-cols-2 gap-3 text-xs">
+                <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
                   <label className="font-bold">
                     Nama Kafe / Brand
                     <input
@@ -372,7 +372,7 @@ function AdminLandingCmsContent({
                 <h2 className="font-display text-lg font-extrabold">
                   Bagian Hero Utama
                 </h2>
-                <div className="grid grid-cols-2 gap-3 text-xs">
+                <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
                   <label className="font-bold">
                     Badge Atas Hero
                     <input
@@ -427,7 +427,7 @@ function AdminLandingCmsContent({
                   />
                 </label>
 
-                <div className="grid grid-cols-2 gap-3 text-xs">
+                <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
                   <label className="font-bold">
                     Tombol Utama (Coral)
                     <input

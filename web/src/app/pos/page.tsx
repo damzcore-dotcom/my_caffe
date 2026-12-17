@@ -324,7 +324,7 @@ function CashierPosContent({
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#FDFCF6] text-[#1F3A2B]">
+    <div className="flex min-h-screen flex-col overflow-x-hidden bg-[#FDFCF6] pb-20 text-[#1F3A2B] lg:pb-0">
       {/* Vibrant Matcha Header */}
       <header className="bg-[#5D9668] px-4 py-3 text-white shadow-sm">
         <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3">
@@ -526,7 +526,10 @@ function CashierPosContent({
         </section>
 
         {/* Right Panel: Active Order Summary */}
-        <aside className="flex flex-col rounded-2xl border-2 border-[#B8DABF] bg-white p-4 shadow-sm lg:col-span-4">
+        <aside
+          id="pos-cart-panel"
+          className="flex flex-col rounded-2xl border-2 border-[#B8DABF] bg-white p-4 shadow-sm lg:col-span-4"
+        >
           <div className="flex items-center justify-between gap-2 border-b border-[#DCE7DD] pb-3">
             <div>
               <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#5D9668]">
@@ -787,7 +790,7 @@ function CashierPosContent({
       {/* MODAL 2: PAYMENT CONFIRMATION (VERIFY TABLE + AUTO-PRINT 58MM + AUTO-KDS) */}
       {confirmPayMode && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F3A2B]/70 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-3xl border-2 border-[#B8DABF] bg-[#FDFCF6] p-6 shadow-2xl">
+          <div className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-3xl border-2 border-[#B8DABF] bg-[#FDFCF6] p-5 shadow-2xl sm:p-6">
             <div className="flex items-start justify-between border-b border-[#DCE7DD] pb-3">
               <div>
                 <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#5D9668]">
@@ -1012,6 +1015,29 @@ function CashierPosContent({
           }}
         />
       )}
+
+      {/* Mobile Sticky Bottom Cart Jump Bar */}
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t-2 border-[#477A52] bg-[#5D9668] px-4 py-3 text-white shadow-2xl lg:hidden">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <p className="text-[11px] font-semibold text-[#E5F3E7]">
+              {needsTable
+                ? selectedTable?.label || "Belum pilih meja"
+                : "Take Away"}{" "}
+              • {cart.reduce((s, c) => s + c.quantity, 0)} item
+            </p>
+            <p className="tabular-nums text-base font-extrabold">
+              {formatRp(grandTotal)}
+            </p>
+          </div>
+          <a
+            href="#pos-cart-panel"
+            className="rounded-xl bg-[#EE6C4D] px-4 py-2.5 text-xs font-extrabold text-white shadow-xs"
+          >
+            Lihat Keranjang &amp; Bayar
+          </a>
+        </div>
+      </div>
 
       {/* MODAL 5: 58MM THERMAL RECEIPT PREVIEW & AUTO-PRINT */}
       {receiptData && (

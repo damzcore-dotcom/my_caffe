@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ArrowRight,
+  Calendar,
   CalendarCheck,
   Camera,
   ChevronDown,
@@ -13,11 +14,15 @@ import {
   Leaf,
   MapPin,
   Menu,
+  Mic2,
+  Music,
   QrCode,
   Search,
   Sparkles,
   Star,
+  Ticket,
   Trees,
+  Tv,
   UtensilsCrossed,
   X,
   Zap,
@@ -30,6 +35,7 @@ import {
 } from "@/lib/api";
 import type {
   Branch,
+  CafeEvent,
   GalleryPhotoItem,
   LandingPageConfig,
   PublicMenuItem,
@@ -142,6 +148,7 @@ function shortBranchLabel(branchName: string, brandName: string): string {
 
 export default function PublicLandingPage() {
   const [landing, setLanding] = useState<LandingPageConfig>(FALLBACK_LANDING);
+  const [events, setEvents] = useState<CafeEvent[]>([]);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [isMultiBranch, setIsMultiBranch] = useState<boolean>(true);
   const [selectedSlug, setSelectedSlug] = useState<string>(DEFAULT_BRANCH_SLUG);
@@ -171,9 +178,11 @@ export default function PublicLandingPage() {
       apiFetch<{ tenant?: { multi_branch_enabled?: boolean }; branches: Branch[] }>(
         `/public/${DEFAULT_CAFE_SLUG}/branches`
       ),
+      apiFetch<CafeEvent[]>(`/public/${DEFAULT_CAFE_SLUG}/events`).catch(() => []),
     ])
-      .then(([landingRes, branchRes]) => {
+      .then(([landingRes, branchRes, eventsRes]) => {
         setLanding(landingRes);
+        setEvents(eventsRes);
         if (landingRes.booking_widget_time_slots.length > 0) {
           setBookingTime(landingRes.booking_widget_time_slots[0]);
         }
@@ -303,6 +312,17 @@ export default function PublicLandingPage() {
                 Galeri
               </a>
             )}
+            {events.length > 0 && (
+              <a
+                href="#event"
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 transition hover:bg-[#FEF5D4] hover:text-[#1F3A2B]"
+              >
+                Event
+                <span className="rounded-full bg-[#FEF5D4] px-1.5 py-0.5 text-[10px] font-extrabold text-[#92400E]">
+                  {events.length}
+                </span>
+              </a>
+            )}
             <Link
               href={`/booking?branch=${selectedSlug}`}
               className="whitespace-nowrap rounded-full px-3.5 py-1.5 transition hover:bg-[#E5F3E7] hover:text-[#1F3A2B]"
@@ -422,6 +442,15 @@ export default function PublicLandingPage() {
                   className="rounded-xl border border-[#DCE7DD] bg-white px-3.5 py-2.5 text-[#1F3A2B] hover:bg-[#E5F3E7]"
                 >
                   Galeri Suasana
+                </a>
+              )}
+              {events.length > 0 && (
+                <a
+                  href="#event"
+                  onClick={() => setMobileNavOpen(false)}
+                  className="rounded-xl border border-[#F5DF98] bg-[#FEF5D4]/60 px-3.5 py-2.5 text-[#92400E] hover:bg-[#FEF5D4]"
+                >
+                  Event &amp; Live Music ({events.length})
                 </a>
               )}
               <Link
@@ -716,6 +745,128 @@ export default function PublicLandingPage() {
                 </article>
               );
             })}
+          </div>
+        </section>
+      )}
+
+      {/* 5B. Dynamic Event & Live Music Showcase (Managed in Admin /dashboard/events) */}
+      {events.length > 0 && (
+        <section
+          id="event"
+          className="scroll-mt-24 border-t border-[#DCE7DD]/80 bg-gradient-to-b from-[#FEF5D4]/45 via-[#FDFCF6] to-[#FDFCF6] py-10 sm:py-14"
+        >
+          <div className="mx-auto max-w-7xl px-4">
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#F5DF98] bg-[#FEF5D4] px-3.5 py-1 text-[11px] font-extrabold text-[#92400E] sm:text-xs">
+                  <Music className="h-3.5 w-3.5 text-[#EE6C4D]" />
+                  Agenda Event, Live Music &amp; Nobar
+                </span>
+                <h2 className="font-display mt-2.5 text-2xl font-extrabold tracking-tight text-[#1F3A2B] sm:text-3xl lg:text-4xl">
+                  Seru-Seruan Bareng di {landing.brand_name}
+                </h2>
+                <p className="mt-1 text-xs text-[#5C7265] sm:text-sm">
+                  Dari Live Acoustic malam minggu, Nonton Bareng Big Match layar lebar, hingga Workshop Kopi — amankan meja terbaikmu sebelum penuh!
+                </p>
+              </div>
+              <Link
+                href={`/booking?branch=${selectedSlug}`}
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#EE6C4D] px-5 py-2.5 text-xs font-extrabold text-white shadow-xs transition hover:-translate-y-0.5 hover:bg-[#DC5A3B]"
+              >
+                <CalendarCheck className="h-4 w-4" />
+                <span>Booking Meja Event</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+
+            <div className="mt-6 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+              {events.map((ev, idx) => {
+                const isNobar = ev.category.toLowerCase().includes("nobar");
+                const cardBorder =
+                  idx % 3 === 0
+                    ? "border-[#F5DF98] hover:border-[#EE6C4D]"
+                    : idx % 3 === 1
+                    ? "border-[#B8DABF] hover:border-[#5D9668]"
+                    : "border-[#B7D5F0] hover:border-[#2563EB]";
+                return (
+                  <article
+                    key={ev.id}
+                    className={`group flex flex-col overflow-hidden rounded-3xl border-2 bg-white shadow-sm transition duration-300 hover:-translate-y-1 hover:shadow-xl ${cardBorder}`}
+                  >
+                    <div className="relative h-48 overflow-hidden bg-[#1F3A2B]">
+                      <img
+                        src={ev.poster_url}
+                        alt={ev.title}
+                        className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+                      />
+                      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-[#1F3A2B]/80 to-transparent" />
+
+                      <div className="absolute left-3 top-3 flex flex-wrap items-center gap-1.5">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#1F3A2B]/90 px-3 py-1 text-[10px] font-extrabold text-white backdrop-blur-xs">
+                          {isNobar ? (
+                            <Tv className="h-3 w-3 text-[#FEF5D4]" />
+                          ) : (
+                            <Music className="h-3 w-3 text-[#FEF5D4]" />
+                          )}
+                          {ev.category}
+                        </span>
+                        {ev.is_featured && (
+                          <span className="inline-flex items-center gap-0.5 rounded-full bg-[#EE6C4D] px-2.5 py-1 text-[10px] font-extrabold text-white shadow-xs">
+                            <Star className="h-2.5 w-2.5 fill-[#FEF5D4] text-[#FEF5D4]" />
+                            Utama
+                          </span>
+                        )}
+                      </div>
+
+                      {ev.ticket_label && (
+                        <span className="absolute bottom-3 left-3 inline-flex items-center gap-1 rounded-full bg-[#FEF5D4] px-3 py-1 text-[10px] font-extrabold text-[#92400E] shadow-xs">
+                          <Ticket className="h-3 w-3" />
+                          {ev.ticket_label}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex flex-1 flex-col p-5">
+                      <h3 className="font-display text-lg font-extrabold leading-snug text-[#1F3A2B]">
+                        {ev.title}
+                      </h3>
+                      <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-[#5C7265]">
+                        {ev.description}
+                      </p>
+
+                      <div className="mt-4 space-y-1.5 rounded-2xl bg-[#FDFCF6] p-3 text-[11px] font-bold text-[#1F3A2B] border border-[#DCE7DD]">
+                        <div className="flex items-center gap-2 text-[#477A52]">
+                          <Calendar className="h-3.5 w-3.5 shrink-0" />
+                          <span>
+                            {ev.event_date} • {ev.event_time}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2 text-[#5C7265]">
+                          <MapPin className="h-3.5 w-3.5 shrink-0 text-[#EE6C4D]" />
+                          <span className="truncate">{ev.location_area}</span>
+                        </div>
+                        {ev.performer_or_host && (
+                          <div className="flex items-center gap-2 text-[#5C7265]">
+                            <Mic2 className="h-3.5 w-3.5 shrink-0 text-[#5D9668]" />
+                            <span className="truncate">{ev.performer_or_host}</span>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="mt-4 pt-1">
+                        <Link
+                          href={`/booking?branch=${selectedSlug}`}
+                          className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#5D9668] py-2.5 text-xs font-extrabold text-white shadow-2xs transition hover:bg-[#477A52]"
+                        >
+                          <CalendarCheck className="h-3.5 w-3.5" />
+                          Amankan Meja untuk Event Ini
+                        </Link>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
           </div>
         </section>
       )}
@@ -1081,6 +1232,13 @@ export default function PublicLandingPage() {
                 <li>
                   <a href="#suasana" className="transition hover:text-white">
                     Galeri Suasana
+                  </a>
+                </li>
+              )}
+              {events.length > 0 && (
+                <li>
+                  <a href="#event" className="transition hover:text-white">
+                    Agenda Event &amp; Live Music ({events.length})
                   </a>
                 </li>
               )}

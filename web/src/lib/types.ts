@@ -413,6 +413,24 @@ export interface ReceiptConfig {
   footer_line2: string;
 }
 
+export interface CafeEvent {
+  id: string;
+  tenant_id: string;
+  branch_id?: string | null;
+  title: string;
+  category: string;
+  event_date: string;
+  event_time: string;
+  location_area: string;
+  performer_or_host: string;
+  description: string;
+  poster_url: string;
+  ticket_label: string;
+  is_featured: boolean;
+  is_published: boolean;
+  created_at: string;
+}
+
 export interface DashboardSummary {
   tenant_name: string;
   plan_code: string;

@@ -180,6 +180,25 @@ pub struct ReceiptConfig {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CafeEvent {
+    pub id: Uuid,
+    pub tenant_id: Uuid,
+    pub branch_id: Option<Uuid>,
+    pub title: String,
+    pub category: String, // "Live Music" | "Nobar Bola" | "Workshop" | "Komunitas" | "Promo Spesial"
+    pub event_date: String,
+    pub event_time: String,
+    pub location_area: String,
+    pub performer_or_host: String,
+    pub description: String,
+    pub poster_url: String,
+    pub ticket_label: String,
+    pub is_featured: bool,
+    pub is_published: bool,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct PaymentGatewaySettings {
     pub tenant_id: Uuid,
     pub provider: String, // "midtrans" | "xendit" | "doku"

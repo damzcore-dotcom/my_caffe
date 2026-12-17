@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::error::{AppError, AppResult};
-use crate::models::{AuditLog, LandingPageConfig, ReceiptConfig, RoleCode};
+use crate::models::{AuditLog, CafeEvent, LandingPageConfig, ReceiptConfig, RoleCode};
 use crate::modules::auth::{ensure_roles, Claims};
 use crate::state::AppState;
 
@@ -345,4 +345,219 @@ pub async fn update_admin_receipt_config(
     });
 
     Ok(Json(payload))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpsertEventRequest {
+    pub branch_id: Option<Uuid>,
+    pub title: String,
+    pub category: String,
+    pub event_date: String,
+    pub event_time: String,
+    pub location_area: String,
+    pub performer_or_host: String,
+    pub description: String,
+    pub poster_url: Option<String>,
+    pub ticket_label: String,
+    pub is_featured: Option<bool>,
+    pub is_published: Option<bool>,
+}
+
+/// GET /public/{cafe_slug}/events — Published upcoming events for Landing Page & TV Display
+pub async fn get_public_events(
+    Path(cafe_slug): Path<String>,
+    State(state): State<AppState>,
+) -> AppResult<Json<Vec<CafeEvent>>> {
+    let store = state.store.read().await;
+    let resolved_slug = if cafe_slug == "kopi-botani" {
+        "pendopo-coffee"
+    } else {
+        cafe_slug.as_str()
+    };
+
+    let tenant = store
+        .tenants
+        .iter()
+        .find(|t| t.slug == resolved_slug && t.is_active)
+        .ok_or_else(|| AppError::NotFound(format!("Kafe '{}' tidak ditemukan", cafe_slug)))?;
+
+    let mut list: Vec<CafeEvent> = store
+        .events
+        .iter()
+        .filter(|e| e.tenant_id == tenant.id && e.is_published)
+        .cloned()
+        .collect();
+    list.sort_by(|a, b| b.is_featured.cmp(&a.is_featured).then(b.created_at.cmp(&a.created_at)));
+    Ok(Json(list))
+}
+
+/// GET /admin/events — All events (published & draft) for Admin/Owner management
+pub async fn list_admin_events(
+    claims: Claims,
+    State(state): State<AppState>,
+) -> AppResult<Json<Vec<CafeEvent>>> {
+    ensure_roles(&claims, &[RoleCode::Owner, RoleCode::BranchManager])?;
+    let tenant_id = claims
+        .tenant_id
+        .ok_or_else(|| AppError::Forbidden("Tenant tidak ditemukan".into()))?;
+
+    let store = state.store.read().await;
+    let mut list: Vec<CafeEvent> = store
+        .events
+        .iter()
+        .filter(|e| e.tenant_id == tenant_id)
+        .cloned()
+        .collect();
+    list.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+    Ok(Json(list))
+}
+
+/// POST /admin/events — Create a new cafe event (Live Music, Nobar Bola, Workshop, etc.)
+pub async fn create_admin_event(
+    claims: Claims,
+    State(state): State<AppState>,
+    Json(payload): Json<UpsertEventRequest>,
+) -> AppResult<Json<CafeEvent>> {
+    ensure_roles(&claims, &[RoleCode::Owner, RoleCode::BranchManager])?;
+    let tenant_id = claims
+        .tenant_id
+        .ok_or_else(|| AppError::Forbidden("Tenant tidak ditemukan".into()))?;
+
+    if payload.title.trim().is_empty() {
+        return Err(AppError::BadRequest("Judul event wajib diisi".into()));
+    }
+
+    let event = CafeEvent {
+        id: Uuid::new_v4(),
+        tenant_id,
+        branch_id: payload.branch_id,
+        title: payload.title.trim().to_string(),
+        category: if payload.category.trim().is_empty() {
+            "Live Music".to_string()
+        } else {
+            payload.category.trim().to_string()
+        },
+        event_date: payload.event_date.trim().to_string(),
+        event_time: payload.event_time.trim().to_string(),
+        location_area: payload.location_area.trim().to_string(),
+        performer_or_host: payload.performer_or_host.trim().to_string(),
+        description: payload.description.trim().to_string(),
+        poster_url: payload
+            .poster_url
+            .filter(|u| !u.trim().is_empty())
+            .unwrap_or_else(|| "/images/pendopo/dusk-garden.jpg".to_string()),
+        ticket_label: payload.ticket_label.trim().to_string(),
+        is_featured: payload.is_featured.unwrap_or(false),
+        is_published: payload.is_published.unwrap_or(true),
+        created_at: Utc::now(),
+    };
+
+    let mut store = state.store.write().await;
+    store.events.push(event.clone());
+    store.audit_logs.push(AuditLog {
+        id: Uuid::new_v4(),
+        tenant_id,
+        branch_id: event.branch_id,
+        actor_name: claims.full_name,
+        action: "event_created".into(),
+        entity_type: "event".into(),
+        entity_id: Some(event.id),
+        details: format!("Event baru dibuat: {} ({})", event.title, event.category),
+        created_at: Utc::now(),
+    });
+
+    Ok(Json(event))
+}
+
+/// PATCH /admin/events/{event_id} — Update an event or toggle published/featured status
+pub async fn update_admin_event(
+    claims: Claims,
+    Path(event_id): Path<Uuid>,
+    State(state): State<AppState>,
+    Json(payload): Json<UpsertEventRequest>,
+) -> AppResult<Json<CafeEvent>> {
+    ensure_roles(&claims, &[RoleCode::Owner, RoleCode::BranchManager])?;
+    let tenant_id = claims
+        .tenant_id
+        .ok_or_else(|| AppError::Forbidden("Tenant tidak ditemukan".into()))?;
+
+    let mut store = state.store.write().await;
+    let idx = store
+        .events
+        .iter()
+        .position(|e| e.id == event_id && e.tenant_id == tenant_id)
+        .ok_or_else(|| AppError::NotFound("Event tidak ditemukan".into()))?;
+
+    let ev = &mut store.events[idx];
+    if !payload.title.trim().is_empty() {
+        ev.title = payload.title.trim().to_string();
+    }
+    if !payload.category.trim().is_empty() {
+        ev.category = payload.category.trim().to_string();
+    }
+    ev.branch_id = payload.branch_id;
+    ev.event_date = payload.event_date.trim().to_string();
+    ev.event_time = payload.event_time.trim().to_string();
+    ev.location_area = payload.location_area.trim().to_string();
+    ev.performer_or_host = payload.performer_or_host.trim().to_string();
+    ev.description = payload.description.trim().to_string();
+    if let Some(u) = payload.poster_url.filter(|s| !s.trim().is_empty()) {
+        ev.poster_url = u;
+    }
+    ev.ticket_label = payload.ticket_label.trim().to_string();
+    if let Some(f) = payload.is_featured {
+        ev.is_featured = f;
+    }
+    if let Some(p) = payload.is_published {
+        ev.is_published = p;
+    }
+
+    let updated = ev.clone();
+    store.audit_logs.push(AuditLog {
+        id: Uuid::new_v4(),
+        tenant_id,
+        branch_id: updated.branch_id,
+        actor_name: claims.full_name,
+        action: "event_updated".into(),
+        entity_type: "event".into(),
+        entity_id: Some(updated.id),
+        details: format!("Event diperbarui: {}", updated.title),
+        created_at: Utc::now(),
+    });
+
+    Ok(Json(updated))
+}
+
+/// DELETE /admin/events/{event_id} — Delete an event
+pub async fn delete_admin_event(
+    claims: Claims,
+    Path(event_id): Path<Uuid>,
+    State(state): State<AppState>,
+) -> AppResult<Json<serde_json::Value>> {
+    ensure_roles(&claims, &[RoleCode::Owner, RoleCode::BranchManager])?;
+    let tenant_id = claims
+        .tenant_id
+        .ok_or_else(|| AppError::Forbidden("Tenant tidak ditemukan".into()))?;
+
+    let mut store = state.store.write().await;
+    let idx = store
+        .events
+        .iter()
+        .position(|e| e.id == event_id && e.tenant_id == tenant_id)
+        .ok_or_else(|| AppError::NotFound("Event tidak ditemukan".into()))?;
+
+    let removed = store.events.remove(idx);
+    store.audit_logs.push(AuditLog {
+        id: Uuid::new_v4(),
+        tenant_id,
+        branch_id: removed.branch_id,
+        actor_name: claims.full_name,
+        action: "event_deleted".into(),
+        entity_type: "event".into(),
+        entity_id: Some(removed.id),
+        details: format!("Event dihapus: {}", removed.title),
+        created_at: Utc::now(),
+    });
+
+    Ok(Json(serde_json::json!({ "ok": true, "deleted_id": removed.id })))
 }

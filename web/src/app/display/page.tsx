@@ -25,6 +25,7 @@ import {
 } from "@/lib/api";
 import type {
   Branch,
+  CafeEvent,
   LandingPageConfig,
   Order,
   PublicMenuItem,
@@ -41,6 +42,7 @@ export default function CustomerMenuDisplayBoardPage() {
   );
   const [categories, setCategories] = useState<string[]>([]);
   const [menuItems, setMenuItems] = useState<PublicMenuItem[]>([]);
+  const [events, setEvents] = useState<CafeEvent[]>([]);
   const [readyOrders, setReadyOrders] = useState<Order[]>([]);
 
   // Slideshow controls
@@ -54,7 +56,7 @@ export default function CustomerMenuDisplayBoardPage() {
 
   const loadDisplayData = useCallback(async () => {
     try {
-      const [menuRes, landingRes, ordersRes] = await Promise.all([
+      const [menuRes, landingRes, ordersRes, eventsRes] = await Promise.all([
         apiFetch<{ branch?: Branch; categories: string[]; items: PublicMenuItem[] }>(
           `/public/${DEFAULT_CAFE_SLUG}/purwakarta/menu`
         ),
@@ -64,11 +66,13 @@ export default function CustomerMenuDisplayBoardPage() {
         apiFetch<Order[]>(`/branches/${BRANCH_KEMANG_ID}/orders?status=ready`).catch(
           () => []
         ),
+        apiFetch<CafeEvent[]>(`/public/${DEFAULT_CAFE_SLUG}/events`).catch(() => []),
       ]);
       if (menuRes.branch) setBranch(menuRes.branch);
       setCategories(menuRes.categories);
       setMenuItems(menuRes.items);
       setReadyOrders(ordersRes);
+      setEvents(eventsRes);
 
       if (landingRes) {
         if (landingRes.brand_name) setBrandName(landingRes.brand_name);
@@ -488,10 +492,20 @@ export default function CustomerMenuDisplayBoardPage() {
           <div className="relative flex-1 overflow-hidden">
             <div className="animate-marquee whitespace-nowrap text-xs font-bold text-[#E5F3E7]">
               <span className="pr-16">
-                ✨ {promoText} • Selamat datang di {brandName}! Nikmati kopi spesialti, matcha &amp; kuliner Nusantara pilihan kami.
+                ✨ {promoText}
+                {events.length > 0
+                  ? ` • 🎵 EVENT MENDATANG: ${events
+                      .map((e) => `${e.title} (${e.event_date} ${e.event_time})`)
+                      .join("  |  ")}`
+                  : ""}
               </span>
               <span className="pr-16">
-                ✨ {promoText} • Selamat datang di {brandName}! Nikmati kopi spesialti, matcha &amp; kuliner Nusantara pilihan kami.
+                ✨ {promoText}
+                {events.length > 0
+                  ? ` • 🎵 EVENT MENDATANG: ${events
+                      .map((e) => `${e.title} (${e.event_date} ${e.event_time})`)
+                      .join("  |  ")}`
+                  : ""}
               </span>
             </div>
           </div>

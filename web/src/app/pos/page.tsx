@@ -17,6 +17,7 @@ import {
   Map as MapIcon,
   MapPin,
   Minus,
+  Monitor,
   Plus,
   Printer,
   QrCode,
@@ -41,6 +42,7 @@ import {
   WS_BASE,
 } from "@/lib/api";
 import type {
+  Branch,
   BranchFloorLayoutResponse,
   CafeTable,
   FloorLandmark,
@@ -98,6 +100,7 @@ function CashierPosContent({
   onLogout: () => void;
 }) {
   const [menuItems, setMenuItems] = useState<PublicMenuItem[]>([]);
+  const [branchInfo, setBranchInfo] = useState<Branch | null>(null);
   const [categories, setCategories] = useState<string[]>(["Semua"]);
   const [selectedCategory, setSelectedCategory] = useState("Semua");
   const [compactGrid, setCompactGrid] = useState<boolean>(true);
@@ -161,12 +164,13 @@ function CashierPosContent({
   const loadPosData = useCallback(async () => {
     try {
       const [menuRes, layoutRes, shiftRes] = await Promise.all([
-        apiFetch<{ categories: string[]; items: PublicMenuItem[] }>(
+        apiFetch<{ branch?: Branch; categories: string[]; items: PublicMenuItem[] }>(
           `/public/${DEFAULT_CAFE_SLUG}/purwakarta/menu`
         ),
         apiFetch<BranchFloorLayoutResponse>(`/branches/${BRANCH_KEMANG_ID}/floor-layout`),
         apiFetch<Shift | null>(`/branches/${BRANCH_KEMANG_ID}/shifts/current`),
       ]);
+      if (menuRes.branch) setBranchInfo(menuRes.branch);
       setCategories(["Semua", ...menuRes.categories]);
       setMenuItems(menuRes.items);
       setTables(layoutRes.tables);
@@ -300,8 +304,15 @@ function CashierPosContent({
       ? 20000
       : 0;
   const net = Math.max(0, subtotal - estDiscount);
-  const serviceCharge = mode === "takeaway" ? 0 : Math.floor(net * 0.05);
-  const pbjtTax = Math.floor((net + serviceCharge) * 0.1);
+  const svcBps = branchInfo?.service_charge_bps ?? 500;
+  const pbjtBps = branchInfo?.pbjt_rate_bps ?? 1000;
+  const svcByCafe = branchInfo?.service_borne_by === "cafe";
+  const pbjtByCafe = branchInfo?.pbjt_borne_by === "cafe";
+  const serviceCharge =
+    mode === "takeaway" || svcByCafe ? 0 : Math.floor((net * svcBps) / 10000);
+  const pbjtTax = pbjtByCafe
+    ? 0
+    : Math.floor(((net + serviceCharge) * pbjtBps) / 10000);
   const grandTotal = net + serviceCharge + pbjtTax;
 
   // Auto-detect Reservation DP Credit (either already checked-in session dp_credit OR pending/confirmed booking on this table!)
@@ -755,6 +766,15 @@ function CashierPosContent({
           </div>
 
           <div className="flex items-center gap-2">
+            <Link
+              href="/display"
+              target="_blank"
+              title="Buka Layar Display Menu TV untuk Pelanggan di Layar Terpisah"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-2 text-xs font-bold text-white hover:bg-white/25"
+            >
+              <Monitor className="h-3.5 w-3.5 text-[#FEF5D4]" />
+              <span className="hidden sm:inline">Display TV</span>
+            </Link>
             {canOpenDashboard && (
               <Link
                 href="/dashboard"
@@ -1406,7 +1426,12 @@ function CashierPosContent({
                 <div className="space-y-0.5 text-xs">
                   <div className="flex items-center justify-between text-[11px] text-[#5C7265]">
                     <span>
-                      Subtotal ({cart.reduce((s, c) => s + c.quantity, 0)} item) + Svc &amp; PBJT
+                      Subtotal ({cart.reduce((s, c) => s + c.quantity, 0)} item)
+                      {pbjtByCafe && svcByCafe
+                        ? " • Harga Nett"
+                        : ` + ${svcByCafe || mode === "takeaway" ? "" : `Svc ${svcBps / 100}%`}${
+                            !svcByCafe && mode !== "takeaway" && !pbjtByCafe ? " & " : ""
+                          }${pbjtByCafe ? "" : `PBJT ${pbjtBps / 100}%`}`}
                     </span>
                     <div className="flex items-center gap-2">
                       {!showPromoInput && !promoCode && (

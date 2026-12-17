@@ -226,10 +226,18 @@ pub struct Branch {
     pub opening_hours: String,
     pub pbjt_rate_bps: i32,
     pub service_charge_bps: i32,
+    #[serde(default = "default_customer_payer")]
+    pub pbjt_borne_by: String, // "customer" | "cafe"
+    #[serde(default = "default_customer_payer")]
+    pub service_borne_by: String, // "customer" | "cafe"
     pub late_policy_minutes: i32,
     pub dp_refund_policy: String,
     pub is_open: bool,
     pub active_cashier_name: Option<String>,
+}
+
+fn default_customer_payer() -> String {
+    "customer".to_string()
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

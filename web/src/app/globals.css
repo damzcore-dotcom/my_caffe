@@ -64,6 +64,21 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+@keyframes marqueeScroll {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.animate-marquee {
+  display: flex;
+  width: max-content;
+  animation: marqueeScroll 28s linear infinite;
+}
+
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;

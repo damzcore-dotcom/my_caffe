@@ -47,6 +47,8 @@ pub struct UpdateBranchSettingsRequest {
     pub opening_hours: Option<String>,
     pub pbjt_rate_bps: Option<i32>,
     pub service_charge_bps: Option<i32>,
+    pub pbjt_borne_by: Option<String>,
+    pub service_borne_by: Option<String>,
     pub late_policy_minutes: Option<i32>,
     pub dp_refund_policy: Option<String>,
     pub is_open: Option<bool>,
@@ -283,6 +285,18 @@ pub async fn update_branch_settings(
     if let Some(v) = payload.service_charge_bps {
         store.branches[idx].service_charge_bps = v.clamp(0, 2000);
     }
+    if let Some(ref v) = payload.pbjt_borne_by {
+        let norm = v.trim().to_lowercase();
+        if norm == "customer" || norm == "cafe" {
+            store.branches[idx].pbjt_borne_by = norm;
+        }
+    }
+    if let Some(ref v) = payload.service_borne_by {
+        let norm = v.trim().to_lowercase();
+        if norm == "customer" || norm == "cafe" {
+            store.branches[idx].service_borne_by = norm;
+        }
+    }
     if let Some(v) = payload.late_policy_minutes {
         store.branches[idx].late_policy_minutes = v.clamp(5, 120);
     }
@@ -303,10 +317,12 @@ pub async fn update_branch_settings(
         entity_type: "branch".into(),
         entity_id: Some(branch_id),
         details: format!(
-            "Pengaturan cabang {} diperbarui: PBJT {:.1}%, Service {:.1}%, Status: {}",
+            "Pengaturan cabang {} diperbarui: PBJT {:.1}% ({}), Service {:.1}% ({}), Status: {}",
             updated.name,
             updated.pbjt_rate_bps as f64 / 100.0,
+            if updated.pbjt_borne_by == "cafe" { "Ditanggung Kafe" } else { "Ditanggung Pembeli" },
             updated.service_charge_bps as f64 / 100.0,
+            if updated.service_borne_by == "cafe" { "Ditanggung Kafe" } else { "Ditanggung Pembeli" },
             if updated.is_open { "BUKA" } else { "TUTUP" }
         ),
         created_at: Utc::now(),

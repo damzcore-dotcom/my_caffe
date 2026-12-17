@@ -11,6 +11,7 @@ import {
   LogOut,
   MapPin,
   Menu,
+  Monitor,
   Package,
   Palette,
   Receipt,
@@ -58,6 +59,7 @@ const NAV_GROUPS = [
     items: [
       { href: "/pos", label: "Layar Kasir (POS)", icon: CreditCard },
       { href: "/kds", label: "Layar Dapur (KDS)", icon: ChefHat },
+      { href: "/display", label: "Display Menu TV", icon: Monitor },
     ],
   },
 ];

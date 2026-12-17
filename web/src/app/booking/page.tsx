@@ -160,8 +160,16 @@ function PublicBookingContent() {
     (s, p) => s + p.menu.price * p.quantity,
     0
   );
-  const estService = Math.floor(preorderSubtotal * 0.05);
-  const estPbjt = Math.floor((preorderSubtotal + estService) * 0.1);
+  const svcBps = activeBranch?.service_charge_bps ?? 500;
+  const pbjtBps = activeBranch?.pbjt_rate_bps ?? 1000;
+  const estService =
+    activeBranch?.service_borne_by === "cafe"
+      ? 0
+      : Math.floor((preorderSubtotal * svcBps) / 10000);
+  const estPbjt =
+    activeBranch?.pbjt_borne_by === "cafe"
+      ? 0
+      : Math.floor(((preorderSubtotal + estService) * pbjtBps) / 10000);
   const preorderGrandTotal = preorderSubtotal + estService + estPbjt;
 
   // DP Calculation:

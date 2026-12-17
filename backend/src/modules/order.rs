@@ -243,12 +243,17 @@ pub async fn create_order(
     }
 
     let net_subtotal = (subtotal - discount_amount).max(0);
-    let service_charge = if payload.order_type == OrderType::Takeaway {
+    let service_charge =
+        if payload.order_type == OrderType::Takeaway || branch.service_borne_by == "cafe" {
+            0
+        } else {
+            (net_subtotal * branch.service_charge_bps as i64) / 10_000
+        };
+    let pbjt_tax = if branch.pbjt_borne_by == "cafe" {
         0
     } else {
-        (net_subtotal * branch.service_charge_bps as i64) / 10_000
+        ((net_subtotal + service_charge) * branch.pbjt_rate_bps as i64) / 10_000
     };
-    let pbjt_tax = ((net_subtotal + service_charge) * branch.pbjt_rate_bps as i64) / 10_000;
     let grand_total = net_subtotal + service_charge + pbjt_tax;
 
     // Simple v1 ETA formula from master plan: active station queue * 2 mins + longest menu prep time

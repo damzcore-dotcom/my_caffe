@@ -30,6 +30,8 @@ export interface Branch {
   opening_hours: string;
   pbjt_rate_bps: number;
   service_charge_bps: number;
+  pbjt_borne_by?: "customer" | "cafe";
+  service_borne_by?: "customer" | "cafe";
   late_policy_minutes: number;
   dp_refund_policy: string;
   is_open: boolean;

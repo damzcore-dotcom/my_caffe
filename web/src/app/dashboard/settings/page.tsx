@@ -63,6 +63,8 @@ function AdminSettingsContent({
   const [selectedBranchId, setSelectedBranchId] = useState("");
   const [pbjtPct, setPbjtPct] = useState(10);
   const [servicePct, setServicePct] = useState(5);
+  const [pbjtBorneBy, setPbjtBorneBy] = useState<"customer" | "cafe">("customer");
+  const [serviceBorneBy, setServiceBorneBy] = useState<"customer" | "cafe">("customer");
   const [openingHours, setOpeningHours] = useState("07:00 - 22:00");
   const [lateMins, setLateMins] = useState(15);
   const [dpPolicy, setDpPolicy] = useState("");
@@ -101,6 +103,8 @@ function AdminSettingsContent({
         setSelectedBranchId(b.id);
         setPbjtPct(b.pbjt_rate_bps / 100);
         setServicePct(b.service_charge_bps / 100);
+        setPbjtBorneBy(b.pbjt_borne_by === "cafe" ? "cafe" : "customer");
+        setServiceBorneBy(b.service_borne_by === "cafe" ? "cafe" : "customer");
         setOpeningHours(b.opening_hours);
         setLateMins(b.late_policy_minutes);
         setDpPolicy(b.dp_refund_policy);
@@ -124,6 +128,8 @@ function AdminSettingsContent({
     if (b) {
       setPbjtPct(b.pbjt_rate_bps / 100);
       setServicePct(b.service_charge_bps / 100);
+      setPbjtBorneBy(b.pbjt_borne_by === "cafe" ? "cafe" : "customer");
+      setServiceBorneBy(b.service_borne_by === "cafe" ? "cafe" : "customer");
       setOpeningHours(b.opening_hours);
       setLateMins(b.late_policy_minutes);
       setDpPolicy(b.dp_refund_policy);
@@ -205,6 +211,8 @@ function AdminSettingsContent({
           opening_hours: openingHours,
           pbjt_rate_bps: Math.round(pbjtPct * 100),
           service_charge_bps: Math.round(servicePct * 100),
+          pbjt_borne_by: pbjtBorneBy,
+          service_borne_by: serviceBorneBy,
           late_policy_minutes: Number(lateMins),
           dp_refund_policy: dpPolicy,
           is_open: branchOpen,
@@ -575,32 +583,121 @@ function AdminSettingsContent({
 
           <div className="mt-4 space-y-3.5 text-xs">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <label className="font-bold">
-                Pajak Restoran PBJT (%)
-                <input
-                  type="number"
-                  step="0.5"
-                  min={0}
-                  max={25}
-                  value={pbjtPct}
-                  onChange={(e) => setPbjtPct(Number(e.target.value))}
-                  className="tabular-nums mt-1 w-full rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] px-3 py-2.5 font-bold"
-                />
-              </label>
+              <div className="rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] p-3">
+                <label className="block font-bold">
+                  Pajak Restoran PBJT (%)
+                  <input
+                    type="number"
+                    step="0.5"
+                    min={0}
+                    max={25}
+                    value={pbjtPct}
+                    onChange={(e) => setPbjtPct(Number(e.target.value))}
+                    className="tabular-nums mt-1 w-full rounded-xl border border-[#DCE7DD] bg-white px-3 py-2 font-bold"
+                  />
+                </label>
+                <p className="mt-2 text-[10px] font-extrabold uppercase tracking-wider text-[#5C7265]">
+                  PBJT Ditanggung Oleh:
+                </p>
+                <div className="mt-1 grid grid-cols-2 gap-1.5 text-[11px] font-extrabold">
+                  <button
+                    type="button"
+                    onClick={() => setPbjtBorneBy("customer")}
+                    className={`rounded-lg border px-2 py-1.5 transition ${
+                      pbjtBorneBy === "customer"
+                        ? "border-[#5D9668] bg-[#5D9668] text-white"
+                        : "border-[#DCE7DD] bg-white text-[#5C7265]"
+                    }`}
+                  >
+                    Pembeli
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPbjtBorneBy("cafe")}
+                    className={`rounded-lg border px-2 py-1.5 transition ${
+                      pbjtBorneBy === "cafe"
+                        ? "border-[#EE6C4D] bg-[#EE6C4D] text-white"
+                        : "border-[#DCE7DD] bg-white text-[#5C7265]"
+                    }`}
+                  >
+                    Kafe / Owner
+                  </button>
+                </div>
+              </div>
 
-              <label className="font-bold">
-                Service Charge (%)
-                <input
-                  type="number"
-                  step="0.5"
-                  min={0}
-                  max={20}
-                  value={servicePct}
-                  onChange={(e) => setServicePct(Number(e.target.value))}
-                  className="tabular-nums mt-1 w-full rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] px-3 py-2.5 font-bold"
-                />
-              </label>
+              <div className="rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] p-3">
+                <label className="block font-bold">
+                  Service Charge (%)
+                  <input
+                    type="number"
+                    step="0.5"
+                    min={0}
+                    max={20}
+                    value={servicePct}
+                    onChange={(e) => setServicePct(Number(e.target.value))}
+                    className="tabular-nums mt-1 w-full rounded-xl border border-[#DCE7DD] bg-white px-3 py-2 font-bold"
+                  />
+                </label>
+                <p className="mt-2 text-[10px] font-extrabold uppercase tracking-wider text-[#5C7265]">
+                  Service Ditanggung Oleh:
+                </p>
+                <div className="mt-1 grid grid-cols-2 gap-1.5 text-[11px] font-extrabold">
+                  <button
+                    type="button"
+                    onClick={() => setServiceBorneBy("customer")}
+                    className={`rounded-lg border px-2 py-1.5 transition ${
+                      serviceBorneBy === "customer"
+                        ? "border-[#5D9668] bg-[#5D9668] text-white"
+                        : "border-[#DCE7DD] bg-white text-[#5C7265]"
+                    }`}
+                  >
+                    Pembeli
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setServiceBorneBy("cafe")}
+                    className={`rounded-lg border px-2 py-1.5 transition ${
+                      serviceBorneBy === "cafe"
+                        ? "border-[#EE6C4D] bg-[#EE6C4D] text-white"
+                        : "border-[#DCE7DD] bg-white text-[#5C7265]"
+                    }`}
+                  >
+                    Kafe / Owner
+                  </button>
+                </div>
+              </div>
             </div>
+
+            {/* Live Pricing Simulation Preview */}
+            {(() => {
+              const sampleBase = 100000;
+              const sampleSvc =
+                serviceBorneBy === "cafe" ? 0 : Math.floor((sampleBase * servicePct) / 100);
+              const samplePbjt =
+                pbjtBorneBy === "cafe"
+                  ? 0
+                  : Math.floor(((sampleBase + sampleSvc) * pbjtPct) / 100);
+              const sampleTotal = sampleBase + sampleSvc + samplePbjt;
+              return (
+                <div className="rounded-xl border border-[#B8DABF] bg-[#E5F3E7]/65 px-3.5 py-2.5 text-[11px]">
+                  <div className="flex flex-wrap items-center justify-between gap-2 font-bold text-[#1F3A2B]">
+                    <span>Simulasi Pesanan Rp100.000 (Dine-In):</span>
+                    <span className="tabular-nums text-sm font-extrabold text-[#EE6C4D]">
+                      Pembeli Bayar {formatRp(sampleTotal)}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-[10px] text-[#5C7265]">
+                    {pbjtBorneBy === "cafe" && serviceBorneBy === "cafe"
+                      ? "Harga Nett! Baik PBJT maupun Service Charge ditanggung Kafe/Owner (Rp0 tambahan di tagihan pembeli)."
+                      : `Service: ${
+                          serviceBorneBy === "cafe" ? "Ditanggung Kafe (Rp0)" : formatRp(sampleSvc)
+                        } • PBJT: ${
+                          pbjtBorneBy === "cafe" ? "Ditanggung Kafe (Rp0)" : formatRp(samplePbjt)
+                        }`}
+                  </p>
+                </div>
+              );
+            })()}
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label className="font-bold">

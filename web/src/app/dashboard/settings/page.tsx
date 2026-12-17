@@ -16,6 +16,8 @@ import {
   ShieldCheck,
   Store,
   Tag,
+  Users,
+  Wifi,
   X,
 } from "lucide-react";
 import { authFetch, formatRp } from "@/lib/api";
@@ -31,6 +33,13 @@ interface PaymentGatewaySettings {
   merchant_tier: "micro" | "small_medium_large";
   qris_enabled: boolean;
   cash_enabled: boolean;
+}
+
+interface NetworkSecurityConfig {
+  tenant_id: string;
+  local_only_pos_kds: boolean;
+  block_dashboard_from_public: boolean;
+  allowed_staff_ips: string[];
 }
 
 export default function AdminSettingsPage() {
@@ -66,11 +75,15 @@ function AdminSettingsContent({
   const [savingBranch, setSavingBranch] = useState(false);
   const [savingPromo, setSavingPromo] = useState(false);
   const [savingSecurity, setSavingSecurity] = useState(false);
+  const [savingNetSec, setSavingNetSec] = useState(false);
+  const [localOnlyPosKds, setLocalOnlyPosKds] = useState(true);
+  const [blockDashboardPublic, setBlockDashboardPublic] = useState(false);
+  const [allowedIpsText, setAllowedIpsText] = useState("");
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [newPin, setNewPin] = useState("");
   const [savedSection, setSavedSection] = useState<
-    "branchMode" | "pg" | "branch" | "promo" | "security" | null
+    "branchMode" | "pg" | "branch" | "promo" | "security" | "netsec" | null
   >(null);
 
   useEffect(() => {
@@ -110,6 +123,7 @@ function AdminSettingsContent({
           tenant: Tenant;
           payment_gateway: PaymentGatewaySettings;
           branches: Branch[];
+          network_security?: NetworkSecurityConfig;
         }>("/admin/settings"),
         authFetch<Promo[]>("/admin/promos"),
       ]);
@@ -120,6 +134,11 @@ function AdminSettingsContent({
       );
       setPg(setRes.payment_gateway);
       setBranches(setRes.branches);
+      if (setRes.network_security) {
+        setLocalOnlyPosKds(setRes.network_security.local_only_pos_kds);
+        setBlockDashboardPublic(setRes.network_security.block_dashboard_from_public);
+        setAllowedIpsText(setRes.network_security.allowed_staff_ips.join("\n"));
+      }
       setPromos(promoRes);
 
       if (setRes.branches.length > 0 && !selectedBranchId) {
@@ -337,6 +356,48 @@ function AdminSettingsContent({
       });
     } finally {
       setSavingSecurity(false);
+    }
+  }
+
+  async function saveNetworkSecurity(e: React.FormEvent) {
+    e.preventDefault();
+    setSavingNetSec(true);
+    try {
+      const ips = allowedIpsText
+        .split(/[\n,]/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const updated = await authFetch<NetworkSecurityConfig>(
+        "/admin/settings/network-security",
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            local_only_pos_kds: localOnlyPosKds,
+            block_dashboard_from_public: blockDashboardPublic,
+            allowed_staff_ips: ips,
+          }),
+        }
+      );
+      setLocalOnlyPosKds(updated.local_only_pos_kds);
+      setBlockDashboardPublic(updated.block_dashboard_from_public);
+      setAllowedIpsText(updated.allowed_staff_ips.join("\n"));
+      setSavedSection("netsec");
+      setNotice({
+        type: "ok",
+        text: updated.local_only_pos_kds
+          ? "🔒 Kunci Jaringan Lokal POS & KDS AKTIF! Akses dari internet publik ke Kasir/Dapur otomatis ditolak."
+          : "Pengaturan keamanan jaringan berhasil diperbarui.",
+      });
+    } catch (err) {
+      setNotice({
+        type: "err",
+        text:
+          err instanceof Error
+            ? err.message
+            : "Hanya Owner yang dapat mengubah kunci jaringan lokal",
+      });
+    } finally {
+      setSavingNetSec(false);
     }
   }
 
@@ -1077,6 +1138,102 @@ function AdminSettingsContent({
                 ? "Sandi & PIN Diperbarui!"
                 : "Perbarui Sandi / PIN"}
             </button>
+          </div>
+        </form>
+
+        {/* 5. Kunci Jaringan Lokal POS & Dapur KDS (Saat Website Dipublikasikan Online) */}
+        <form
+          onSubmit={saveNetworkSecurity}
+          className="rounded-2xl border-2 border-[#B7D5F0] bg-white p-6 shadow-2xs lg:col-span-2"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#DCE7DD] pb-4">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#E3F0FB] text-[#1D4ED8]">
+                <Wifi className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="font-display text-lg font-extrabold">
+                  Kunci Akses Lokal: Kasir (POS) &amp; Layar Dapur (KDS)
+                </h2>
+                <p className="text-xs text-[#5C7265]">
+                  Website publik &amp; booking tetap terbuka untuk pelanggan, sementara Kasir POS &amp; Dapur KDS dikunci khusus Wi-Fi / LAN lokal kafe.
+                </p>
+              </div>
+            </div>
+            <Link
+              href="/dashboard/users"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#B8DABF] bg-[#E5F3E7] px-3.5 py-2 text-xs font-extrabold text-[#1F3A2B] hover:bg-[#D5ECDA]"
+            >
+              <Users className="h-3.5 w-3.5 text-[#477A52]" />
+              Kelola Semua User Staf
+            </Link>
+          </div>
+
+          <div className="mt-4 grid gap-4 text-xs lg:grid-cols-12">
+            <div className="space-y-3 lg:col-span-7">
+              <label className="flex items-start justify-between gap-3 rounded-xl border-2 border-[#B8DABF] bg-[#E5F3E7]/60 p-3.5 font-bold">
+                <div>
+                  <p className="text-[#1F3A2B]">
+                    🔒 Kunci API Kasir (POS) &amp; Dapur (KDS) Khusus Jaringan Lokal Kafe
+                  </p>
+                  <p className="mt-0.5 text-[11px] font-medium text-[#5C7265]">
+                    Otomatis mengizinkan hanya komputer lokal (<code>127.0.0.1</code>), LAN/Wi-Fi internal kafe (<code>192.168.x.x</code>, <code>10.x.x.x</code>, <code>172.16-31.x.x</code>), serta VPN Tailscale (<code>100.64.x.x</code>). IP internet publik langsung ditolak (<code>403</code>).
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={localOnlyPosKds}
+                  onChange={(e) => setLocalOnlyPosKds(e.target.checked)}
+                  className="mt-1 h-4 w-4 shrink-0 accent-[#5D9668]"
+                />
+              </label>
+
+              <label className="flex items-start justify-between gap-3 rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] p-3.5 font-bold">
+                <div>
+                  <p className="text-[#1F3A2B]">
+                    Opsional: Kunci juga Panel Dashboard Owner/Admin hanya di Jaringan Lokal
+                  </p>
+                  <p className="mt-0.5 text-[11px] font-medium text-[#5C7265]">
+                    Biarkan <strong>nonaktif</strong> jika Owner ingin tetap bisa memantau omzet &amp; laporan dari HP di luar kafe.
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={blockDashboardPublic}
+                  onChange={(e) => setBlockDashboardPublic(e.target.checked)}
+                  className="mt-1 h-4 w-4 shrink-0 accent-[#EE6C4D]"
+                />
+              </label>
+            </div>
+
+            <div className="lg:col-span-5">
+              <label className="block font-bold">
+                Whitelist IP Tambahan (Opsional — 1 IP per baris)
+                <textarea
+                  rows={4}
+                  value={allowedIpsText}
+                  onChange={(e) => setAllowedIpsText(e.target.value)}
+                  placeholder={"Contoh IP Static Router Wi-Fi Kafe:\n103.120.45.10\n100.64."}
+                  className="mt-1 w-full rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] p-3 font-mono text-xs"
+                />
+              </label>
+              <button
+                type="submit"
+                disabled={savingNetSec}
+                className={`mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-extrabold text-white transition disabled:opacity-60 ${
+                  savedSection === "netsec"
+                    ? "bg-[#2F855A]"
+                    : "bg-[#1D4ED8] hover:bg-[#1E40AF]"
+                }`}
+              >
+                <ShieldCheck className="h-4 w-4" />
+                {savingNetSec
+                  ? "Menyimpan..."
+                  : savedSection === "netsec"
+                  ? "Kunci Jaringan Lokal Tersimpan!"
+                  : "Simpan Kunci Jaringan Lokal"}
+              </button>
+            </div>
           </div>
         </form>
       </div>

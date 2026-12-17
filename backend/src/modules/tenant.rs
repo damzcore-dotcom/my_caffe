@@ -7,7 +7,9 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::error::{AppError, AppResult};
-use crate::models::{AuditLog, Branch, MerchantTier, PaymentGatewaySettings, RoleCode, Tenant};
+use crate::models::{
+    AuditLog, Branch, MerchantTier, NetworkSecurityConfig, PaymentGatewaySettings, RoleCode, Tenant,
+};
 use crate::modules::auth::{ensure_roles, ensure_tenant_access, Claims};
 use crate::state::AppState;
 
@@ -22,6 +24,14 @@ pub struct AdminSettingsResponse {
     pub tenant: Tenant,
     pub payment_gateway: PaymentGatewaySettings,
     pub branches: Vec<Branch>,
+    pub network_security: NetworkSecurityConfig,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateNetworkSecurityRequest {
+    pub local_only_pos_kds: bool,
+    pub block_dashboard_from_public: bool,
+    pub allowed_staff_ips: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -165,6 +175,7 @@ pub async fn get_admin_settings(
         tenant,
         payment_gateway,
         branches,
+        network_security: store.network_security.clone(),
     }))
 }
 
@@ -389,6 +400,51 @@ pub async fn update_branch_mode(
             } else {
                 "1 Cabang (Single Outlet)"
             }
+        ),
+        created_at: Utc::now(),
+    });
+
+    Ok(Json(updated))
+}
+
+/// PATCH /admin/settings/network-security — Lock POS & KDS to Local Cafe LAN/Wi-Fi only (Owner only)
+pub async fn update_network_security(
+    claims: Claims,
+    State(state): State<AppState>,
+    Json(payload): Json<UpdateNetworkSecurityRequest>,
+) -> AppResult<Json<NetworkSecurityConfig>> {
+    ensure_roles(&claims, &[RoleCode::Owner])?;
+    let tenant_id = claims
+        .tenant_id
+        .ok_or_else(|| AppError::Forbidden("Tenant tidak ditemukan".into()))?;
+
+    let cleaned_ips: Vec<String> = payload
+        .allowed_staff_ips
+        .into_iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    let mut store = state.store.write().await;
+    store.network_security.tenant_id = tenant_id;
+    store.network_security.local_only_pos_kds = payload.local_only_pos_kds;
+    store.network_security.block_dashboard_from_public = payload.block_dashboard_from_public;
+    store.network_security.allowed_staff_ips = cleaned_ips;
+
+    let updated = store.network_security.clone();
+    store.audit_logs.push(AuditLog {
+        id: Uuid::new_v4(),
+        tenant_id,
+        branch_id: None,
+        actor_name: claims.full_name,
+        action: "network_security_updated".into(),
+        entity_type: "security".into(),
+        entity_id: None,
+        details: format!(
+            "Kunci Jaringan Lokal POS/KDS: {} • Blokir Dashboard Publik: {} • IP Whitelist: {}",
+            if updated.local_only_pos_kds { "AKTIF" } else { "NONAKTIF" },
+            if updated.block_dashboard_from_public { "AKTIF" } else { "NONAKTIF" },
+            updated.allowed_staff_ips.len()
         ),
         created_at: Utc::now(),
     });

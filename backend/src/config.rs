@@ -10,6 +10,8 @@ pub struct Config {
     pub qris_webhook_secret: String,
     pub allowed_origins: Vec<String>,
     pub using_default_secrets: bool,
+    pub fresh_install: bool,
+    pub setup_token: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -63,6 +65,17 @@ impl Config {
                 ]
             });
 
+        let fresh_install = env::var("FRESH_INSTALL")
+            .map(|v| matches!(v.to_lowercase().as_str(), "1" | "true" | "yes"))
+            .unwrap_or(false);
+        let setup_token = env::var("INITIAL_SETUP_TOKEN")
+            .ok()
+            .filter(|v| v.trim().len() >= 8)
+            .unwrap_or_else(|| {
+                let raw = uuid::Uuid::new_v4().to_string().replace('-', "");
+                format!("SETUP-{}", &raw[..12].to_uppercase())
+            });
+
         Self {
             host,
             port,
@@ -72,6 +85,8 @@ impl Config {
             qris_webhook_secret,
             allowed_origins,
             using_default_secrets,
+            fresh_install,
+            setup_token,
         }
     }
 
@@ -88,6 +103,8 @@ impl Config {
                 "http://localhost:3000".to_string(),
             ],
             using_default_secrets: false,
+            fresh_install: false,
+            setup_token: "SETUP-TESTTOKEN123".to_string(),
         }
     }
 }

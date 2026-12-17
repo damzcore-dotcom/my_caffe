@@ -276,6 +276,19 @@ pub struct User {
     #[serde(skip_serializing)]
     pub cashier_pin: Option<String>,
     pub totp_enabled: bool,
+    #[serde(default = "default_true")]
+    pub is_active: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct NetworkSecurityConfig {
+    pub tenant_id: Uuid,
+    /// When true, POS & KDS routes only accept requests from local cafe LAN/localhost or allowed_staff_ips
+    pub local_only_pos_kds: bool,
+    /// Optional: also restrict /dashboard & /admin routes to local LAN/allowed_staff_ips
+    pub block_dashboard_from_public: bool,
+    /// Extra allowed static IPs or prefixes (e.g. "100.64." for Tailscale VPN or static office IP)
+    pub allowed_staff_ips: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

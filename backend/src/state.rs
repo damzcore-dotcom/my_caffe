@@ -60,6 +60,8 @@ pub struct DataStore {
     pub landing_configs: Vec<LandingPageConfig>,
     pub receipt_configs: Vec<ReceiptConfig>,
     pub events: Vec<CafeEvent>,
+    pub network_security: NetworkSecurityConfig,
+    pub setup_completed: bool,
     pub audit_logs: Vec<AuditLog>,
     pub order_seq: u32,
 }
@@ -75,9 +77,15 @@ pub struct AppState {
 
 impl AppState {
     pub fn new(config: Config, pg_pool: Option<PgPool>) -> Self {
+        let mut seeded = DataStore::seeded();
+        if config.fresh_install {
+            // Brand-new coffee shop install: strip all default demo accounts so NO default passwords exist!
+            seeded.users.clear();
+            seeded.setup_completed = false;
+        }
         Self {
             config,
-            store: Arc::new(RwLock::new(DataStore::seeded())),
+            store: Arc::new(RwLock::new(seeded)),
             pg_pool,
             ws_channels: Arc::new(RwLock::new(HashMap::new())),
             login_attempts: Arc::new(RwLock::new(HashMap::new())),
@@ -245,6 +253,7 @@ impl DataStore {
                 password: hash_secret("password123", "seed-owner-pwd"),
                 cashier_pin: Some(hash_secret("9999", "seed-owner-pin")),
                 totp_enabled: true,
+                is_active: true,
             },
             User {
                 id: manager_id,
@@ -256,6 +265,7 @@ impl DataStore {
                 password: hash_secret("password123", "seed-mgr-pwd"),
                 cashier_pin: Some(hash_secret("1122", "seed-mgr-pin")),
                 totp_enabled: false,
+                is_active: true,
             },
             User {
                 id: cashier_id,
@@ -267,6 +277,7 @@ impl DataStore {
                 password: hash_secret("password123", "seed-kasir-pwd"),
                 cashier_pin: Some(hash_secret("1234", "seed-kasir-pin")),
                 totp_enabled: false,
+                is_active: true,
             },
             User {
                 id: kitchen_id,
@@ -278,6 +289,7 @@ impl DataStore {
                 password: hash_secret("password123", "seed-dapur-pwd"),
                 cashier_pin: Some(hash_secret("5678", "seed-dapur-pin")),
                 totp_enabled: false,
+                is_active: true,
             },
             User {
                 id: senja_owner_id,
@@ -289,6 +301,7 @@ impl DataStore {
                 password: hash_secret("password123", "seed-senja-pwd"),
                 cashier_pin: Some(hash_secret("7777", "seed-senja-pin")),
                 totp_enabled: true,
+                is_active: true,
             },
         ];
 
@@ -1081,6 +1094,13 @@ impl DataStore {
             landing_configs,
             receipt_configs,
             events,
+            network_security: NetworkSecurityConfig {
+                tenant_id: TENANT_KOPI_BOTANI,
+                local_only_pos_kds: true,
+                block_dashboard_from_public: false,
+                allowed_staff_ips: vec![],
+            },
+            setup_completed: true,
             audit_logs,
             order_seq: 1044,
         }

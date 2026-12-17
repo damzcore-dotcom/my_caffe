@@ -1,5 +1,5 @@
 use axum::{
-    extract::{FromRequestParts, State},
+    extract::{FromRequestParts, Path, State},
     http::{header::AUTHORIZATION, request::Parts},
     Json,
 };
@@ -287,6 +287,12 @@ pub async fn login(
         }));
     };
 
+    if !user.is_active {
+        return Err(AppError::Forbidden(
+            "Akun staf ini telah dinonaktifkan oleh Owner/Manajer Cabang.".into(),
+        ));
+    }
+
     clear_failed_attempts(&state, &bucket_key).await;
 
     let exp = (Utc::now() + Duration::hours(8)).timestamp() as usize;
@@ -396,4 +402,645 @@ pub async fn change_credentials(
         "ok": true,
         "message": "Kredensial keamanan akun berhasil diperbarui!"
     })))
+}
+
+// =============================================================================
+// ADMIN USER & STAFF MANAGEMENT (/admin/users)
+// =============================================================================
+
+#[derive(Debug, Serialize)]
+pub struct AdminUserView {
+    pub id: Uuid,
+    pub tenant_id: Option<Uuid>,
+    pub branch_id: Option<Uuid>,
+    pub branch_name: Option<String>,
+    pub role: RoleCode,
+    pub full_name: String,
+    pub email: String,
+    pub has_pin: bool,
+    pub is_active: bool,
+    pub totp_enabled: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateAdminUserRequest {
+    pub full_name: String,
+    pub email: String,
+    pub role: RoleCode,
+    pub branch_id: Option<Uuid>,
+    pub password: String,
+    pub cashier_pin: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateAdminUserRequest {
+    pub full_name: Option<String>,
+    pub role: Option<RoleCode>,
+    pub branch_id: Option<Uuid>,
+    pub is_active: Option<bool>,
+    pub reset_password: Option<String>,
+    pub reset_pin: Option<String>,
+    pub clear_pin: Option<bool>,
+}
+
+fn validate_pin_format(pin: &str) -> AppResult<()> {
+    if pin.len() < 4 || pin.len() > 6 || !pin.chars().all(|c| c.is_ascii_digit()) {
+        return Err(AppError::BadRequest(
+            "PIN harus berupa 4 hingga 6 digit angka".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// GET /admin/users — List all staff accounts in this cafe tenant
+pub async fn list_admin_users(
+    claims: Claims,
+    State(state): State<AppState>,
+) -> AppResult<Json<Vec<AdminUserView>>> {
+    ensure_roles(&claims, &[RoleCode::Owner, RoleCode::BranchManager])?;
+    let tenant_id = claims
+        .tenant_id
+        .ok_or_else(|| AppError::Forbidden("Tenant tidak ditemukan".into()))?;
+
+    let store = state.store.read().await;
+    let list: Vec<AdminUserView> = store
+        .users
+        .iter()
+        .filter(|u| u.tenant_id == Some(tenant_id))
+        .map(|u| {
+            let branch_name = u.branch_id.and_then(|bid| {
+                store
+                    .branches
+                    .iter()
+                    .find(|b| b.id == bid)
+                    .map(|b| b.name.clone())
+            });
+            AdminUserView {
+                id: u.id,
+                tenant_id: u.tenant_id,
+                branch_id: u.branch_id,
+                branch_name,
+                role: u.role.clone(),
+                full_name: u.full_name.clone(),
+                email: u.email.clone(),
+                has_pin: u.cashier_pin.is_some(),
+                is_active: u.is_active,
+                totp_enabled: u.totp_enabled,
+            }
+        })
+        .collect();
+
+    Ok(Json(list))
+}
+
+/// POST /admin/users — Create a new staff account (Owner can create any role; Manager creates Cashier/Kitchen/Waiter)
+pub async fn create_admin_user(
+    claims: Claims,
+    State(state): State<AppState>,
+    Json(payload): Json<CreateAdminUserRequest>,
+) -> AppResult<Json<AdminUserView>> {
+    ensure_roles(&claims, &[RoleCode::Owner, RoleCode::BranchManager])?;
+    let tenant_id = claims
+        .tenant_id
+        .ok_or_else(|| AppError::Forbidden("Tenant tidak ditemukan".into()))?;
+
+    if matches!(payload.role, RoleCode::SuperAdmin | RoleCode::Customer) {
+        return Err(AppError::BadRequest(
+            "Peran staf tidak valid untuk akun internal kafe".into(),
+        ));
+    }
+    if claims.role == RoleCode::BranchManager
+        && matches!(payload.role, RoleCode::Owner | RoleCode::BranchManager)
+    {
+        return Err(AppError::Forbidden(
+            "Hanya Owner yang dapat menambahkan akun Owner atau Manajer Cabang".into(),
+        ));
+    }
+
+    let full_name = payload.full_name.trim().to_string();
+    let email = payload.email.trim().to_lowercase();
+    if full_name.is_empty() || !email.contains('@') {
+        return Err(AppError::BadRequest(
+            "Nama lengkap dan alamat email valid wajib diisi".into(),
+        ));
+    }
+    if payload.password.len() < 8 {
+        return Err(AppError::BadRequest(
+            "Kata sandi minimal 8 karakter demi keamanan".into(),
+        ));
+    }
+
+    let clean_pin = payload
+        .cashier_pin
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string());
+    if let Some(ref p) = clean_pin {
+        validate_pin_format(p)?;
+    }
+
+    let mut store = state.store.write().await;
+    if store
+        .users
+        .iter()
+        .any(|u| u.email.eq_ignore_ascii_case(&email))
+    {
+        return Err(AppError::Conflict(format!(
+            "Email '{}' sudah terdaftar di sistem",
+            email
+        )));
+    }
+    if let Some(ref p) = clean_pin {
+        let dup_pin = store.users.iter().any(|u| {
+            u.tenant_id == Some(tenant_id)
+                && u.cashier_pin
+                    .as_deref()
+                    .map(|stored| verify_secret(p, stored))
+                    .unwrap_or(false)
+        });
+        if dup_pin {
+            return Err(AppError::Conflict(
+                "PIN tersebut sudah dipakai staf lain. Gunakan angka berbeda.".into(),
+            ));
+        }
+    }
+
+    let resolved_branch = if payload.role == RoleCode::Owner {
+        payload.branch_id
+    } else if claims.role == RoleCode::BranchManager {
+        claims.branch_id.or(payload.branch_id)
+    } else {
+        payload.branch_id.or_else(|| {
+            store
+                .branches
+                .iter()
+                .find(|b| b.tenant_id == tenant_id)
+                .map(|b| b.id)
+        })
+    };
+
+    let pwd_salt = format!("pwd-{}", Uuid::new_v4());
+    let hashed_pin = clean_pin.map(|p| {
+        let pin_salt = format!("pin-{}", Uuid::new_v4());
+        hash_secret(&p, &pin_salt)
+    });
+
+    let new_user = User {
+        id: Uuid::new_v4(),
+        tenant_id: Some(tenant_id),
+        branch_id: resolved_branch,
+        role: payload.role,
+        full_name,
+        email,
+        password: hash_secret(&payload.password, &pwd_salt),
+        cashier_pin: hashed_pin,
+        totp_enabled: false,
+        is_active: true,
+    };
+
+    let branch_name = new_user.branch_id.and_then(|bid| {
+        store
+            .branches
+            .iter()
+            .find(|b| b.id == bid)
+            .map(|b| b.name.clone())
+    });
+
+    store.users.push(new_user.clone());
+    store.audit_logs.push(AuditLog {
+        id: Uuid::new_v4(),
+        tenant_id,
+        branch_id: new_user.branch_id,
+        actor_name: claims.full_name,
+        action: "user_created".into(),
+        entity_type: "user".into(),
+        entity_id: Some(new_user.id),
+        details: format!(
+            "User baru dibuat: {} ({}) • Peran {:?}",
+            new_user.full_name, new_user.email, new_user.role
+        ),
+        created_at: Utc::now(),
+    });
+
+    Ok(Json(AdminUserView {
+        id: new_user.id,
+        tenant_id: new_user.tenant_id,
+        branch_id: new_user.branch_id,
+        branch_name,
+        role: new_user.role,
+        full_name: new_user.full_name,
+        email: new_user.email,
+        has_pin: new_user.cashier_pin.is_some(),
+        is_active: new_user.is_active,
+        totp_enabled: new_user.totp_enabled,
+    }))
+}
+
+/// PATCH /admin/users/{user_id} — Edit staff profile, role, active status, or reset password/PIN
+pub async fn update_admin_user(
+    claims: Claims,
+    Path(user_id): Path<Uuid>,
+    State(state): State<AppState>,
+    Json(payload): Json<UpdateAdminUserRequest>,
+) -> AppResult<Json<AdminUserView>> {
+    ensure_roles(&claims, &[RoleCode::Owner, RoleCode::BranchManager])?;
+    let tenant_id = claims
+        .tenant_id
+        .ok_or_else(|| AppError::Forbidden("Tenant tidak ditemukan".into()))?;
+
+    let mut store = state.store.write().await;
+    let idx = store
+        .users
+        .iter()
+        .position(|u| u.id == user_id && u.tenant_id == Some(tenant_id))
+        .ok_or_else(|| AppError::NotFound("User staf tidak ditemukan".into()))?;
+
+    if claims.role == RoleCode::BranchManager
+        && matches!(
+            store.users[idx].role,
+            RoleCode::Owner | RoleCode::BranchManager
+        )
+    {
+        return Err(AppError::Forbidden(
+            "Manajer Cabang tidak dapat mengubah akun Owner atau Manajer lain".into(),
+        ));
+    }
+
+    // Protect the last active Owner from being deactivated or demoted
+    let active_owners = store
+        .users
+        .iter()
+        .filter(|u| u.tenant_id == Some(tenant_id) && u.role == RoleCode::Owner && u.is_active)
+        .count();
+    let is_target_active_owner =
+        store.users[idx].role == RoleCode::Owner && store.users[idx].is_active;
+
+    if is_target_active_owner && active_owners <= 1 {
+        if payload.is_active == Some(false) {
+            return Err(AppError::BadRequest(
+                "Tidak dapat menonaktifkan satu-satunya akun Owner aktif!".into(),
+            ));
+        }
+        if let Some(ref nr) = payload.role {
+            if *nr != RoleCode::Owner {
+                return Err(AppError::BadRequest(
+                    "Tidak dapat menurunkan peran satu-satunya Owner aktif!".into(),
+                ));
+            }
+        }
+    }
+
+    if let Some(ref pwd) = payload.reset_password {
+        if !pwd.trim().is_empty() {
+            if pwd.len() < 8 {
+                return Err(AppError::BadRequest(
+                    "Kata sandi baru minimal 8 karakter".into(),
+                ));
+            }
+            let salt = format!("pwd-{}", Uuid::new_v4());
+            store.users[idx].password = hash_secret(pwd, &salt);
+        }
+    }
+
+    if payload.clear_pin == Some(true) {
+        store.users[idx].cashier_pin = None;
+    } else if let Some(ref pin) = payload.reset_pin {
+        let p = pin.trim();
+        if !p.is_empty() {
+            validate_pin_format(p)?;
+            let dup = store.users.iter().enumerate().any(|(i, u)| {
+                i != idx
+                    && u.tenant_id == Some(tenant_id)
+                    && u.cashier_pin
+                        .as_deref()
+                        .map(|stored| verify_secret(p, stored))
+                        .unwrap_or(false)
+            });
+            if dup {
+                return Err(AppError::Conflict(
+                    "PIN sudah dipakai staf lain. Pilih kombinasi angka berbeda.".into(),
+                ));
+            }
+            let salt = format!("pin-{}", Uuid::new_v4());
+            store.users[idx].cashier_pin = Some(hash_secret(p, &salt));
+        }
+    }
+
+    if let Some(name) = payload.full_name {
+        let trimmed = name.trim();
+        if !trimmed.is_empty() {
+            store.users[idx].full_name = trimmed.to_string();
+        }
+    }
+    if let Some(role) = payload.role {
+        if matches!(role, RoleCode::SuperAdmin | RoleCode::Customer) {
+            return Err(AppError::BadRequest("Peran tidak valid".into()));
+        }
+        if claims.role == RoleCode::BranchManager
+            && matches!(role, RoleCode::Owner | RoleCode::BranchManager)
+        {
+            return Err(AppError::Forbidden(
+                "Hanya Owner yang dapat memberikan peran Owner/Manajer".into(),
+            ));
+        }
+        store.users[idx].role = role;
+    }
+    if payload.branch_id.is_some() {
+        store.users[idx].branch_id = payload.branch_id;
+    }
+    if let Some(active) = payload.is_active {
+        store.users[idx].is_active = active;
+    }
+
+    let u = store.users[idx].clone();
+    let branch_name = u.branch_id.and_then(|bid| {
+        store
+            .branches
+            .iter()
+            .find(|b| b.id == bid)
+            .map(|b| b.name.clone())
+    });
+
+    store.audit_logs.push(AuditLog {
+        id: Uuid::new_v4(),
+        tenant_id,
+        branch_id: u.branch_id,
+        actor_name: claims.full_name,
+        action: "user_updated".into(),
+        entity_type: "user".into(),
+        entity_id: Some(u.id),
+        details: format!(
+            "User {} diperbarui (Peran {:?} • Status: {})",
+            u.full_name,
+            u.role,
+            if u.is_active { "Aktif" } else { "Nonaktif" }
+        ),
+        created_at: Utc::now(),
+    });
+
+    Ok(Json(AdminUserView {
+        id: u.id,
+        tenant_id: u.tenant_id,
+        branch_id: u.branch_id,
+        branch_name,
+        role: u.role,
+        full_name: u.full_name,
+        email: u.email,
+        has_pin: u.cashier_pin.is_some(),
+        is_active: u.is_active,
+        totp_enabled: u.totp_enabled,
+    }))
+}
+
+/// DELETE /admin/users/{user_id} — Remove staff account (Owner only)
+pub async fn delete_admin_user(
+    claims: Claims,
+    Path(user_id): Path<Uuid>,
+    State(state): State<AppState>,
+) -> AppResult<Json<serde_json::Value>> {
+    ensure_roles(&claims, &[RoleCode::Owner])?;
+    let tenant_id = claims
+        .tenant_id
+        .ok_or_else(|| AppError::Forbidden("Tenant tidak ditemukan".into()))?;
+
+    if user_id == claims.sub {
+        return Err(AppError::BadRequest(
+            "Anda tidak dapat menghapus akun yang sedang login".into(),
+        ));
+    }
+
+    let mut store = state.store.write().await;
+    let idx = store
+        .users
+        .iter()
+        .position(|u| u.id == user_id && u.tenant_id == Some(tenant_id))
+        .ok_or_else(|| AppError::NotFound("User tidak ditemukan".into()))?;
+
+    let active_owners = store
+        .users
+        .iter()
+        .filter(|u| u.tenant_id == Some(tenant_id) && u.role == RoleCode::Owner && u.is_active)
+        .count();
+    if store.users[idx].role == RoleCode::Owner && active_owners <= 1 {
+        return Err(AppError::BadRequest(
+            "Tidak dapat menghapus satu-satunya akun Owner".into(),
+        ));
+    }
+
+    let removed = store.users.remove(idx);
+    store.audit_logs.push(AuditLog {
+        id: Uuid::new_v4(),
+        tenant_id,
+        branch_id: removed.branch_id,
+        actor_name: claims.full_name,
+        action: "user_deleted".into(),
+        entity_type: "user".into(),
+        entity_id: Some(removed.id),
+        details: format!("User dihapus: {} ({})", removed.full_name, removed.email),
+        created_at: Utc::now(),
+    });
+
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "deleted_id": removed.id
+    })))
+}
+
+// =============================================================================
+// FIRST-TIME NEW COFFEE SHOP SETUP WIZARD (/setup/status, /setup/bootstrap-owner)
+// =============================================================================
+
+#[derive(Debug, Serialize)]
+pub struct SetupStatusResponse {
+    pub needs_setup: bool,
+    pub has_owner: bool,
+    pub cafe_name: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct BootstrapOwnerRequest {
+    pub setup_token: String,
+    pub cafe_name: String,
+    pub branch_name: String,
+    pub city: String,
+    pub owner_name: String,
+    pub owner_email: String,
+    pub owner_password: String,
+    pub owner_pin: String,
+}
+
+/// GET /setup/status — Check if this installation is a fresh coffee shop waiting for its first Owner Admin
+pub async fn get_setup_status(
+    State(state): State<AppState>,
+) -> AppResult<Json<SetupStatusResponse>> {
+    let store = state.store.read().await;
+    let has_owner = store
+        .users
+        .iter()
+        .any(|u| u.role == RoleCode::Owner && u.is_active);
+    let cafe_name = store
+        .tenants
+        .first()
+        .map(|t| t.name.clone())
+        .unwrap_or_else(|| "Kafe Baru".into());
+
+    Ok(Json(SetupStatusResponse {
+        needs_setup: !store.setup_completed || !has_owner,
+        has_owner,
+        cafe_name,
+    }))
+}
+
+/// POST /setup/bootstrap-owner — One-time secure wizard to create the first Owner Admin on a fresh install.
+/// Permanently locks itself once completed!
+pub async fn bootstrap_first_owner(
+    State(state): State<AppState>,
+    Json(payload): Json<BootstrapOwnerRequest>,
+) -> AppResult<Json<LoginResponse>> {
+    check_rate_limit(&state, "setup:bootstrap").await?;
+
+    let mut store = state.store.write().await;
+    let has_owner = store
+        .users
+        .iter()
+        .any(|u| u.role == RoleCode::Owner && u.is_active);
+    if store.setup_completed && has_owner {
+        return Err(AppError::Forbidden(
+            "Setup awal sudah selesai dan terkunci permanen. Silakan login atau kelola user lewat /dashboard/users.".into(),
+        ));
+    }
+
+    if !constant_time_eq(
+        payload.setup_token.trim().as_bytes(),
+        state.config.setup_token.as_bytes(),
+    ) {
+        drop(store);
+        record_failed_attempt(&state, "setup:bootstrap").await;
+        return Err(AppError::Unauthorized(
+            "One-Time Setup Token tidak cocok! Cek token pada terminal server lokal atau file .env (INITIAL_SETUP_TOKEN).".into(),
+        ));
+    }
+
+    if payload.cafe_name.trim().is_empty()
+        || payload.owner_name.trim().is_empty()
+        || !payload.owner_email.contains('@')
+    {
+        return Err(AppError::BadRequest(
+            "Nama kafe, nama Owner, dan email valid wajib diisi".into(),
+        ));
+    }
+    if payload.owner_password.len() < 8 {
+        return Err(AppError::BadRequest(
+            "Kata sandi Owner minimal 8 karakter".into(),
+        ));
+    }
+    validate_pin_format(payload.owner_pin.trim())?;
+
+    // Update primary tenant & branch branding for the new coffee shop
+    let tenant_id = if let Some(t) = store.tenants.first_mut() {
+        t.name = payload.cafe_name.trim().to_string();
+        t.id
+    } else {
+        let tid = Uuid::new_v4();
+        store.tenants.push(crate::models::Tenant {
+            id: tid,
+            slug: "pendopo-coffee".into(),
+            name: payload.cafe_name.trim().to_string(),
+            tagline: "Specialty Coffee & Space".into(),
+            primary_color: "#5D9668".into(),
+            accent_color: "#EE6C4D".into(),
+            subdomain: "kafe".into(),
+            merchant_tier: crate::models::MerchantTier::Micro,
+            plan_code: "Bisnis".into(),
+            multi_branch_enabled: false,
+            primary_branch_id: None,
+            is_active: true,
+        });
+        tid
+    };
+
+    if let Some(b) = store.branches.iter_mut().find(|b| b.tenant_id == tenant_id) {
+        if !payload.branch_name.trim().is_empty() {
+            b.name = payload.branch_name.trim().to_string();
+        }
+        if !payload.city.trim().is_empty() {
+            b.city = payload.city.trim().to_string();
+        }
+    }
+    if let Some(lc) = store
+        .landing_configs
+        .iter_mut()
+        .find(|l| l.tenant_id == tenant_id)
+    {
+        lc.brand_name = payload.cafe_name.trim().to_string();
+    }
+    if let Some(rc) = store
+        .receipt_configs
+        .iter_mut()
+        .find(|r| r.tenant_id == tenant_id)
+    {
+        rc.store_name = payload.cafe_name.trim().to_uppercase();
+        if !payload.branch_name.trim().is_empty() {
+            rc.branch_subtitle = payload.branch_name.trim().to_string();
+        }
+    }
+
+    let pwd_salt = format!("pwd-{}", Uuid::new_v4());
+    let pin_salt = format!("pin-{}", Uuid::new_v4());
+    let owner = User {
+        id: Uuid::new_v4(),
+        tenant_id: Some(tenant_id),
+        branch_id: None,
+        role: RoleCode::Owner,
+        full_name: payload.owner_name.trim().to_string(),
+        email: payload.owner_email.trim().to_lowercase(),
+        password: hash_secret(&payload.owner_password, &pwd_salt),
+        cashier_pin: Some(hash_secret(payload.owner_pin.trim(), &pin_salt)),
+        totp_enabled: false,
+        is_active: true,
+    };
+
+    store.users.push(owner.clone());
+    store.setup_completed = true;
+    store.audit_logs.push(AuditLog {
+        id: Uuid::new_v4(),
+        tenant_id,
+        branch_id: None,
+        actor_name: owner.full_name.clone(),
+        action: "initial_owner_bootstrapped".into(),
+        entity_type: "tenant".into(),
+        entity_id: Some(owner.id),
+        details: format!(
+            "Setup kafe baru selesai: '{}' • Owner pertama: {}",
+            payload.cafe_name.trim(),
+            owner.email
+        ),
+        created_at: Utc::now(),
+    });
+    drop(store);
+
+    clear_failed_attempts(&state, "setup:bootstrap").await;
+
+    let exp = (Utc::now() + Duration::hours(8)).timestamp() as usize;
+    let claims = Claims {
+        sub: owner.id,
+        tenant_id: owner.tenant_id,
+        branch_id: owner.branch_id,
+        role: owner.role.clone(),
+        full_name: owner.full_name.clone(),
+        exp,
+    };
+    let token = encode(
+        &Header::new(Algorithm::HS256),
+        &claims,
+        &EncodingKey::from_secret(state.config.jwt_secret.as_bytes()),
+    )
+    .map_err(|e| AppError::Internal(e.to_string()))?;
+
+    Ok(Json(LoginResponse {
+        access_token: token,
+        token_type: "Bearer".to_string(),
+        user: owner,
+    }))
 }

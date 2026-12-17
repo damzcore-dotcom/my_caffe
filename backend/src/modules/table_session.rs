@@ -453,7 +453,8 @@ pub async fn close_table_session(
             .users
             .iter()
             .find(|u| {
-                (u.tenant_id == Some(session.tenant_id) || u.role == RoleCode::SuperAdmin)
+                u.is_active
+                    && (u.tenant_id == Some(session.tenant_id) || u.role == RoleCode::SuperAdmin)
                     && matches!(
                         u.role,
                         RoleCode::Owner | RoleCode::BranchManager | RoleCode::SuperAdmin

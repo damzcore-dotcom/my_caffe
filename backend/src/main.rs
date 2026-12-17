@@ -26,6 +26,13 @@ async fn main() {
     if config.using_default_secrets {
         warn!("SECURITY NOTICE: JWT_SECRET atau QRIS_WEBHOOK_SECRET belum diatur di file .env — wajib ganti dengan kunci acak >=32 karakter sebelum online/produksi!");
     }
+    if config.fresh_install {
+        info!("=================================================================");
+        info!("MODE INSTALASI KAFE BARU (FRESH_INSTALL=true) AKTIF!");
+        info!("Buka http://127.0.0.1:3000/setup untuk membuat akun Owner Admin pertama.");
+        info!("One-Time Setup Token: {}", config.setup_token);
+        info!("=================================================================");
+    }
 
     let pg_pool = if config.storage_mode == StorageMode::Postgres {
         if let Some(ref url) = config.database_url {
@@ -65,7 +72,10 @@ async fn main() {
     let listener = tokio::net::TcpListener::bind(addr)
         .await
         .expect("Failed to bind TCP listener");
-    axum::serve(listener, app)
-        .await
-        .expect("Server terminated with error");
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await
+    .expect("Server terminated with error");
 }

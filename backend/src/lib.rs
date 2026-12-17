@@ -4,11 +4,13 @@ pub mod models;
 pub mod modules;
 pub mod state;
 
+use std::net::{IpAddr, SocketAddr};
+
 use axum::{
-    extract::Request,
-    http::{header, HeaderValue, Method},
+    extract::{ConnectInfo, Request, State},
+    http::{header, HeaderValue, Method, StatusCode},
     middleware::{self, Next},
-    response::Response,
+    response::{IntoResponse, Response},
     routing::{get, patch, post},
     Json, Router,
 };
@@ -19,6 +21,115 @@ use crate::modules::{
     auth, booking, landing, menu, order, payment, promo, report, stock, table_session, tenant, ws,
 };
 use crate::state::AppState;
+
+fn is_private_or_local_ip(ip_str: &str, allowed_extra: &[String]) -> bool {
+    let trimmed = ip_str.trim();
+    if trimmed.is_empty() || trimmed == "localhost" {
+        return true;
+    }
+    if allowed_extra
+        .iter()
+        .any(|rule| !rule.is_empty() && (trimmed == rule || trimmed.starts_with(rule)))
+    {
+        return true;
+    }
+    match trimmed.parse::<IpAddr>() {
+        Ok(IpAddr::V4(v4)) => {
+            let o = v4.octets();
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                // Carrier-grade NAT / Tailscale VPN 100.64.0.0/10
+                || (o[0] == 100 && (o[1] & 0b1100_0000) == 64)
+        }
+        Ok(IpAddr::V6(v6)) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return is_private_or_local_ip(&v4.to_string(), allowed_extra);
+            }
+            v6.is_loopback()
+                || (v6.segments()[0] & 0xfe00) == 0xfc00 // Unique local fc00::/7
+                || (v6.segments()[0] & 0xffc0) == 0xfe80 // Link-local fe80::/10
+        }
+        Err(_) => false,
+    }
+}
+
+fn extract_client_ip(req: &Request) -> String {
+    if let Some(cf_ip) = req
+        .headers()
+        .get("cf-connecting-ip")
+        .and_then(|v| v.to_str().ok())
+    {
+        return cf_ip.trim().to_string();
+    }
+    if let Some(xff) = req
+        .headers()
+        .get("x-forwarded-for")
+        .and_then(|v| v.to_str().ok())
+    {
+        if let Some(first) = xff.split(',').next() {
+            let trimmed = first.trim();
+            if !trimmed.is_empty() {
+                return trimmed.to_string();
+            }
+        }
+    }
+    if let Some(real_ip) = req.headers().get("x-real-ip").and_then(|v| v.to_str().ok()) {
+        return real_ip.trim().to_string();
+    }
+    if let Some(ConnectInfo(addr)) = req.extensions().get::<ConnectInfo<SocketAddr>>() {
+        return addr.ip().to_string();
+    }
+    "127.0.0.1".to_string()
+}
+
+fn is_pos_or_kds_path(path: &str) -> bool {
+    path.starts_with("/pos/")
+        || path == "/payments/cash"
+        || path.ends_with("/orders")
+        || (path.starts_with("/orders/") && (path.ends_with("/status") || path.ends_with("/void")))
+        || path.contains("/shifts/")
+        || (path.starts_with("/table-sessions") && !path.ends_with("/call-waiter"))
+        || path.ends_with("/active-bill")
+        || path.ends_with("/mark-clean")
+}
+
+async fn local_network_guard_middleware(
+    State(state): State<AppState>,
+    req: Request,
+    next: Next,
+) -> Response {
+    let path = req.uri().path().to_string();
+    let is_pos_kds = is_pos_or_kds_path(&path);
+    let is_dashboard_admin = path.starts_with("/admin/") || path.starts_with("/dashboard/");
+
+    if is_pos_kds || is_dashboard_admin {
+        let sec = state.store.read().await.network_security.clone();
+        let should_enforce = (is_pos_kds && sec.local_only_pos_kds)
+            || (is_dashboard_admin && sec.block_dashboard_from_public);
+
+        if should_enforce {
+            let client_ip = extract_client_ip(&req);
+            if !is_private_or_local_ip(&client_ip, &sec.allowed_staff_ips) {
+                return (
+                    StatusCode::FORBIDDEN,
+                    Json(serde_json::json!({
+                        "error": {
+                            "code": "LOCAL_NETWORK_ONLY",
+                            "message": format!(
+                                "Akses Kasir POS / Layar Dapur (KDS) dikunci khusus jaringan lokal kafe! IP publik Anda ({}) ditolak demi keamanan.",
+                                client_ip
+                            )
+                        }
+                    })),
+                )
+                    .into_response();
+            }
+        }
+    }
+
+    next.run(req).await
+}
 
 async fn security_headers_middleware(req: Request, next: Next) -> Response {
     let is_sensitive = req.uri().path().starts_with("/auth")
@@ -76,9 +187,21 @@ pub fn build_router(state: AppState) -> Router {
 
     Router::new()
         .route("/health", get(health_check))
+        // First-Time New Coffee Shop Setup Wizard (locks permanently after first Owner is created)
+        .route("/setup/status", get(auth::get_setup_status))
+        .route("/setup/bootstrap-owner", post(auth::bootstrap_first_owner))
         // Auth & Account Security
         .route("/auth/login", post(auth::login))
         .route("/auth/change-credentials", post(auth::change_credentials))
+        // Admin User & Staff Management
+        .route(
+            "/admin/users",
+            get(auth::list_admin_users).post(auth::create_admin_user),
+        )
+        .route(
+            "/admin/users/{user_id}",
+            patch(auth::update_admin_user).delete(auth::delete_admin_user),
+        )
         // Tenant & Public Website
         .route("/tenants/me", get(tenant::get_my_tenant))
         .route(
@@ -145,6 +268,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/admin/settings/branch-mode",
             patch(tenant::update_branch_mode),
+        )
+        .route(
+            "/admin/settings/network-security",
+            patch(tenant::update_network_security),
         )
         .route(
             "/admin/settings/payment-gateway",
@@ -245,6 +372,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/dashboard/summary", get(report::get_dashboard_summary))
         // WebSocket real-time per branch
         .route("/ws/branches/{branch_id}", get(ws::branch_ws_handler))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            local_network_guard_middleware,
+        ))
         .layer(middleware::from_fn(security_headers_middleware))
         .layer(cors)
         .layer(TraceLayer::new_for_http())
@@ -1151,5 +1282,260 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(ord_res.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn test_admin_user_crud_and_deactivated_user_blocked() {
+        let (app, _) = test_app();
+        let owner_token = login_as_owner(&app).await;
+        let auth_hdr = format!("Bearer {}", owner_token);
+
+        // 1. Owner creates a new Cashier user
+        let create_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/admin/users")
+                    .header("authorization", &auth_hdr)
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({
+                            "full_name": "Siti Barista",
+                            "email": "siti@pendopo.id",
+                            "role": "cashier",
+                            "branch_id": BRANCH_KEMANG,
+                            "password": "StrongPassword123",
+                            "cashier_pin": "4321"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(create_res.status(), StatusCode::OK);
+        let created = read_json(create_res).await;
+        let new_uid = created["id"].as_str().unwrap().to_string();
+        assert_eq!(created["has_pin"], true);
+        assert_eq!(created["is_active"], true);
+
+        // 2. New cashier can log in with PIN 4321
+        let pin_login = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/auth/login")
+                    .header("content-type", "application/json")
+                    .body(Body::from(json!({"cashier_pin": "4321"}).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(pin_login.status(), StatusCode::OK);
+
+        // 3. Owner deactivates that user -> login immediately blocked with 403
+        let patch_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("PATCH")
+                    .uri(format!("/admin/users/{}", new_uid))
+                    .header("authorization", &auth_hdr)
+                    .header("content-type", "application/json")
+                    .body(Body::from(json!({"is_active": false}).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(patch_res.status(), StatusCode::OK);
+
+        let blocked_login = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/auth/login")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({"email": "siti@pendopo.id", "password": "StrongPassword123"})
+                            .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(blocked_login.status(), StatusCode::FORBIDDEN);
+
+        // 4. Owner deletes user
+        let del_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("DELETE")
+                    .uri(format!("/admin/users/{}", new_uid))
+                    .header("authorization", &auth_hdr)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(del_res.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn test_fresh_install_setup_and_local_only_pos_kds_lock() {
+        let mut cfg = Config::for_tests();
+        cfg.fresh_install = true;
+        cfg.setup_token = "SETUP-BRANDNEW99".to_string();
+        let state = AppState::new(cfg, None);
+        let app = build_router(state);
+
+        // 1. Fresh install reports needs_setup = true
+        let st_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/setup/status")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(read_json(st_res).await["needs_setup"], true);
+
+        // 2. Wrong setup token rejected (401)
+        let bad_setup = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/setup/bootstrap-owner")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({
+                            "setup_token": "WRONG-TOKEN",
+                            "cafe_name": "Kopi Pagi Baru",
+                            "branch_name": "Cabang Pusat",
+                            "city": "Bandung",
+                            "owner_name": "Andi Owner",
+                            "owner_email": "andi@kopipagi.id",
+                            "owner_password": "SuperSecurePassword1!",
+                            "owner_pin": "8899"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bad_setup.status(), StatusCode::UNAUTHORIZED);
+
+        // 3. Valid setup token creates Owner & returns JWT, then permanently locks /setup
+        let ok_setup = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/setup/bootstrap-owner")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({
+                            "setup_token": "SETUP-BRANDNEW99",
+                            "cafe_name": "Kopi Pagi Baru",
+                            "branch_name": "Cabang Pusat",
+                            "city": "Bandung",
+                            "owner_name": "Andi Owner",
+                            "owner_email": "andi@kopipagi.id",
+                            "owner_password": "SuperSecurePassword1!",
+                            "owner_pin": "8899"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(ok_setup.status(), StatusCode::OK);
+        let token = read_json(ok_setup).await["access_token"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        // 4. Second setup attempt is permanently blocked (403)
+        let second_setup = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/setup/bootstrap-owner")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({
+                            "setup_token": "SETUP-BRANDNEW99",
+                            "cafe_name": "Hacker Cafe",
+                            "branch_name": "X",
+                            "city": "X",
+                            "owner_name": "Hacker",
+                            "owner_email": "h@x.com",
+                            "owner_password": "StrongPassword1!",
+                            "owner_pin": "1111"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(second_setup.status(), StatusCode::FORBIDDEN);
+
+        // 5. Local-Only Guard: Public IP calling KDS /branches/{id}/orders is BLOCKED (403)!
+        let public_kds = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/branches/{}/orders", BRANCH_KEMANG))
+                    .header("authorization", format!("Bearer {}", token))
+                    .header("x-forwarded-for", "203.0.113.45")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(public_kds.status(), StatusCode::FORBIDDEN);
+
+        // 6. Local LAN IP (192.168.1.25) calling KDS /branches/{id}/orders SUCCEEDS (200)!
+        let lan_kds = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/branches/{}/orders", BRANCH_KEMANG))
+                    .header("authorization", format!("Bearer {}", token))
+                    .header("x-forwarded-for", "192.168.1.25")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(lan_kds.status(), StatusCode::OK);
+
+        // 7. Public IP calling Public Website Menu STILL SUCCEEDS (200)!
+        let public_menu = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/public/pendopo-coffee/purwakarta/menu")
+                    .header("x-forwarded-for", "203.0.113.45")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(public_menu.status(), StatusCode::OK);
     }
 }

@@ -18,6 +18,7 @@ import {
   Receipt,
   Settings,
   Sparkles,
+  Users,
   UtensilsCrossed,
   X,
 } from "lucide-react";
@@ -52,6 +53,7 @@ const NAV_GROUPS = [
   {
     group: "Konfigurasi",
     items: [
+      { href: "/dashboard/users", label: "Pengaturan User & Staf", icon: Users },
       { href: "/dashboard/receipt", label: "Tampilan Struk", icon: Receipt },
       { href: "/dashboard/settings", label: "Pengaturan & Payment", icon: Settings },
     ],

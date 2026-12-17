@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
+  AlertTriangle,
   ArrowRight,
   Building2,
   CheckCircle2,
@@ -13,6 +14,7 @@ import {
   ShieldCheck,
   Store,
   Tag,
+  X,
 } from "lucide-react";
 import { authFetch, formatRp } from "@/lib/api";
 import type { Branch, Promo, Tenant } from "@/lib/types";
@@ -58,6 +60,24 @@ function AdminSettingsContent({
   const [branches, setBranches] = useState<Branch[]>([]);
   const [promos, setPromos] = useState<Promo[]>([]);
   const [notice, setNotice] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+  const [savingPg, setSavingPg] = useState(false);
+  const [savingBranch, setSavingBranch] = useState(false);
+  const [savingPromo, setSavingPromo] = useState(false);
+  const [savedSection, setSavedSection] = useState<
+    "branchMode" | "pg" | "branch" | "promo" | null
+  >(null);
+
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), 5000);
+    return () => clearTimeout(t);
+  }, [notice]);
+
+  useEffect(() => {
+    if (!savedSection) return;
+    const t = setTimeout(() => setSavedSection(null), 2600);
+    return () => clearTimeout(t);
+  }, [savedSection]);
 
   // Selected branch settings editor
   const [selectedBranchId, setSelectedBranchId] = useState("");
@@ -152,6 +172,7 @@ function AdminSettingsContent({
       if (!updated.multi_branch_enabled && updated.primary_branch_id) {
         handleSelectBranch(updated.primary_branch_id);
       }
+      setSavedSection("branchMode");
       setNotice({
         type: "ok",
         text: updated.multi_branch_enabled
@@ -171,6 +192,7 @@ function AdminSettingsContent({
   async function savePaymentGateway(e: React.FormEvent) {
     e.preventDefault();
     if (!pg) return;
+    setSavingPg(true);
     try {
       const updated = await authFetch<PaymentGatewaySettings>(
         "/admin/settings/payment-gateway",
@@ -189,6 +211,7 @@ function AdminSettingsContent({
       );
       setPg(updated);
       setNewApiKey("");
+      setSavedSection("pg");
       setNotice({
         type: "ok",
         text: `Pengaturan Payment Gateway (${updated.provider.toUpperCase()} • ${updated.environment}) berhasil disimpan!`,
@@ -198,12 +221,15 @@ function AdminSettingsContent({
         type: "err",
         text: err instanceof Error ? err.message : "Hanya Owner yang dapat mengubah Payment Gateway",
       });
+    } finally {
+      setSavingPg(false);
     }
   }
 
   async function saveBranchSettings(e: React.FormEvent) {
     e.preventDefault();
     if (!selectedBranchId) return;
+    setSavingBranch(true);
     try {
       await authFetch(`/admin/branches/${selectedBranchId}/settings`, {
         method: "PATCH",
@@ -218,18 +244,25 @@ function AdminSettingsContent({
           is_open: branchOpen,
         }),
       });
-      setNotice({ type: "ok", text: "Pengaturan pajak PBJT, service charge, & kebijakan cabang tersimpan!" });
+      setSavedSection("branch");
+      setNotice({
+        type: "ok",
+        text: "Pengaturan pajak PBJT, Service Charge, & kebijakan cabang berhasil disimpan!",
+      });
       await loadSettings();
     } catch (err) {
       setNotice({
         type: "err",
         text: err instanceof Error ? err.message : "Gagal menyimpan pengaturan cabang",
       });
+    } finally {
+      setSavingBranch(false);
     }
   }
 
   async function handleCreatePromo(e: React.FormEvent) {
     e.preventDefault();
+    setSavingPromo(true);
     try {
       await authFetch("/admin/promos", {
         method: "POST",
@@ -244,6 +277,7 @@ function AdminSettingsContent({
       });
       setPromoCode("");
       setPromoName("");
+      setSavedSection("promo");
       setNotice({ type: "ok", text: "Promo baru berhasil diaktifkan!" });
       await loadSettings();
     } catch (err) {
@@ -251,15 +285,18 @@ function AdminSettingsContent({
         type: "err",
         text: err instanceof Error ? err.message : "Gagal membuat promo",
       });
+    } finally {
+      setSavingPromo(false);
     }
   }
 
   async function handleTogglePromo(id: string) {
     try {
       await authFetch(`/admin/promos/${id}/toggle`, { method: "PATCH" });
+      setNotice({ type: "ok", text: "Status promo berhasil diperbarui!" });
       await loadSettings();
     } catch {
-      // ignore
+      setNotice({ type: "err", text: "Gagal mengubah status promo" });
     }
   }
 
@@ -270,16 +307,36 @@ function AdminSettingsContent({
       title="Pengaturan Sistem, Payment Gateway & Promo"
       subtitle="Konfigurasi merchant QRIS (Midtrans/Xendit/DOKU), aturan pajak PBJT & Service Charge per cabang, dan mesin promo."
     >
+      {/* Floating Fixed Toast — Always visible regardless of scroll position */}
       {notice && (
         <div
-          className={`mb-5 flex items-center justify-between rounded-xl border px-4 py-3 text-xs font-bold ${
+          role="status"
+          aria-live="polite"
+          className={`fixed bottom-5 right-5 z-50 flex max-w-md items-start gap-3 rounded-2xl border-2 px-4 py-3.5 text-xs font-extrabold shadow-2xl transition ${
             notice.type === "ok"
-              ? "border-[#B8DABF] bg-[#E5F3E7] text-[#1F3A2B]"
-              : "border-[#F3BFC2] bg-[#FCE4E4] text-[#DC2626]"
+              ? "border-[#5D9668] bg-[#1F3A2B] text-white"
+              : "border-[#DC2626] bg-[#991B1B] text-white"
           }`}
         >
-          <span>{notice.text}</span>
-          <button onClick={() => setNotice(null)}>✕</button>
+          {notice.type === "ok" ? (
+            <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[#86EFAC]" />
+          ) : (
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[#FEF5D4]" />
+          )}
+          <div className="min-w-0 flex-1">
+            <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#FEF5D4]">
+              {notice.type === "ok" ? "Tersimpan" : "Gagal Menyimpan"}
+            </p>
+            <p className="mt-0.5 leading-snug text-white">{notice.text}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            className="rounded-lg p-1 text-white/80 hover:bg-white/15 hover:text-white"
+            aria-label="Tutup notifikasi"
+          >
+            <X className="h-4 w-4" />
+          </button>
         </div>
       )}
 
@@ -534,10 +591,19 @@ function AdminSettingsContent({
 
               <button
                 type="submit"
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#EE6C4D] py-3 text-xs font-bold text-white hover:bg-[#DC5A3B]"
+                disabled={savingPg}
+                className={`inline-flex w-full items-center justify-center gap-2 rounded-xl py-3 text-xs font-bold text-white transition disabled:opacity-60 ${
+                  savedSection === "pg"
+                    ? "bg-[#2F855A]"
+                    : "bg-[#EE6C4D] hover:bg-[#DC5A3B]"
+                }`}
               >
                 <CheckCircle2 className="h-4 w-4" />
-                Simpan Konfigurasi Payment Gateway
+                {savingPg
+                  ? "Menyimpan..."
+                  : savedSection === "pg"
+                  ? "Berhasil Disimpan!"
+                  : "Simpan Konfigurasi Payment Gateway"}
               </button>
             </div>
           )}
@@ -744,10 +810,19 @@ function AdminSettingsContent({
 
             <button
               type="submit"
-              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#5D9668] py-3 text-xs font-bold text-white hover:bg-[#477A52]"
+              disabled={savingBranch}
+              className={`inline-flex w-full items-center justify-center gap-2 rounded-xl py-3 text-xs font-bold text-white transition disabled:opacity-60 ${
+                savedSection === "branch"
+                  ? "bg-[#2F855A]"
+                  : "bg-[#5D9668] hover:bg-[#477A52]"
+              }`}
             >
               <CheckCircle2 className="h-4 w-4" />
-              Simpan Pengaturan Cabang
+              {savingBranch
+                ? "Menyimpan..."
+                : savedSection === "branch"
+                ? "Pengaturan Cabang Tersimpan!"
+                : "Simpan Pengaturan Cabang"}
             </button>
           </div>
         </form>
@@ -862,10 +937,19 @@ function AdminSettingsContent({
               </div>
               <button
                 type="submit"
-                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#EE6C4D] py-2.5 text-xs font-bold text-white hover:bg-[#DC5A3B]"
+                disabled={savingPromo}
+                className={`inline-flex w-full items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-bold text-white transition disabled:opacity-60 ${
+                  savedSection === "promo"
+                    ? "bg-[#2F855A]"
+                    : "bg-[#EE6C4D] hover:bg-[#DC5A3B]"
+                }`}
               >
                 <Plus className="h-4 w-4" />
-                Aktifkan Promo
+                {savingPromo
+                  ? "Menyimpan..."
+                  : savedSection === "promo"
+                  ? "Promo Diaktifkan!"
+                  : "Aktifkan Promo"}
               </button>
             </form>
           </div>

@@ -72,6 +72,8 @@ pub fn build_router(state: AppState) -> Router {
             "/admin/receipt-config",
             get(landing::get_admin_receipt_config).patch(landing::update_admin_receipt_config),
         )
+        .route("/admin/printers", get(landing::list_system_printers))
+        .route("/pos/print-receipt", post(landing::print_receipt_direct))
         .route(
             "/admin/upload-image",
             post(landing::upload_admin_image)

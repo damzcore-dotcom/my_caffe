@@ -91,7 +91,7 @@ body {
   border-radius: 9999px;
 }
 
-/* 58mm Thermal POS Receipt Print Styling (never prints wide A4 invoice) */
+/* 58mm / 80mm Thermal POS Receipt Print Styling (never prints wide A4 or multi-sheet blank pages) */
 @media print {
   @page {
     size: 58mm auto;
@@ -100,9 +100,13 @@ body {
 
   html,
   body {
-    width: 58mm !important;
+    width: var(--receipt-width, 58mm) !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: fit-content !important;
     margin: 0 !important;
     padding: 0 !important;
+    overflow: hidden !important;
     background: #ffffff !important;
     color: #000000 !important;
   }
@@ -117,7 +121,7 @@ body {
   }
 
   #thermal-receipt-print-area {
-    position: fixed !important;
+    position: absolute !important;
     top: 0 !important;
     left: 0 !important;
     width: var(--receipt-width, 58mm) !important;
@@ -128,5 +132,7 @@ body {
     box-shadow: none !important;
     background: #ffffff !important;
     color: #000000 !important;
+    break-inside: avoid !important;
+    page-break-after: avoid !important;
   }
 }

@@ -177,6 +177,10 @@ pub struct ReceiptConfig {
     pub wifi_password: String,
     pub footer_line1: String,
     pub footer_line2: String,
+    #[serde(default = "default_true")]
+    pub silent_print_enabled: bool,
+    #[serde(default)]
+    pub printer_name: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

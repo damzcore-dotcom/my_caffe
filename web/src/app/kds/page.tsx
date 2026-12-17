@@ -8,6 +8,8 @@ import {
   BookOpen,
   CheckCircle2,
   ChefHat,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Coffee,
   Croissant,
@@ -83,6 +85,7 @@ function KitchenDisplayContent({
   const [station, setStation] = useState<"all" | KitchenStation>("all");
   const [statusFilter, setStatusFilter] = useState<"all" | OrderStatus>("all");
   const [selectedRecipeItem, setSelectedRecipeItem] = useState<OrderItem | null>(null);
+  const [recipeExpanded, setRecipeExpanded] = useState(false);
   const [wsConnected, setWsConnected] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
@@ -178,44 +181,71 @@ function KitchenDisplayContent({
       : "LAYAR DAPUR & BAR (KDS)";
 
   return (
-    <div className="flex min-h-screen flex-col overflow-x-clip bg-[#13261C] text-[#FDFCF6]">
-      {/* Elevated Dark-Matcha KDS Command Header */}
-      <header className="sticky top-0 z-30 border-b border-[#2F5740] bg-gradient-to-r from-[#1D3B2B] via-[#264D38] to-[#1D3B2B] px-4 py-3 text-white shadow-lg backdrop-blur-md sm:px-6">
-        <div className="mx-auto flex max-w-[1680px] flex-wrap items-center justify-between gap-3">
+    <div className="flex min-h-screen flex-col overflow-x-clip bg-[#13261C] text-[#FDFCF6] lg:h-screen lg:overflow-hidden">
+      {/* Compact Dark-Matcha KDS Command Header (non-overlapping flex child) */}
+      <header className="shrink-0 z-30 border-b border-[#2F5740] bg-gradient-to-r from-[#1D3B2B] via-[#264D38] to-[#1D3B2B] px-3.5 py-2.5 text-white shadow-lg sm:px-5">
+        <div className="mx-auto flex max-w-[1680px] flex-wrap items-center justify-between gap-2.5">
           {/* Left: Brand & Live Counters */}
-          <div className="flex items-center gap-3.5">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-[#5D9668] to-[#477A52] text-white shadow-md ring-2 ring-[#B8DABF]/30">
-              <ChefHat className="h-6 w-6" />
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#5D9668] to-[#477A52] text-white shadow-md ring-2 ring-[#B8DABF]/30">
+              <ChefHat className="h-5 w-5" />
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="font-display text-lg font-extrabold tracking-tight sm:text-xl">
+                <h1 className="font-display text-base font-extrabold tracking-tight sm:text-lg">
                   {stationTitle}
                 </h1>
-                <span className="rounded-full bg-[#FEF5D4] px-2.5 py-0.5 text-[10px] font-extrabold text-[#1F3A2B]">
+                <span className="rounded-full bg-[#FEF5D4] px-2 py-0.5 text-[10px] font-extrabold text-[#1F3A2B]">
                   Pendopo Coffee
                 </span>
-              </div>
-              <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] font-bold">
-                <span className="inline-flex items-center gap-1 rounded-full bg-[#EE6C4D]/20 px-2 py-0.5 text-[#FCA5A5]">
+                <span className="hidden items-center gap-1 rounded-full bg-[#EE6C4D]/25 px-2 py-0.5 text-[10px] font-extrabold text-[#FCA5A5] sm:inline-flex">
                   <Bell className="h-3 w-3" />
                   Baru: {countReceived}
                 </span>
-                <span className="inline-flex items-center gap-1 rounded-full bg-[#FEF5D4]/15 px-2 py-0.5 text-[#FEF5D4]">
+                <span className="hidden items-center gap-1 rounded-full bg-[#FEF5D4]/15 px-2 py-0.5 text-[10px] font-extrabold text-[#FEF5D4] sm:inline-flex">
                   <Flame className="h-3 w-3" />
                   Dimasak: {countPreparing}
                 </span>
-                <span className="inline-flex items-center gap-1 rounded-full bg-[#5D9668]/30 px-2 py-0.5 text-[#B8DABF]">
+                <span className="hidden items-center gap-1 rounded-full bg-[#5D9668]/30 px-2 py-0.5 text-[10px] font-extrabold text-[#B8DABF] sm:inline-flex">
                   <CheckCircle2 className="h-3 w-3" />
-                  Siap Antar: {countReady}
+                  Siap: {countReady}
                 </span>
               </div>
             </div>
           </div>
 
-          {/* Center: Station & Status Filter Pills */}
-          <div className="flex w-full flex-wrap items-center gap-2 xl:w-auto">
-            <div className="flex max-w-full overflow-x-auto rounded-2xl border border-[#3B6B4F] bg-[#13261C]/80 p-1 text-xs font-extrabold">
+          {/* Right: Live Clock, Staff & Controls */}
+          <div className="flex items-center gap-2">
+            {canOpenDashboard && (
+              <Link
+                href="/dashboard"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-2.5 py-1.5 text-xs font-extrabold text-white transition hover:bg-white/20"
+              >
+                <LayoutDashboard className="h-3.5 w-3.5" />
+                Dashboard
+              </Link>
+            )}
+            <div className="tabular-nums flex items-center gap-1.5 rounded-xl border border-[#3B6B4F] bg-[#13261C] px-2.5 py-1.5 text-xs font-extrabold text-[#FEF5D4]">
+              <Clock className="h-3.5 w-3.5 text-[#EE6C4D]" />
+              {clockStr}
+            </div>
+            <span className="hidden text-xs font-bold text-[#B8DABF] md:inline">
+              {staffName}
+            </span>
+            <button
+              onClick={onLogout}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#FCE4E4] px-2.5 py-1.5 text-xs font-extrabold text-[#DC2626] transition hover:bg-[#DC2626] hover:text-white"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              Keluar
+            </button>
+          </div>
+        </div>
+
+        {/* Row 2: Slim Station & Status Filter Bar */}
+        <div className="mx-auto mt-2 flex max-w-[1680px] flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex max-w-full overflow-x-auto rounded-xl border border-[#3B6B4F] bg-[#13261C]/80 p-0.5 text-[11px] font-extrabold">
               {[
                 { id: "all", label: "Semua Stasiun" },
                 { id: "bar", label: "Barista & Bar" },
@@ -225,7 +255,7 @@ function KitchenDisplayContent({
                 <button
                   key={st.id}
                   onClick={() => setStation(st.id as "all" | KitchenStation)}
-                  className={`shrink-0 whitespace-nowrap rounded-xl px-3 py-1.5 transition ${
+                  className={`shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1 transition ${
                     station === st.id
                       ? "bg-[#EE6C4D] text-white shadow-sm"
                       : "text-[#B8DABF] hover:text-white"
@@ -236,7 +266,7 @@ function KitchenDisplayContent({
               ))}
             </div>
 
-            <div className="flex max-w-full overflow-x-auto rounded-2xl border border-[#3B6B4F] bg-[#13261C]/80 p-1 text-xs font-extrabold">
+            <div className="flex max-w-full overflow-x-auto rounded-xl border border-[#3B6B4F] bg-[#13261C]/80 p-0.5 text-[11px] font-extrabold">
               {[
                 { id: "all", label: "Semua" },
                 { id: "received", label: `Baru (${countReceived})` },
@@ -246,7 +276,7 @@ function KitchenDisplayContent({
                 <button
                   key={s.id}
                   onClick={() => setStatusFilter(s.id as "all" | OrderStatus)}
-                  className={`shrink-0 whitespace-nowrap rounded-xl px-2.5 py-1.5 transition ${
+                  className={`shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1 transition ${
                     statusFilter === s.id
                       ? "bg-[#FEF5D4] text-[#1F3A2B] shadow-sm"
                       : "text-[#B8DABF] hover:text-white"
@@ -258,37 +288,31 @@ function KitchenDisplayContent({
             </div>
           </div>
 
-          {/* Right: Live Clock, Staff & Controls */}
-          <div className="flex items-center gap-2">
-            {canOpenDashboard && (
-              <Link
-                href="/dashboard"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-xs font-extrabold text-white transition hover:bg-white/20"
-              >
-                <LayoutDashboard className="h-3.5 w-3.5" />
-                Dashboard
-              </Link>
-            )}
-            <div className="tabular-nums flex items-center gap-1.5 rounded-xl border border-[#3B6B4F] bg-[#13261C] px-3 py-2 text-sm font-extrabold text-[#FEF5D4]">
-              <Clock className="h-4 w-4 text-[#EE6C4D]" />
-              {clockStr}
-            </div>
-            <span className="hidden text-xs font-bold text-[#B8DABF] sm:inline">
-              {staffName}
-            </span>
-            <button
-              onClick={onLogout}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#FCE4E4] px-3 py-2 text-xs font-extrabold text-[#DC2626] transition hover:bg-[#DC2626] hover:text-white"
+          <div className="hidden items-center gap-2 text-[11px] font-extrabold sm:flex">
+            <span
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 ${
+                wsConnected
+                  ? "bg-[#E5F3E7] text-[#2F855A]"
+                  : "bg-[#FEF5D4] text-[#92400E]"
+              }`}
             >
-              <LogOut className="h-3.5 w-3.5" />
-              Keluar
-            </button>
+              {wsConnected ? (
+                <Wifi className="h-3 w-3" />
+              ) : (
+                <WifiOff className="h-3 w-3" />
+              )}
+              POS Live: {wsConnected ? "Terhubung" : "Menyambung"}
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-full border border-[#2F5740] bg-[#1B3527] px-2.5 py-1 text-[#E5F3E7]">
+              <Printer className="h-3 w-3 text-[#FEF5D4]" />
+              Printer: Siap
+            </span>
           </div>
         </div>
       </header>
 
-      {/* Main Ticket Grid */}
-      <main className="mx-auto w-full max-w-[1680px] flex-1 p-4 sm:p-6">
+      {/* Main Ticket Grid — Scrolls cleanly ABOVE the bottom recipe bar (never overlapped!) */}
+      <main className="mx-auto w-full max-w-[1680px] flex-1 min-h-0 overflow-y-auto p-3.5 pb-6 sm:p-5">
         {activeOrders.length === 0 ? (
           <div className="flex h-[58vh] flex-col items-center justify-center rounded-3xl border-2 border-dashed border-[#346147] bg-[#1B3527]/70 p-8 text-center">
             <div className="flex h-16 w-16 items-center justify-center rounded-3xl bg-[#5D9668]/20 text-[#B8DABF] ring-2 ring-[#5D9668]/40">
@@ -412,7 +436,10 @@ function KitchenDisplayContent({
                         return (
                           <div
                             key={item.id}
-                            onClick={() => setSelectedRecipeItem(item)}
+                            onClick={() => {
+                              setSelectedRecipeItem(item);
+                              setRecipeExpanded(true);
+                            }}
                             className={`cursor-pointer rounded-2xl border p-3 transition ${
                               isSelected
                                 ? "border-[#FEF5D4] bg-[#13261C] ring-1 ring-[#FEF5D4]/40"
@@ -462,22 +489,57 @@ function KitchenDisplayContent({
         )}
       </main>
 
-      {/* Bottom Sticky Standard Recipe & Live Connection Bar */}
-      <footer className="sticky bottom-0 z-20 border-t border-[#2F5740] bg-[#0E1E16]/95 px-4 py-3 backdrop-blur-md sm:px-6">
-        <div className="mx-auto flex max-w-[1680px] flex-wrap items-center justify-between gap-3">
-          <div className="flex min-w-0 flex-1 items-start gap-3">
-            <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#5D9668] to-[#477A52] text-white shadow-xs">
-              <BookOpen className="h-4 w-4" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#FEF5D4]">
-                Standar Resep &amp; Takaran —{" "}
+      {/* Non-overlapping Collapsible Standard Recipe Bar (sits cleanly below scrollable main!) */}
+      <footer className="shrink-0 border-t border-[#2F5740] bg-[#0E1E16] px-4 py-2 sm:px-5">
+        <div className="mx-auto max-w-[1680px]">
+          <div className="flex items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={() => setRecipeExpanded((v) => !v)}
+              className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+            >
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-[#5D9668] to-[#477A52] text-white">
+                <BookOpen className="h-3.5 w-3.5" />
+              </div>
+              <p className="truncate text-[11px] font-extrabold uppercase tracking-wider text-[#FEF5D4]">
+                Standar Resep —{" "}
                 <span className="text-white">
-                  {selectedRecipeItem?.menu_name || "Ketuk item pada tiket"}
+                  {selectedRecipeItem?.menu_name || "Ketuk item pada tiket untuk melihat gramasi"}
                 </span>
               </p>
+              {!recipeExpanded && selectedRecipeItem && (
+                <span className="hidden truncate text-xs font-medium text-[#B8DABF] xl:inline">
+                  •{" "}
+                  {selectedRecipeItem.recipe_specs
+                    .map((r) => `${r.ingredient_name} ${r.quantity}${r.unit}`)
+                    .join(" · ") || selectedRecipeItem.recipe_steps[0] || ""}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setRecipeExpanded((v) => !v)}
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#2F5740] bg-[#1B3527] px-2.5 py-1 text-[11px] font-extrabold text-[#FEF5D4] hover:bg-[#264D38]"
+            >
+              {recipeExpanded ? (
+                <>
+                  Tutup Detail
+                  <ChevronDown className="h-3.5 w-3.5" />
+                </>
+              ) : (
+                <>
+                  Lihat Resep
+                  <ChevronUp className="h-3.5 w-3.5" />
+                </>
+              )}
+            </button>
+          </div>
+
+          {recipeExpanded && (
+            <div className="mt-2 rounded-xl border border-[#2F5740] bg-[#13261C] px-3.5 py-2.5 text-xs leading-relaxed text-[#E5F3E7]">
               {selectedRecipeItem ? (
-                <p className="mt-0.5 text-xs leading-relaxed text-[#E5F3E7]">
+                <p>
                   {selectedRecipeItem.recipe_specs.length > 0 && (
                     <strong className="mr-3 text-[#86EFAC]">
                       Takaran:{" "}
@@ -489,33 +551,12 @@ function KitchenDisplayContent({
                   <span>Langkah: {selectedRecipeItem.recipe_steps.join(" → ")}</span>
                 </p>
               ) : (
-                <p className="mt-0.5 text-xs text-[#B8DABF]">
+                <p className="text-[#B8DABF]">
                   Ketuk salah satu item menu pada kartu pesanan di atas untuk melihat panduan resep &amp; gramasi.
                 </p>
               )}
             </div>
-          </div>
-
-          <div className="flex shrink-0 items-center gap-2 text-xs font-extrabold">
-            <span
-              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 ${
-                wsConnected
-                  ? "bg-[#E5F3E7] text-[#2F855A]"
-                  : "bg-[#FEF5D4] text-[#92400E]"
-              }`}
-            >
-              {wsConnected ? (
-                <Wifi className="h-3.5 w-3.5" />
-              ) : (
-                <WifiOff className="h-3.5 w-3.5" />
-              )}
-              POS Live: {wsConnected ? "Terhubung" : "Menyambung"}
-            </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#2F5740] bg-[#1B3527] px-3 py-1.5 text-[#E5F3E7]">
-              <Printer className="h-3.5 w-3.5 text-[#FEF5D4]" />
-              Printer: Siap
-            </span>
-          </div>
+          )}
         </div>
       </footer>
     </div>

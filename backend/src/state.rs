@@ -1000,6 +1000,8 @@ impl DataStore {
             wifi_password: "kopipendopo".into(),
             footer_line1: "Terima kasih telah berkunjung!".into(),
             footer_line2: "@pendopo.coffee • #TimelessCoffee".into(),
+            silent_print_enabled: true,
+            printer_name: "".into(),
         }];
 
         let events = vec![

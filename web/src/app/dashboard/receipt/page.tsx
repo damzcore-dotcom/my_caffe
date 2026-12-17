@@ -2,18 +2,23 @@
 
 import { useCallback, useEffect, useState } from "react";
 import {
+  AlertTriangle,
   CheckCircle2,
   Printer,
+  RefreshCw,
   Save,
   Upload,
   Wifi,
+  X,
+  Zap,
 } from "lucide-react";
 import { authFetch } from "@/lib/api";
-import type { Order, ReceiptConfig } from "@/lib/types";
+import type { Order, PrinterListResponse, ReceiptConfig } from "@/lib/types";
 import { StaffGuard } from "@/components/StaffGuard";
 import { DashboardShell } from "@/components/DashboardShell";
 import {
   DEFAULT_RECEIPT_CONFIG,
+  printThermalReceiptDirect,
   ThermalReceiptPaper,
 } from "@/components/ThermalReceipt";
 
@@ -86,14 +91,50 @@ function AdminReceiptSettingsContent({
   onLogout: () => void;
 }) {
   const [cfg, setCfg] = useState<ReceiptConfig>(DEFAULT_RECEIPT_CONFIG);
+  const [printerList, setPrinterList] = useState<PrinterListResponse>({
+    default_printer: null,
+    printers: [],
+  });
+  const [loadingPrinters, setLoadingPrinters] = useState(false);
+  const [testingPrint, setTestingPrint] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [savedOk, setSavedOk] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [notice, setNotice] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), 5500);
+    return () => clearTimeout(t);
+  }, [notice]);
+
+  useEffect(() => {
+    if (!savedOk) return;
+    const t = setTimeout(() => setSavedOk(false), 2600);
+    return () => clearTimeout(t);
+  }, [savedOk]);
+
+  const loadPrinters = useCallback(async () => {
+    setLoadingPrinters(true);
+    try {
+      const res = await authFetch<PrinterListResponse>("/admin/printers");
+      setPrinterList(res);
+    } catch {
+      // ignore if unavailable
+    } finally {
+      setLoadingPrinters(false);
+    }
+  }, []);
 
   const loadConfig = useCallback(async () => {
     try {
       const data = await authFetch<ReceiptConfig>("/admin/receipt-config");
-      setCfg(data);
+      setCfg({
+        ...DEFAULT_RECEIPT_CONFIG,
+        ...data,
+        silent_print_enabled: data.silent_print_enabled ?? true,
+        printer_name: data.printer_name ?? "",
+      });
     } catch (e) {
       setNotice({
         type: "err",
@@ -104,7 +145,8 @@ function AdminReceiptSettingsContent({
 
   useEffect(() => {
     loadConfig();
-  }, [loadConfig]);
+    loadPrinters();
+  }, [loadConfig, loadPrinters]);
 
   async function handleSave() {
     setSaving(true);
@@ -115,9 +157,12 @@ function AdminReceiptSettingsContent({
         body: JSON.stringify(cfg),
       });
       setCfg(saved);
+      setSavedOk(true);
       setNotice({
         type: "ok",
-        text: `Tampilan struk (${saved.paper_width_mm}mm) berhasil disimpan & langsung berlaku di Kasir POS!`,
+        text: `Pengaturan struk (${saved.paper_width_mm}mm • ${
+          saved.silent_print_enabled ? "Cetak Langsung Otomatis" : "Preview Browser"
+        }) berhasil disimpan!`,
       });
     } catch (e) {
       setNotice({
@@ -126,6 +171,33 @@ function AdminReceiptSettingsContent({
       });
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleDirectTestPrint() {
+    setTestingPrint(true);
+    try {
+      const res = await printThermalReceiptDirect(
+        {
+          order: SAMPLE_ORDER,
+          cashierName: session.user.full_name,
+          paymentMethod: "TUNAI",
+          cashReceived: 150000,
+          changeAmount: 37100,
+        },
+        {
+          printerNameOverride: cfg.printer_name || undefined,
+          receiptConfigOverride: cfg,
+        }
+      );
+      setNotice({ type: "ok", text: res.message });
+    } catch (e) {
+      setNotice({
+        type: "err",
+        text: e instanceof Error ? e.message : "Gagal test print langsung",
+      });
+    } finally {
+      setTestingPrint(false);
     }
   }
 
@@ -159,42 +231,155 @@ function AdminReceiptSettingsContent({
       headerRight={
         <div className="flex flex-wrap items-center gap-2">
           <button
-            onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#B8DABF] bg-[#E5F3E7] px-3.5 py-2 text-xs font-bold text-[#1F3A2B] hover:bg-[#D5ECDA]"
+            disabled={testingPrint}
+            onClick={handleDirectTestPrint}
+            className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#B8DABF] bg-[#E5F3E7] px-3.5 py-2 text-xs font-bold text-[#1F3A2B] hover:bg-[#D5ECDA] disabled:opacity-50"
           >
             <Printer className="h-3.5 w-3.5 text-[#477A52]" />
-            Test Cetak
+            {testingPrint ? "Mencetak..." : "Test Print Langsung"}
           </button>
           <button
             disabled={saving}
             onClick={handleSave}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#EE6C4D] px-4 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-[#DC5A3B] disabled:opacity-50"
+            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold text-white shadow-xs transition disabled:opacity-50 ${
+              savedOk
+                ? "bg-[#2F855A]"
+                : "bg-[#EE6C4D] hover:bg-[#DC5A3B]"
+            }`}
           >
-            <Save className="h-4 w-4" />
-            {saving ? "Menyimpan..." : "Simpan Struk"}
+            {savedOk ? (
+              <CheckCircle2 className="h-4 w-4" />
+            ) : (
+              <Save className="h-4 w-4" />
+            )}
+            {saving
+              ? "Menyimpan..."
+              : savedOk
+              ? "Tersimpan!"
+              : "Simpan Struk"}
           </button>
         </div>
       }
     >
+      {/* Floating Fixed Toast — Always visible even when scrolled down */}
       {notice && (
         <div
-          className={`mb-5 flex items-center justify-between rounded-xl border px-4 py-3 text-xs font-bold ${
+          role="status"
+          aria-live="polite"
+          className={`fixed bottom-5 right-5 z-50 flex max-w-md items-start gap-3 rounded-2xl border-2 px-4 py-3.5 text-xs font-extrabold shadow-2xl ${
             notice.type === "ok"
-              ? "border-[#B8DABF] bg-[#E5F3E7] text-[#1F3A2B]"
-              : "border-[#F3BFC2] bg-[#FCE4E4] text-[#DC2626]"
+              ? "border-[#5D9668] bg-[#1F3A2B] text-white"
+              : "border-[#DC2626] bg-[#991B1B] text-white"
           }`}
         >
-          <span className="inline-flex items-center gap-2">
-            {notice.type === "ok" && <CheckCircle2 className="h-4 w-4 text-[#2F855A]" />}
-            {notice.text}
-          </span>
-          <button onClick={() => setNotice(null)}>✕</button>
+          {notice.type === "ok" ? (
+            <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[#86EFAC]" />
+          ) : (
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[#FEF5D4]" />
+          )}
+          <div className="min-w-0 flex-1">
+            <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#FEF5D4]">
+              {notice.type === "ok" ? "Berhasil" : "Perhatian"}
+            </p>
+            <p className="mt-0.5 leading-snug text-white">{notice.text}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            className="rounded-lg p-1 text-white/80 hover:bg-white/15 hover:text-white"
+          >
+            <X className="h-4 w-4" />
+          </button>
         </div>
       )}
 
       <div className="grid gap-6 lg:grid-cols-12">
         {/* LEFT: Settings Form */}
         <div className="space-y-5 lg:col-span-7">
+          {/* 0. Direct Silent Printing & Printer Selection */}
+          <section className="rounded-2xl border-2 border-[#B7D5F0] bg-white p-5 space-y-3.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#E3F0FB] text-[#1D4ED8]">
+                  <Zap className="h-4 w-4" />
+                </span>
+                <div>
+                  <h2 className="font-display text-base font-extrabold">
+                    Mode Cetak Langsung (Tanpa Dialog Preview)
+                  </h2>
+                  <p className="text-[11px] text-[#5C7265]">
+                    Begitu kasir menyelesaikan pembayaran, struk langsung tercetak ke printer Windows default.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={loadPrinters}
+                disabled={loadingPrinters}
+                className="inline-flex items-center gap-1 rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] px-2.5 py-1.5 text-[11px] font-bold text-[#1F3A2B] hover:bg-[#E5F3E7]"
+              >
+                <RefreshCw className={`h-3 w-3 ${loadingPrinters ? "animate-spin" : ""}`} />
+                Refresh Printer
+              </button>
+            </div>
+
+            <label className="flex items-center justify-between gap-3 rounded-xl border border-[#B8DABF] bg-[#E5F3E7]/70 px-3.5 py-3 font-bold text-[#1F3A2B]">
+              <span>
+                Aktifkan Cetak Langsung Otomatis ke Printer Default (tanpa jendela Print Preview)
+              </span>
+              <input
+                type="checkbox"
+                checked={cfg.silent_print_enabled ?? true}
+                onChange={(e) =>
+                  setCfg({ ...cfg, silent_print_enabled: e.target.checked })
+                }
+                className="h-4 w-4 shrink-0 accent-[#5D9668]"
+              />
+            </label>
+
+            <label className="block font-bold">
+              Target Printer Kasir
+              <select
+                value={cfg.printer_name || ""}
+                onChange={(e) => setCfg({ ...cfg, printer_name: e.target.value })}
+                className="mt-1 w-full rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] px-3 py-2.5 font-bold"
+              >
+                <option value="">
+                  Default Printer Windows (
+                  {printerList.default_printer || "Otomatis mengikuti Windows"})
+                </option>
+                {printerList.printers.map((p) => (
+                  <option key={p.name} value={p.name}>
+                    {p.name}
+                    {p.is_default ? " ★ (Default Windows)" : ""}
+                    {p.is_virtual ? " [Virtual/PDF]" : " [Printer Fisik]"}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            {(() => {
+              const activeName =
+                cfg.printer_name || printerList.default_printer || "";
+              const activeObj = printerList.printers.find(
+                (p) => p.name === activeName
+              );
+              if (activeObj?.is_virtual) {
+                return (
+                  <div className="flex items-start gap-2 rounded-xl border border-[#F5DF98] bg-[#FEF5D4] px-3 py-2.5 text-[11px] font-semibold text-[#92400E]">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>
+                      Printer aktif saat ini adalah printer virtual{" "}
+                      <strong>{activeName}</strong>. Cetak langsung tetap berjalan tanpa dialog (tersimpan otomatis di folder{" "}
+                      <code>struk-tercetak/</code>). Untuk langsung keluar ke kertas thermal, hubungkan printer kasir (Epson / Xprinter / Panda) lalu pilih di daftar atas atau jadikan Default di Windows Settings.
+                    </span>
+                  </div>
+                );
+              }
+              return null;
+            })()}
+          </section>
+
           {/* Paper Width & Logo */}
           <section className="rounded-2xl border-2 border-[#B8DABF] bg-white p-5 space-y-4 text-xs">
             <h2 className="font-display text-lg font-extrabold">

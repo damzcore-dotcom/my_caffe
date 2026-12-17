@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::PathBuf;
+use std::process::Command;
 
 use axum::{
     extract::{Path, State},
@@ -7,12 +8,12 @@ use axum::{
     response::IntoResponse,
     Json,
 };
-use chrono::Utc;
+use chrono::{FixedOffset, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::error::{AppError, AppResult};
-use crate::models::{AuditLog, CafeEvent, LandingPageConfig, ReceiptConfig, RoleCode, WsEvent};
+use crate::models::{AuditLog, CafeEvent, LandingPageConfig, Order, OrderType, ReceiptConfig, RoleCode, WsEvent};
 use crate::modules::auth::{ensure_roles, Claims};
 use crate::state::AppState;
 
@@ -600,4 +601,629 @@ pub async fn delete_admin_event(
         .await;
 
     Ok(Json(serde_json::json!({ "ok": true, "deleted_id": removed.id })))
+}
+
+// =============================================================================
+// NATIVE SILENT THERMAL RECEIPT PRINTING (Direct to Windows Default Printer)
+// =============================================================================
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SystemPrinterInfo {
+    pub name: String,
+    pub is_default: bool,
+    pub is_virtual: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PrinterListResponse {
+    pub default_printer: Option<String>,
+    pub printers: Vec<SystemPrinterInfo>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PrintReceiptRequest {
+    pub order: Order,
+    pub cashier_name: String,
+    pub payment_method: String,
+    #[serde(default)]
+    pub cash_received: Option<i64>,
+    #[serde(default)]
+    pub change_amount: Option<i64>,
+    #[serde(default)]
+    pub printer_name_override: Option<String>,
+    #[serde(default)]
+    pub receipt_config_override: Option<ReceiptConfig>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PrintReceiptResponse {
+    pub ok: bool,
+    pub printed_silently: bool,
+    pub printer_name: String,
+    pub is_virtual_printer: bool,
+    pub saved_file_path: Option<String>,
+    pub message: String,
+}
+
+fn is_virtual_printer_name(name: &str) -> bool {
+    let lower = name.to_lowercase();
+    lower.contains("print to pdf")
+        || lower.contains("xps document writer")
+        || lower.contains("onenote")
+        || lower == "fax"
+        || lower.contains("pdfcreator")
+        || lower.contains("adobe pdf")
+        || lower.contains("foxit")
+}
+
+fn format_rp_receipt(amount: i64) -> String {
+    let neg = amount < 0;
+    let digits = amount.unsigned_abs().to_string();
+    let mut out = String::new();
+    let len = digits.len();
+    for (idx, ch) in digits.chars().enumerate() {
+        if idx > 0 && (len - idx) % 3 == 0 {
+            out.push('.');
+        }
+        out.push(ch);
+    }
+    if neg {
+        format!("-Rp{}", out)
+    } else {
+        format!("Rp{}", out)
+    }
+}
+
+fn center_line(text: &str, width: usize) -> String {
+    let trimmed = text.trim();
+    let char_len = trimmed.chars().count();
+    if char_len >= width {
+        return trimmed.chars().take(width).collect();
+    }
+    let pad = (width - char_len) / 2;
+    format!("{}{}", " ".repeat(pad), trimmed)
+}
+
+fn lr_line(left: &str, right: &str, width: usize) -> String {
+    let l_len = left.chars().count();
+    let r_len = right.chars().count();
+    if l_len + r_len + 1 >= width {
+        let max_left = width.saturating_sub(r_len + 1);
+        let l_trunc: String = left.chars().take(max_left).collect();
+        return format!("{} {}", l_trunc, right);
+    }
+    let spaces = width - l_len - r_len;
+    format!("{}{}{}", left, " ".repeat(spaces), right)
+}
+
+fn wrap_lines(text: &str, width: usize) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut current = String::new();
+    for word in text.split_whitespace() {
+        let w_len = word.chars().count();
+        let c_len = current.chars().count();
+        if current.is_empty() {
+            current.push_str(word);
+        } else if c_len + 1 + w_len <= width {
+            current.push(' ');
+            current.push_str(word);
+        } else {
+            lines.push(current);
+            current = word.to_string();
+        }
+    }
+    if !current.is_empty() {
+        lines.push(current);
+    }
+    if lines.is_empty() {
+        lines.push(String::new());
+    }
+    lines
+}
+
+fn render_thermal_receipt_text(cfg: &ReceiptConfig, req: &PrintReceiptRequest) -> String {
+    let width: usize = if cfg.paper_width_mm == 80 { 42 } else { 32 };
+    let dash = "-".repeat(width);
+    let eq = "=".repeat(width);
+    let mut lines: Vec<String> = Vec::new();
+
+    // Header
+    lines.push(center_line(&cfg.store_name, width));
+    if !cfg.branch_subtitle.trim().is_empty() {
+        lines.push(center_line(&cfg.branch_subtitle, width));
+    }
+    if !cfg.address_line1.trim().is_empty() {
+        for l in wrap_lines(&cfg.address_line1, width) {
+            lines.push(center_line(&l, width));
+        }
+    }
+    if !cfg.address_line2.trim().is_empty() {
+        for l in wrap_lines(&cfg.address_line2, width) {
+            lines.push(center_line(&l, width));
+        }
+    }
+    if !cfg.phone.trim().is_empty() {
+        lines.push(center_line(&cfg.phone, width));
+    }
+    lines.push(dash.clone());
+
+    // Meta
+    let wib = FixedOffset::east_opt(7 * 3600).unwrap();
+    let waktu = req
+        .order
+        .created_at
+        .with_timezone(&wib)
+        .format("%d/%m/%Y %H:%M")
+        .to_string();
+    lines.push(lr_line("No", &req.order.order_number, width));
+    lines.push(lr_line("Waktu", &waktu, width));
+    if cfg.show_cashier_name {
+        lines.push(lr_line("Kasir", &req.cashier_name, width));
+    }
+    if cfg.show_table_info {
+        let mode_label = match req.order.order_type {
+            OrderType::Takeaway => "Take Away",
+            OrderType::BookingPreorder => "Booking",
+            OrderType::DineIn => "Dine-In",
+        };
+        let tbl = format!(
+            "{} ({})",
+            req.order.table_label.as_deref().unwrap_or("Take Away"),
+            mode_label
+        );
+        lines.push(lr_line("Meja", &tbl, width));
+    }
+    lines.push(dash.clone());
+
+    // Items
+    for item in &req.order.items {
+        for l in wrap_lines(&item.menu_name, width) {
+            lines.push(l);
+        }
+        let qty_price = format!(" {} x {}", item.quantity, format_rp_receipt(item.unit_price));
+        let line_total = format_rp_receipt(item.unit_price * item.quantity as i64);
+        lines.push(lr_line(&qty_price, &line_total, width));
+        if cfg.show_item_notes {
+            if let Some(note) = &item.allergy_note {
+                if !note.trim().is_empty() {
+                    for l in wrap_lines(&format!("  * {}", note.trim()), width) {
+                        lines.push(l);
+                    }
+                }
+            }
+        }
+    }
+    lines.push(dash.clone());
+
+    // Tax & Subtotal
+    if cfg.show_tax_breakdown {
+        lines.push(lr_line("Subtotal", &format_rp_receipt(req.order.subtotal), width));
+        if req.order.discount_amount > 0 {
+            let disc_label = match req.order.promo_code.as_deref().map(str::trim) {
+                Some(code) if !code.is_empty() => format!("Diskon ({})", code),
+                _ => "Potongan / DP".to_string(),
+            };
+            lines.push(lr_line(
+                &disc_label,
+                &format!("-{}", format_rp_receipt(req.order.discount_amount)),
+                width,
+            ));
+        }
+        if req.order.service_charge > 0 {
+            lines.push(lr_line(
+                "Service Charge",
+                &format_rp_receipt(req.order.service_charge),
+                width,
+            ));
+        }
+        if req.order.pbjt_tax > 0 {
+            lines.push(lr_line(
+                "PBJT Restoran",
+                &format_rp_receipt(req.order.pbjt_tax),
+                width,
+            ));
+        }
+    }
+
+    lines.push(eq);
+    lines.push(lr_line(
+        "TOTAL",
+        &format_rp_receipt(req.order.grand_total),
+        width,
+    ));
+    let paid_amt = req.cash_received.unwrap_or(req.order.grand_total);
+    lines.push(lr_line(
+        &format!("Bayar ({})", req.payment_method),
+        &format_rp_receipt(paid_amt),
+        width,
+    ));
+    if let Some(chg) = req.change_amount {
+        lines.push(lr_line("Kembali", &format_rp_receipt(chg), width));
+    }
+
+    // Wi-Fi
+    if cfg.show_wifi_info && !cfg.wifi_name.trim().is_empty() {
+        lines.push(dash.clone());
+        lines.push(center_line("FREE WI-FI", width));
+        let wifi_str = format!("SSID: {} | Pass: {}", cfg.wifi_name, cfg.wifi_password);
+        for l in wrap_lines(&wifi_str, width) {
+            lines.push(center_line(&l, width));
+        }
+    }
+
+    // Footer
+    lines.push(dash);
+    if cfg.show_kitchen_status {
+        lines.push(center_line("*** LUNAS - TERKIRIM KE DAPUR ***", width));
+    }
+    if !cfg.footer_line1.trim().is_empty() {
+        for l in wrap_lines(&cfg.footer_line1, width) {
+            lines.push(center_line(&l, width));
+        }
+    }
+    if !cfg.footer_line2.trim().is_empty() {
+        for l in wrap_lines(&cfg.footer_line2, width) {
+            lines.push(center_line(&l, width));
+        }
+    }
+    lines.push(String::new());
+    lines.push(String::new());
+
+    lines.join("\r\n")
+}
+
+#[cfg(target_os = "windows")]
+fn run_powershell_hidden(args: &[&str]) -> Result<std::process::Output, String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x08000000;
+    Command::new("powershell.exe")
+        .args(args)
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|e| format!("Gagal menjalankan PowerShell printer: {}", e))
+}
+
+#[cfg(not(target_os = "windows"))]
+fn run_powershell_hidden(_args: &[&str]) -> Result<std::process::Output, String> {
+    Err("Direct Windows printing hanya berjalan di OS Windows".into())
+}
+
+fn query_windows_printers() -> PrinterListResponse {
+    if !cfg!(target_os = "windows") {
+        return PrinterListResponse {
+            default_printer: None,
+            printers: vec![],
+        };
+    }
+
+    let script = r#"
+Add-Type -AssemblyName System.Drawing
+$defSettings = New-Object System.Drawing.Printing.PrinterSettings
+$defName = $defSettings.PrinterName
+$list = @()
+foreach ($p in [System.Drawing.Printing.PrinterSettings]::InstalledPrinters) {
+    $list += [PSCustomObject]@{ name = [string]$p; is_default = ([string]$p -eq [string]$defName) }
+}
+@{ default_printer = $defName; printers = $list } | ConvertTo-Json -Compress -Depth 4
+"#;
+
+    let output = match run_powershell_hidden(&["-NoProfile", "-NonInteractive", "-Command", script]) {
+        Ok(o) if o.status.success() => o,
+        _ => {
+            return PrinterListResponse {
+                default_printer: None,
+                printers: vec![],
+            };
+        }
+    };
+
+    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    let parsed: serde_json::Value = match serde_json::from_str(&stdout) {
+        Ok(v) => v,
+        Err(_) => {
+            return PrinterListResponse {
+                default_printer: None,
+                printers: vec![],
+            };
+        }
+    };
+
+    let default_printer = parsed
+        .get("default_printer")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string())
+        .filter(|s| !s.trim().is_empty());
+
+    let mut printers = Vec::new();
+    if let Some(arr) = parsed.get("printers").and_then(|v| v.as_array()) {
+        for item in arr {
+            if let Some(name) = item.get("name").and_then(|v| v.as_str()) {
+                let is_default = item
+                    .get("is_default")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                printers.push(SystemPrinterInfo {
+                    name: name.to_string(),
+                    is_default,
+                    is_virtual: is_virtual_printer_name(name),
+                });
+            }
+        }
+    } else if let Some(obj) = parsed.get("printers").and_then(|v| v.as_object()) {
+        if let Some(name) = obj.get("name").and_then(|v| v.as_str()) {
+            let is_default = obj
+                .get("is_default")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            printers.push(SystemPrinterInfo {
+                name: name.to_string(),
+                is_default,
+                is_virtual: is_virtual_printer_name(name),
+            });
+        }
+    }
+
+    // Sort: default printer first, then physical printers, then virtual printers
+    printers.sort_by(|a, b| {
+        b.is_default
+            .cmp(&a.is_default)
+            .then(a.is_virtual.cmp(&b.is_virtual))
+            .then(a.name.cmp(&b.name))
+    });
+
+    PrinterListResponse {
+        default_printer,
+        printers,
+    }
+}
+
+fn execute_silent_windows_print(
+    receipt_text: &str,
+    paper_width_mm: u16,
+    requested_printer: &str,
+    order_number: &str,
+) -> Result<PrintReceiptResponse, String> {
+    if !cfg!(target_os = "windows") {
+        return Err("Cetak langsung hanya tersedia di Windows".into());
+    }
+
+    let safe_order: String = order_number
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' })
+        .collect();
+    let stamp = Utc::now().format("%Y%m%d-%H%M%S").to_string();
+    let run_id = Uuid::new_v4().to_string();
+
+    let tmp_dir = std::env::temp_dir();
+    let txt_path = tmp_dir.join(format!("mycaffe-receipt-{}.txt", run_id));
+    let ps_path = tmp_dir.join(format!("mycaffe-print-{}.ps1", run_id));
+
+    fs::write(&txt_path, receipt_text)
+        .map_err(|e| format!("Gagal menulis file sementara struk: {}", e))?;
+
+    // Output directory for virtual printer (Microsoft Print to PDF) so ZERO Save-As dialog pops up
+    let archive_dir = PathBuf::from("struk-tercetak");
+    let _ = fs::create_dir_all(&archive_dir);
+    let abs_archive = fs::canonicalize(&archive_dir).unwrap_or(archive_dir);
+    let pdf_out_path = abs_archive.join(format!("STRUK-{}-{}.pdf", safe_order, stamp));
+    let txt_archive_path = abs_archive.join(format!("STRUK-{}-{}.txt", safe_order, stamp));
+
+    let ps_script = r#"
+param(
+    [string]$TextPath,
+    [int]$WidthMm,
+    [string]$RequestedPrinter,
+    [string]$PdfOutPath,
+    [string]$TxtOutPath
+)
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Drawing
+
+$lines = [System.IO.File]::ReadAllLines($TextPath, [System.Text.Encoding]::UTF8)
+$doc = New-Object System.Drawing.Printing.PrintDocument
+$doc.DocumentName = "Pendopo Coffee Struk"
+$doc.PrintController = New-Object System.Drawing.Printing.StandardPrintController
+
+if (-not [string]::IsNullOrWhiteSpace($RequestedPrinter)) {
+    $doc.PrinterSettings.PrinterName = $RequestedPrinter
+}
+
+$targetPrinter = [string]$doc.PrinterSettings.PrinterName
+if (-not $doc.PrinterSettings.IsValid) {
+    throw "Printer '$targetPrinter' tidak ditemukan atau tidak siap di Windows."
+}
+
+$lower = $targetPrinter.ToLowerInvariant()
+$isPdf = $lower.Contains("print to pdf")
+$isOtherVirtual = $lower.Contains("xps document writer") -or $lower.Contains("onenote") -or ($lower -eq "fax")
+
+if ($isOtherVirtual) {
+    [System.IO.File]::Copy($TextPath, $TxtOutPath, $true)
+    @{
+        printer_name = $targetPrinter
+        is_virtual = $true
+        saved_file = $TxtOutPath
+    } | ConvertTo-Json -Compress
+    exit 0
+}
+
+$fontSize = if ($WidthMm -ge 80) { 8.2 } else { 7.5 }
+$paperW = if ($WidthMm -ge 80) { 315 } else { 228 }
+$lineHeight = [int][Math]::Ceiling($fontSize * 1.65)
+$paperH = [Math]::Max(300, ($lines.Count * $lineHeight) + 60)
+
+$doc.DefaultPageSettings.Margins = New-Object System.Drawing.Printing.Margins(6, 6, 8, 8)
+if (-not $isPdf) {
+    $doc.DefaultPageSettings.PaperSize = New-Object System.Drawing.Printing.PaperSize("ThermalReceipt", $paperW, $paperH)
+} else {
+    $doc.PrinterSettings.PrintToFile = $true
+    $doc.PrinterSettings.PrintFileName = $PdfOutPath
+}
+
+$script:lineIndex = 0
+$font = New-Object System.Drawing.Font("Consolas", $fontSize, [System.Drawing.FontStyle]::Regular)
+
+$handler = [System.Drawing.Printing.PrintPageEventHandler]{
+    param($sender, $ev)
+    $y = [float]$ev.MarginBounds.Top
+    $left = [float]$ev.MarginBounds.Left
+    $lh = $font.GetHeight($ev.Graphics) + 1.0
+    while ($script:lineIndex -lt $lines.Count) {
+        if ($isPdf -and ($y + $lh -gt $ev.MarginBounds.Bottom)) {
+            $ev.HasMorePages = $true
+            return
+        }
+        $ev.Graphics.DrawString($lines[$script:lineIndex], $font, [System.Drawing.Brushes]::Black, $left, $y)
+        $y += $lh
+        $script:lineIndex++
+    }
+    $ev.HasMorePages = $false
+}
+
+$doc.add_PrintPage($handler)
+try {
+    $doc.Print()
+} finally {
+    $font.Dispose()
+    $doc.Dispose()
+}
+
+@{
+    printer_name = $targetPrinter
+    is_virtual = $isPdf
+    saved_file = if ($isPdf) { $PdfOutPath } else { $null }
+} | ConvertTo-Json -Compress
+"#;
+
+    fs::write(&ps_path, ps_script)
+        .map_err(|e| format!("Gagal membuat skrip cetak sementara: {}", e))?;
+
+    let width_str = paper_width_mm.to_string();
+    let txt_str = txt_path.to_string_lossy().to_string();
+    let ps_str = ps_path.to_string_lossy().to_string();
+    let pdf_str = pdf_out_path.to_string_lossy().to_string();
+    let txt_arc_str = txt_archive_path.to_string_lossy().to_string();
+
+    let output = run_powershell_hidden(&[
+        "-NoProfile",
+        "-NonInteractive",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        &ps_str,
+        "-TextPath",
+        &txt_str,
+        "-WidthMm",
+        &width_str,
+        "-RequestedPrinter",
+        requested_printer,
+        "-PdfOutPath",
+        &pdf_str,
+        "-TxtOutPath",
+        &txt_arc_str,
+    ]);
+
+    let _ = fs::remove_file(&txt_path);
+    let _ = fs::remove_file(&ps_path);
+
+    let output = output?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(if stderr.is_empty() {
+            "Printer gagal merespons perintah cetak langsung.".into()
+        } else {
+            stderr
+        });
+    }
+
+    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    let parsed: serde_json::Value = serde_json::from_str(&stdout).unwrap_or_default();
+    let printer_name = parsed
+        .get("printer_name")
+        .and_then(|v| v.as_str())
+        .unwrap_or(if requested_printer.is_empty() {
+            "Default Printer Windows"
+        } else {
+            requested_printer
+        })
+        .to_string();
+    let is_virtual = parsed
+        .get("is_virtual")
+        .and_then(|v| v.as_bool())
+        .unwrap_or_else(|| is_virtual_printer_name(&printer_name));
+    let saved_file = parsed
+        .get("saved_file")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+
+    let message = if is_virtual {
+        format!(
+            "Struk dicetak otomatis tanpa dialog ke '{}' (tersimpan di folder struk-tercetak). Hubungkan/pilih printer thermal fisik agar langsung keluar ke kertas.",
+            printer_name
+        )
+    } else {
+        format!("Struk langsung dicetak ke printer '{}'!", printer_name)
+    };
+
+    Ok(PrintReceiptResponse {
+        ok: true,
+        printed_silently: true,
+        printer_name,
+        is_virtual_printer: is_virtual,
+        saved_file_path: saved_file,
+        message,
+    })
+}
+
+/// GET /admin/printers — List Windows printers installed on this POS machine
+pub async fn list_system_printers(claims: Claims) -> AppResult<Json<PrinterListResponse>> {
+    ensure_roles(
+        &claims,
+        &[RoleCode::Owner, RoleCode::BranchManager, RoleCode::Cashier],
+    )?;
+
+    let res = tokio::task::spawn_blocking(query_windows_printers)
+        .await
+        .map_err(|_| AppError::Internal("Gagal membaca daftar printer sistem".into()))?;
+
+    Ok(Json(res))
+}
+
+/// POST /pos/print-receipt — Silently print thermal receipt directly to Windows default (or configured) printer
+pub async fn print_receipt_direct(
+    State(state): State<AppState>,
+    Json(payload): Json<PrintReceiptRequest>,
+) -> AppResult<Json<PrintReceiptResponse>> {
+    let cfg = if let Some(override_cfg) = payload.receipt_config_override.clone() {
+        override_cfg
+    } else {
+        let store = state.store.read().await;
+        store
+            .receipt_configs
+            .iter()
+            .find(|c| c.tenant_id == payload.order.tenant_id)
+            .or_else(|| store.receipt_configs.first())
+            .cloned()
+            .ok_or_else(|| AppError::NotFound("Konfigurasi struk tidak ditemukan".into()))?
+    };
+
+    let receipt_text = render_thermal_receipt_text(&cfg, &payload);
+    let target_printer = payload
+        .printer_name_override
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(cfg.printer_name.trim())
+        .to_string();
+    let width_mm = cfg.paper_width_mm;
+    let order_number = payload.order.order_number.clone();
+
+    let res = tokio::task::spawn_blocking(move || {
+        execute_silent_windows_print(&receipt_text, width_mm, &target_printer, &order_number)
+    })
+    .await
+    .map_err(|_| AppError::Internal("Worker cetak struk terhenti".into()))?
+    .map_err(AppError::BadRequest)?;
+
+    Ok(Json(res))
 }

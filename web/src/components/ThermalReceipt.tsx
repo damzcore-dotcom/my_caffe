@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CheckCircle2, ChefHat, Printer, X } from "lucide-react";
+import { CheckCircle2, ChefHat, Eye, Printer, X } from "lucide-react";
 import { apiFetch, DEFAULT_CAFE_SLUG, formatRp } from "@/lib/api";
-import type { Order, ReceiptConfig } from "@/lib/types";
+import type { Order, PrintReceiptResponse, ReceiptConfig } from "@/lib/types";
 
 export const DEFAULT_RECEIPT_CONFIG: ReceiptConfig = {
   tenant_id: "",
@@ -25,6 +25,8 @@ export const DEFAULT_RECEIPT_CONFIG: ReceiptConfig = {
   wifi_password: "kopipendopo",
   footer_line1: "Terima kasih telah berkunjung!",
   footer_line2: "@pendopo.coffee • #TimelessCoffee",
+  silent_print_enabled: true,
+  printer_name: "",
 };
 
 export interface ThermalReceiptData {
@@ -34,6 +36,27 @@ export interface ThermalReceiptData {
   cashReceived?: number;
   changeAmount?: number;
   autoPrint?: boolean;
+}
+
+export async function printThermalReceiptDirect(
+  data: ThermalReceiptData,
+  options?: {
+    printerNameOverride?: string;
+    receiptConfigOverride?: ReceiptConfig;
+  }
+): Promise<PrintReceiptResponse> {
+  return apiFetch<PrintReceiptResponse>("/pos/print-receipt", {
+    method: "POST",
+    body: JSON.stringify({
+      order: data.order,
+      cashier_name: data.cashierName,
+      payment_method: data.paymentMethod,
+      cash_received: data.cashReceived ?? data.order.grand_total,
+      change_amount: typeof data.changeAmount === "number" ? data.changeAmount : null,
+      printer_name_override: options?.printerNameOverride || null,
+      receipt_config_override: options?.receiptConfigOverride || null,
+    }),
+  });
 }
 
 export function ThermalReceiptPaper({
@@ -156,20 +179,26 @@ export function ThermalReceiptPaper({
           </div>
           {order.discount_amount > 0 && (
             <div className="flex justify-between">
-              <span>Diskon ({order.promo_code})</span>
+              <span>
+                {order.promo_code?.trim()
+                  ? `Diskon (${order.promo_code})`
+                  : "Potongan / DP"}
+              </span>
               <span className="tabular-nums">-{formatRp(order.discount_amount)}</span>
             </div>
           )}
           {order.service_charge > 0 && (
             <div className="flex justify-between">
-              <span>Service (5%)</span>
+              <span>Service Charge</span>
               <span className="tabular-nums">{formatRp(order.service_charge)}</span>
             </div>
           )}
-          <div className="flex justify-between">
-            <span>PBJT (10%)</span>
-            <span className="tabular-nums">{formatRp(order.pbjt_tax)}</span>
-          </div>
+          {order.pbjt_tax > 0 && (
+            <div className="flex justify-between">
+              <span>PBJT Restoran</span>
+              <span className="tabular-nums">{formatRp(order.pbjt_tax)}</span>
+            </div>
+          )}
         </div>
       )}
 
@@ -226,6 +255,8 @@ export function ThermalReceiptModal({
 }: ThermalReceiptModalProps) {
   const [config, setConfig] = useState<ReceiptConfig>(DEFAULT_RECEIPT_CONFIG);
   const [loaded, setLoaded] = useState(false);
+  const [printing, setPrinting] = useState(false);
+  const [printStatus, setPrintStatus] = useState<string | null>(null);
 
   useEffect(() => {
     apiFetch<ReceiptConfig>(`/public/${DEFAULT_CAFE_SLUG}/receipt-config`)
@@ -234,12 +265,32 @@ export function ThermalReceiptModal({
       .finally(() => setLoaded(true));
   }, []);
 
+  async function handleDirectPrint() {
+    setPrinting(true);
+    setPrintStatus(null);
+    try {
+      const res = await printThermalReceiptDirect(data);
+      setPrintStatus(`✅ ${res.message}`);
+    } catch (e) {
+      setPrintStatus(
+        `⚠️ ${e instanceof Error ? e.message : "Gagal cetak langsung — gunakan Preview Browser."}`
+      );
+    } finally {
+      setPrinting(false);
+    }
+  }
+
   useEffect(() => {
     if (!loaded || !data.autoPrint) return;
-    const timer = setTimeout(() => {
-      window.print();
-    }, 300);
-    return () => clearTimeout(timer);
+    if (config.silent_print_enabled === false) {
+      const timer = setTimeout(() => {
+        window.print();
+      }, 250);
+      return () => clearTimeout(timer);
+    }
+    // Silent direct print (no browser dialog!)
+    handleDirectPrint();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded, data.autoPrint]);
 
   return (
@@ -248,7 +299,7 @@ export function ThermalReceiptModal({
         <div className="flex w-full items-center justify-between pb-3">
           <div className="flex items-center gap-2 text-xs font-extrabold text-[#2F855A]">
             <CheckCircle2 className="h-4 w-4" />
-            <span>Lunas &amp; Masuk Dapur (KDS)</span>
+            <span>Struk Thermal ({config.paper_width_mm}mm)</span>
           </div>
           <button
             onClick={onClose}
@@ -262,19 +313,26 @@ export function ThermalReceiptModal({
         <div className="mb-3 flex w-full items-center gap-2 rounded-xl border border-[#B8DABF] bg-[#E5F3E7] px-3 py-2 text-[11px] font-bold text-[#1F3A2B]">
           <ChefHat className="h-4 w-4 shrink-0 text-[#477A52]" />
           <span>
-            Tiket <strong>{data.order.order_number}</strong> ({data.order.table_label}) otomatis masuk antrean KDS.
+            Tiket <strong>{data.order.order_number}</strong> ({data.order.table_label}) tercatat &amp; terkirim ke KDS.
           </span>
         </div>
 
+        {printStatus && (
+          <div className="mb-3 w-full rounded-xl border border-[#F5DF98] bg-[#FEF5D4] px-3 py-2 text-[11px] font-bold text-[#1F3A2B]">
+            {printStatus}
+          </div>
+        )}
+
         <ThermalReceiptPaper data={data} config={config} printable />
 
-        <div className="mt-4 grid w-full grid-cols-2 gap-2.5">
+        <div className="mt-4 grid w-full grid-cols-2 gap-2">
           <button
-            onClick={() => window.print()}
-            className="inline-flex items-center justify-center gap-1.5 rounded-xl border-2 border-[#5D9668] bg-white py-2.5 text-xs font-bold text-[#1F3A2B] hover:bg-[#E5F3E7]"
+            disabled={printing}
+            onClick={handleDirectPrint}
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#5D9668] py-2.5 text-xs font-extrabold text-white hover:bg-[#477A52] disabled:opacity-50"
           >
-            <Printer className="h-4 w-4 text-[#5D9668]" />
-            Cetak {config.paper_width_mm}mm
+            <Printer className="h-4 w-4" />
+            {printing ? "Mencetak..." : "Cetak Langsung"}
           </button>
           <button
             onClick={onClose}
@@ -283,6 +341,13 @@ export function ThermalReceiptModal({
             Transaksi Baru
           </button>
         </div>
+        <button
+          onClick={() => window.print()}
+          className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#DCE7DD] bg-white py-2 text-[11px] font-bold text-[#5C7265] hover:bg-[#E5F3E7] hover:text-[#1F3A2B]"
+        >
+          <Eye className="h-3.5 w-3.5" />
+          Buka Dialog Preview Browser (Opsional)
+        </button>
       </div>
     </div>
   );

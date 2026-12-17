@@ -1,6 +1,7 @@
 # Rust
 /backend/target/
 /backend/uploads/
+/struk-tercetak/
 **/*.rs.bk
 
 # Next.js / Node
@@ -9,6 +10,7 @@
 /web/out/
 /web/npm-debug.log*
 /web/.pnpm-store/
+*.tsbuildinfo
 
 # Environment
 .env

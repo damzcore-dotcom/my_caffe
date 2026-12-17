@@ -49,6 +49,7 @@ import type {
   Order,
   Payment,
   PublicMenuItem,
+  ReceiptConfig,
   SettleTableSessionResponse,
   Shift,
   TableActiveBillResponse,
@@ -58,6 +59,8 @@ import type {
 import { QrisModal } from "@/components/QrisModal";
 import { StaffGuard } from "@/components/StaffGuard";
 import {
+  DEFAULT_RECEIPT_CONFIG,
+  printThermalReceiptDirect,
   ThermalReceiptModal,
   type ThermalReceiptData,
 } from "@/components/ThermalReceipt";
@@ -155,6 +158,9 @@ function CashierPosContent({
     sessionIdToClose?: string | null;
     markCleaningOnClose?: boolean;
   } | null>(null);
+  const [receiptConfig, setReceiptConfig] = useState<ReceiptConfig>(
+    DEFAULT_RECEIPT_CONFIG
+  );
   const [receiptData, setReceiptData] = useState<ThermalReceiptData | null>(null);
   const [lastReceipt, setLastReceipt] = useState<ThermalReceiptData | null>(null);
 
@@ -163,14 +169,18 @@ function CashierPosContent({
 
   const loadPosData = useCallback(async () => {
     try {
-      const [menuRes, layoutRes, shiftRes] = await Promise.all([
+      const [menuRes, layoutRes, shiftRes, rcptRes] = await Promise.all([
         apiFetch<{ branch?: Branch; categories: string[]; items: PublicMenuItem[] }>(
           `/public/${DEFAULT_CAFE_SLUG}/purwakarta/menu`
         ),
         apiFetch<BranchFloorLayoutResponse>(`/branches/${BRANCH_KEMANG_ID}/floor-layout`),
         apiFetch<Shift | null>(`/branches/${BRANCH_KEMANG_ID}/shifts/current`),
+        apiFetch<ReceiptConfig>(`/public/${DEFAULT_CAFE_SLUG}/receipt-config`).catch(
+          () => DEFAULT_RECEIPT_CONFIG
+        ),
       ]);
       if (menuRes.branch) setBranchInfo(menuRes.branch);
+      setReceiptConfig(rcptRes);
       setCategories(["Semua", ...menuRes.categories]);
       setMenuItems(menuRes.items);
       setTables(layoutRes.tables);
@@ -373,6 +383,38 @@ function CashierPosContent({
     setConfirmPayMode(payMode);
   }
 
+  async function triggerPostPaymentPrint(
+    nextReceipt: ThermalReceiptData,
+    baseToast: string
+  ) {
+    setLastReceipt({ ...nextReceipt, autoPrint: false });
+    if (!autoPrintReceipt) {
+      setToast(baseToast);
+      return;
+    }
+
+    // Default: Silent direct print to Windows default printer (NO print preview dialog!)
+    if (receiptConfig.silent_print_enabled !== false) {
+      setToast(`${baseToast} • Mengirim ke printer default...`);
+      try {
+        const res = await printThermalReceiptDirect(nextReceipt);
+        setToast(`${baseToast} • 🖨️ ${res.message}`);
+      } catch (e) {
+        setToast(
+          `${baseToast} • ⚠️ Cetak otomatis gagal (${
+            e instanceof Error ? e.message : "printer tidak siap"
+          }). Membuka struk cadangan.`
+        );
+        setReceiptData({ ...nextReceipt, autoPrint: false });
+      }
+      return;
+    }
+
+    // Only if Admin explicitly disabled Silent Print -> show browser preview modal
+    setToast(baseToast);
+    setReceiptData({ ...nextReceipt, autoPrint: true });
+  }
+
   async function finalizeOrder(action: "kitchen_only" | "cash" | "qris") {
     if (cart.length === 0) return;
     if (needsTable && !selectedTable) {
@@ -460,6 +502,9 @@ function CashierPosContent({
 
         const adjustedOrder: Order = {
           ...order,
+          promo_code:
+            order.promo_code ||
+            (cashRes.dp_credit_applied > 0 ? "DP-RESERVASI" : null),
           discount_amount: order.discount_amount + (cashRes.dp_credit_applied || 0),
           grand_total: cashRes.net_payable ?? order.grand_total,
           payment_status: "paid",
@@ -472,14 +517,12 @@ function CashierPosContent({
           changeAmount: cashRes.change_amount,
           autoPrint: autoPrintReceipt,
         };
-        setReceiptData(nextReceipt);
-        setLastReceipt({ ...nextReceipt, autoPrint: false });
         setConfirmPayMode(null);
-        setToast(
+        const msg =
           cashRes.dp_credit_applied > 0
-            ? `✅ ${order.order_number} LUNAS! Potongan DP ${formatRp(cashRes.dp_credit_applied)} otomatis diterapkan, struk 58mm dicetak & masuk KDS.`
-            : `✅ ${order.order_number} (${resolvedLabel}) LUNAS Tunai, struk 58mm dicetak & masuk KDS!`
-        );
+            ? `✅ ${order.order_number} LUNAS! Potongan DP ${formatRp(cashRes.dp_credit_applied)} diterapkan & masuk KDS.`
+            : `✅ ${order.order_number} (${resolvedLabel}) LUNAS Tunai & masuk KDS!`;
+        void triggerPostPaymentPrint(nextReceipt, msg);
       } else if (action === "qris") {
         const payment = await apiFetch<Payment>("/payments/qris", {
           method: "POST",
@@ -495,6 +538,7 @@ function CashierPosContent({
           const nextReceipt: ThermalReceiptData = {
             order: {
               ...order,
+              promo_code: order.promo_code || "DP-RESERVASI",
               discount_amount: order.discount_amount + appliedDpPreview,
               grand_total: 0,
               payment_status: "paid",
@@ -505,9 +549,8 @@ function CashierPosContent({
             changeAmount: 0,
             autoPrint: autoPrintReceipt,
           };
-          setReceiptData(nextReceipt);
-          setLastReceipt({ ...nextReceipt, autoPrint: false });
-          setToast(
+          void triggerPostPaymentPrint(
+            nextReceipt,
             `✅ ${order.order_number} LUNAS penuh oleh Kredit DP Reservasi! Masuk Dapur (KDS).`
           );
         } else {
@@ -515,6 +558,9 @@ function CashierPosContent({
             payment,
             order: {
               ...order,
+              promo_code:
+                order.promo_code ||
+                (appliedDpPreview > 0 ? "DP-RESERVASI" : null),
               discount_amount: order.discount_amount + appliedDpPreview,
               grand_total: payment.amount,
             },
@@ -588,15 +634,12 @@ function CashierPosContent({
           changeAmount: res.change_amount,
           autoPrint: autoPrintReceipt,
         };
-        setReceiptData(nextReceipt);
-        setLastReceipt({ ...nextReceipt, autoPrint: false });
-        setToast(
-          res.table_closed
-            ? res.table_status === "cleaning"
-              ? `✅ ${res.table_label} LUNAS (${res.settled_order_ids.length} order)! Meja ditandai "Perlu Dibersihkan" untuk waiter.`
-              : `✅ ${res.table_label} LUNAS (${res.settled_order_ids.length} order) & meja langsung dikosongkan!`
-            : `✅ ${res.table_label} LUNAS (${res.settled_order_ids.length} order)! Meja tetap berstatus Terisi • Lunas.`
-        );
+        const msg = res.table_closed
+          ? res.table_status === "cleaning"
+            ? `✅ ${res.table_label} LUNAS (${res.settled_order_ids.length} order)! Meja ditandai "Perlu Dibersihkan".`
+            : `✅ ${res.table_label} LUNAS (${res.settled_order_ids.length} order) & meja langsung dikosongkan!`
+          : `✅ ${res.table_label} LUNAS (${res.settled_order_ids.length} order)! Meja berstatus Terisi • Lunas.`;
+        void triggerPostPaymentPrint(nextReceipt, msg);
         if (res.table_closed) {
           setSelectedTableId("");
           setTableBill(null);
@@ -1889,7 +1932,7 @@ function CashierPosContent({
               />
               <span className="inline-flex items-center gap-1.5">
                 <Printer className="h-3.5 w-3.5 text-[#5D9668]" />
-                Otomatis cetak struk kecil 58mm &amp; kirim ke Dapur (KDS)
+                Langsung cetak struk {receiptConfig.paper_width_mm}mm ke printer default (tanpa dialog preview) &amp; kirim Dapur
               </span>
             </label>
 
@@ -2282,17 +2325,14 @@ function CashierPosContent({
               autoPrint: autoPrintReceipt,
             };
             setActiveQris(null);
-            setReceiptData(nextReceipt);
-            setLastReceipt({ ...nextReceipt, autoPrint: false });
-            setToast(
-              isCombined
-                ? closedNow
-                  ? markClean
-                    ? `✅ QRIS Gabungan ${paidOrder.order_number} LUNAS! Meja ditandai "Perlu Dibersihkan" & struk 58mm dicetak.`
-                    : `✅ QRIS Gabungan ${paidOrder.order_number} LUNAS, struk 58mm dicetak & meja otomatis dikosongkan!`
-                  : `✅ QRIS Gabungan ${paidOrder.order_number} LUNAS! Struk 58mm otomatis dicetak.`
-                : `✅ QRIS ${paidOrder.order_number} LUNAS! Struk 58mm otomatis dicetak & masuk KDS.`
-            );
+            const msg = isCombined
+              ? closedNow
+                ? markClean
+                  ? `✅ QRIS Gabungan ${paidOrder.order_number} LUNAS! Meja ditandai "Perlu Dibersihkan".`
+                  : `✅ QRIS Gabungan ${paidOrder.order_number} LUNAS & meja otomatis dikosongkan!`
+                : `✅ QRIS Gabungan ${paidOrder.order_number} LUNAS!`
+              : `✅ QRIS ${paidOrder.order_number} LUNAS & masuk KDS!`;
+            void triggerPostPaymentPrint(nextReceipt, msg);
             if (closedNow) {
               setSelectedTableId("");
               setTableBill(null);

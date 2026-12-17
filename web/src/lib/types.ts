@@ -411,6 +411,28 @@ export interface ReceiptConfig {
   wifi_password: string;
   footer_line1: string;
   footer_line2: string;
+  silent_print_enabled?: boolean;
+  printer_name?: string;
+}
+
+export interface SystemPrinterInfo {
+  name: string;
+  is_default: boolean;
+  is_virtual: boolean;
+}
+
+export interface PrinterListResponse {
+  default_printer?: string | null;
+  printers: SystemPrinterInfo[];
+}
+
+export interface PrintReceiptResponse {
+  ok: boolean;
+  printed_silently: boolean;
+  printer_name: string;
+  is_virtual_printer: boolean;
+  saved_file_path?: string | null;
+  message: string;
 }
 
 export interface CafeEvent {

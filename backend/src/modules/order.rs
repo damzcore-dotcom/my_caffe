@@ -70,6 +70,7 @@ pub async fn list_branch_orders(
             RoleCode::BranchManager,
             RoleCode::Owner,
             RoleCode::Waiter,
+            RoleCode::Display,
         ],
     )?;
     let store = state.store.read().await;

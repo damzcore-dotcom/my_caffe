@@ -322,6 +322,10 @@ pub fn build_router(state: AppState) -> Router {
             patch(tenant::update_network_security),
         )
         .route(
+            "/admin/settings/appearance",
+            patch(tenant::update_appearance_settings),
+        )
+        .route(
             "/admin/settings/payment-gateway",
             patch(tenant::update_payment_gateway),
         )

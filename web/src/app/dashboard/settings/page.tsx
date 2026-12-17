@@ -11,6 +11,8 @@ import {
   GitBranch,
   KeyRound,
   Lock,
+  Monitor,
+  Palette,
   PencilRuler,
   Plus,
   ShieldCheck,
@@ -21,6 +23,7 @@ import {
   X,
 } from "lucide-react";
 import { authFetch, formatRp } from "@/lib/api";
+import { applyCafeTheme, CAFE_THEMES, type CafeThemeId } from "@/lib/themes";
 import type { Branch, Promo, Tenant } from "@/lib/types";
 import { StaffGuard } from "@/components/StaffGuard";
 import { DashboardShell } from "@/components/DashboardShell";
@@ -76,6 +79,10 @@ function AdminSettingsContent({
   const [savingPromo, setSavingPromo] = useState(false);
   const [savingSecurity, setSavingSecurity] = useState(false);
   const [savingNetSec, setSavingNetSec] = useState(false);
+  const [savingAppearance, setSavingAppearance] = useState(false);
+  const [selectedTheme, setSelectedTheme] = useState<CafeThemeId>("vibrant_matcha");
+  const [displaySeconds, setDisplaySeconds] = useState<number>(6);
+  const [displayPerPage, setDisplayPerPage] = useState<4 | 6>(6);
   const [localOnlyPosKds, setLocalOnlyPosKds] = useState(true);
   const [blockDashboardPublic, setBlockDashboardPublic] = useState(false);
   const [allowedIpsText, setAllowedIpsText] = useState("");
@@ -83,7 +90,7 @@ function AdminSettingsContent({
   const [newPassword, setNewPassword] = useState("");
   const [newPin, setNewPin] = useState("");
   const [savedSection, setSavedSection] = useState<
-    "branchMode" | "pg" | "branch" | "promo" | "security" | "netsec" | null
+    "branchMode" | "pg" | "branch" | "promo" | "security" | "netsec" | "appearance" | null
   >(null);
 
   useEffect(() => {
@@ -129,6 +136,15 @@ function AdminSettingsContent({
       ]);
       setTenant(setRes.tenant);
       setMultiBranchEnabled(setRes.tenant.multi_branch_enabled ?? true);
+      if (setRes.tenant.theme_id) {
+        setSelectedTheme(setRes.tenant.theme_id as CafeThemeId);
+      }
+      if (setRes.tenant.display_slide_seconds) {
+        setDisplaySeconds(setRes.tenant.display_slide_seconds);
+      }
+      if (setRes.tenant.display_items_per_page) {
+        setDisplayPerPage(setRes.tenant.display_items_per_page <= 4 ? 4 : 6);
+      }
       setPrimaryBranchId(
         setRes.tenant.primary_branch_id || setRes.branches[0]?.id || ""
       );
@@ -401,6 +417,43 @@ function AdminSettingsContent({
     }
   }
 
+  async function saveAppearanceSettings(e: React.FormEvent) {
+    e.preventDefault();
+    setSavingAppearance(true);
+    try {
+      const updated = await authFetch<Tenant>("/admin/settings/appearance", {
+        method: "PATCH",
+        body: JSON.stringify({
+          theme_id: selectedTheme,
+          display_slide_seconds: Number(displaySeconds) || 6,
+          display_items_per_page: displayPerPage,
+        }),
+      });
+      setTenant(updated);
+      const applied = applyCafeTheme(updated.theme_id);
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("mycaffe:theme-changed", { detail: applied }));
+      }
+      const themeName =
+        CAFE_THEMES.find((t) => t.id === applied)?.name || applied;
+      setSavedSection("appearance");
+      setNotice({
+        type: "ok",
+        text: `🎨 Tema "${themeName}" & kecepatan Display TV (${updated.display_slide_seconds} dtk • ${updated.display_items_per_page} menu/slide) berhasil disimpan & langsung berlaku di seluruh layar!`,
+      });
+    } catch (err) {
+      setNotice({
+        type: "err",
+        text:
+          err instanceof Error
+            ? err.message
+            : "Gagal menyimpan tema & pengaturan Display TV",
+      });
+    } finally {
+      setSavingAppearance(false);
+    }
+  }
+
   return (
     <DashboardShell
       session={session}
@@ -440,6 +493,221 @@ function AdminSettingsContent({
           </button>
         </div>
       )}
+
+      {/* 0. Global 5-Theme Switcher + Counter TV Display Settings */}
+      <form
+        onSubmit={saveAppearanceSettings}
+        className="mb-6 rounded-2xl border-2 border-[#B8DABF] bg-white p-5 shadow-2xs sm:p-6"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#DCE7DD] pb-4">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#E5F3E7] text-[#477A52]">
+              <Palette className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="font-display text-lg font-extrabold">
+                Tema Tampilan Sistem (5 Pilihan) &amp; Pengaturan Display TV
+              </h2>
+              <p className="text-xs text-[#5C7265]">
+                Pilih tema visual kafe Anda — langsung berlaku di Website, Booking, QR Meja, Kasir POS, Dapur KDS, Display TV &amp; Admin!
+              </p>
+            </div>
+          </div>
+          <Link
+            href="/display"
+            target="_blank"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#B8DABF] bg-[#E5F3E7] px-3.5 py-2 text-xs font-extrabold text-[#1F3A2B] hover:bg-[#D5ECDA]"
+          >
+            <Monitor className="h-3.5 w-3.5 text-[#477A52]" />
+            Buka Layar Display TV
+          </Link>
+        </div>
+
+        {/* 5 Visual Theme Cards */}
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          {CAFE_THEMES.map((theme, idx) => {
+            const active = selectedTheme === theme.id;
+            return (
+              <button
+                key={theme.id}
+                type="button"
+                onClick={() => {
+                  setSelectedTheme(theme.id);
+                  applyCafeTheme(theme.id);
+                }}
+                className={`group flex flex-col overflow-hidden rounded-2xl border-2 text-left transition ${
+                  active
+                    ? "border-[#EE6C4D] ring-2 ring-[#EE6C4D]/25 shadow-md"
+                    : "border-[#DCE7DD] hover:border-[#5D9668]"
+                }`}
+              >
+                {/* Authentic Mini UI Preview Strip */}
+                <div
+                  className="relative flex h-24 w-full flex-col justify-between p-3"
+                  style={{
+                    backgroundColor: theme.swatches.canvas,
+                    color: theme.swatches.text,
+                  }}
+                >
+                  <div className="flex items-center justify-between">
+                    <span
+                      className="rounded-full px-2 py-0.5 text-[9px] font-extrabold"
+                      style={{
+                        backgroundColor: theme.swatches.primary,
+                        color: "#FFFFFF",
+                      }}
+                    >
+                      #{idx + 1}
+                    </span>
+                    <div className="flex gap-1">
+                      <span
+                        className="h-3 w-3 rounded-full border border-black/15"
+                        style={{ backgroundColor: theme.swatches.primary }}
+                      />
+                      <span
+                        className="h-3 w-3 rounded-full border border-black/15"
+                        style={{ backgroundColor: theme.swatches.accent }}
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <p
+                      className="text-sm font-extrabold leading-tight"
+                      style={{
+                        fontFamily:
+                          theme.fontStyle === "serif"
+                            ? '"Playfair Display", Georgia, serif'
+                            : '"Plus Jakarta Sans", system-ui, sans-serif',
+                      }}
+                    >
+                      Aa Coffee
+                    </p>
+                    <div className="mt-1.5 flex items-center gap-1.5">
+                      <span
+                        className="inline-block rounded-md px-2 py-0.5 text-[8px] font-extrabold text-white"
+                        style={{ backgroundColor: theme.swatches.accent }}
+                      >
+                        Booking
+                      </span>
+                      <span
+                        className="inline-block h-3 w-8 rounded-md border"
+                        style={{
+                          backgroundColor: theme.swatches.card,
+                          borderColor: theme.isDark ? "#3A312A" : "#DDD6CC",
+                        }}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Theme Info Footer */}
+                <div className="flex flex-1 flex-col justify-between bg-white p-3">
+                  <div>
+                    <p className="text-xs font-extrabold leading-snug text-[#1F3A2B]">
+                      {theme.name}
+                    </p>
+                    <p className="mt-0.5 text-[10px] font-semibold text-[#5C7265]">
+                      {theme.tagline}
+                    </p>
+                  </div>
+                  <div className="mt-2 flex items-center justify-between text-[10px] font-extrabold">
+                    <span className={active ? "text-[#EE6C4D]" : "text-[#5C7265]"}>
+                      {active ? "✓ Dipilih" : "Klik Preview"}
+                    </span>
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Counter Display TV Timing & Density Settings (moved out of live TV screen!) */}
+        <div className="mt-5 grid gap-4 rounded-2xl border border-[#DCE7DD] bg-[#FDFCF6] p-4 text-xs lg:grid-cols-12">
+          <div className="lg:col-span-6">
+            <p className="font-extrabold text-[#1F3A2B]">
+              ⏱️ Kecepatan Pergantian Slide Display Menu TV (Detik)
+            </p>
+            <p className="mt-0.5 text-[11px] text-[#5C7265]">
+              Atur berapa detik setiap sorotan menu &amp; halaman daftar harga berganti otomatis di layar TV kasir/bar.
+            </p>
+            <div className="mt-2.5 flex flex-wrap items-center gap-2">
+              {[4, 6, 8, 10, 15].map((sec) => (
+                <button
+                  key={sec}
+                  type="button"
+                  onClick={() => setDisplaySeconds(sec)}
+                  className={`rounded-xl px-3 py-1.5 text-xs font-extrabold transition ${
+                    displaySeconds === sec
+                      ? "bg-[#5D9668] text-white shadow-xs"
+                      : "border border-[#DCE7DD] bg-white text-[#1F3A2B] hover:bg-[#E5F3E7]"
+                  }`}
+                >
+                  {sec} dtk
+                </button>
+              ))}
+              <div className="inline-flex items-center gap-1.5 rounded-xl border border-[#DCE7DD] bg-white px-2.5 py-1">
+                <span className="text-[11px] text-[#5C7265]">Custom:</span>
+                <input
+                  type="number"
+                  min={3}
+                  max={30}
+                  value={displaySeconds}
+                  onChange={(e) => setDisplaySeconds(Number(e.target.value))}
+                  className="tabular-nums w-12 bg-transparent text-center font-extrabold focus:outline-none"
+                />
+                <span className="text-[11px] text-[#5C7265]">dtk</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="lg:col-span-4">
+            <p className="font-extrabold text-[#1F3A2B]">
+              📺 Jumlah Menu per Slide Display TV
+            </p>
+            <p className="mt-0.5 text-[11px] text-[#5C7265]">
+              Seluruh menu otomatis terbagi rapi tanpa terpotong &amp; tanpa scrollbar.
+            </p>
+            <div className="mt-2.5 grid grid-cols-2 gap-2">
+              {[
+                { count: 4 as const, label: "4 Menu (Besar 2×2)" },
+                { count: 6 as const, label: "6 Menu (Ringkas 2×3)" },
+              ].map((opt) => (
+                <button
+                  key={opt.count}
+                  type="button"
+                  onClick={() => setDisplayPerPage(opt.count)}
+                  className={`rounded-xl border-2 px-2.5 py-2 text-[11px] font-extrabold transition ${
+                    displayPerPage === opt.count
+                      ? "border-[#5D9668] bg-[#5D9668] text-white"
+                      : "border-[#DCE7DD] bg-white text-[#1F3A2B]"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex items-end lg:col-span-2">
+            <button
+              type="submit"
+              disabled={savingAppearance}
+              className={`inline-flex w-full items-center justify-center gap-1.5 rounded-xl py-3 text-xs font-extrabold text-white shadow-sm transition disabled:opacity-50 ${
+                savedSection === "appearance"
+                  ? "bg-[#2F855A]"
+                  : "bg-[#EE6C4D] hover:bg-[#DC5A3B]"
+              }`}
+            >
+              <CheckCircle2 className="h-4 w-4" />
+              {savingAppearance
+                ? "Menyimpan..."
+                : savedSection === "appearance"
+                ? "Tersimpan!"
+                : "Simpan Tema"}
+            </button>
+          </div>
+        </div>
+      </form>
 
       {/* Quick Access Card: Visual Floor Plan / Table Map Layout Studio */}
       <div className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border-2 border-[#B8DABF] bg-gradient-to-r from-[#E5F3E7] via-[#FDFCF6] to-[#FEF5D4] p-5 shadow-xs">

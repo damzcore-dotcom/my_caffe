@@ -8,7 +8,8 @@ use uuid::Uuid;
 
 use crate::error::{AppError, AppResult};
 use crate::models::{
-    AuditLog, Branch, MerchantTier, NetworkSecurityConfig, PaymentGatewaySettings, RoleCode, Tenant,
+    AuditLog, Branch, MerchantTier, NetworkSecurityConfig, PaymentGatewaySettings, RoleCode,
+    Tenant, WsEvent,
 };
 use crate::modules::auth::{ensure_roles, ensure_tenant_access, Claims};
 use crate::state::AppState;
@@ -32,6 +33,13 @@ pub struct UpdateNetworkSecurityRequest {
     pub local_only_pos_kds: bool,
     pub block_dashboard_from_public: bool,
     pub allowed_staff_ips: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateAppearanceRequest {
+    pub theme_id: Option<String>,
+    pub display_slide_seconds: Option<u16>,
+    pub display_items_per_page: Option<u8>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -448,6 +456,80 @@ pub async fn update_network_security(
         ),
         created_at: Utc::now(),
     });
+
+    Ok(Json(updated))
+}
+
+/// PATCH /admin/settings/appearance — Update global UI theme (5 themes) & Counter Display TV slide speed/density
+pub async fn update_appearance_settings(
+    claims: Claims,
+    State(state): State<AppState>,
+    Json(payload): Json<UpdateAppearanceRequest>,
+) -> AppResult<Json<Tenant>> {
+    ensure_roles(&claims, &[RoleCode::Owner, RoleCode::BranchManager])?;
+    let tenant_id = claims
+        .tenant_id
+        .ok_or_else(|| AppError::Forbidden("Tenant tidak ditemukan".into()))?;
+
+    const VALID_THEMES: [&str; 5] = [
+        "japandi",
+        "dark_roastery",
+        "warm_terracotta",
+        "vibrant_matcha",
+        "heritage_bistro",
+    ];
+
+    let mut store = state.store.write().await;
+    let idx = store
+        .tenants
+        .iter()
+        .position(|t| t.id == tenant_id)
+        .ok_or_else(|| AppError::NotFound("Tenant tidak ditemukan".into()))?;
+
+    if let Some(ref tid) = payload.theme_id {
+        let norm = tid.trim().to_lowercase();
+        if !VALID_THEMES.contains(&norm.as_str()) {
+            return Err(AppError::BadRequest(format!(
+                "Tema '{}' tidak dikenali. Pilih salah satu dari 5 tema resmi.",
+                tid
+            )));
+        }
+        store.tenants[idx].theme_id = norm;
+    }
+
+    if let Some(sec) = payload.display_slide_seconds {
+        store.tenants[idx].display_slide_seconds = sec.clamp(3, 30);
+    }
+
+    if let Some(per_page) = payload.display_items_per_page {
+        store.tenants[idx].display_items_per_page = if per_page <= 4 { 4 } else { 6 };
+    }
+
+    let updated = store.tenants[idx].clone();
+    store.audit_logs.push(AuditLog {
+        id: Uuid::new_v4(),
+        tenant_id,
+        branch_id: None,
+        actor_name: claims.full_name,
+        action: "appearance_updated".into(),
+        entity_type: "tenant".into(),
+        entity_id: Some(tenant_id),
+        details: format!(
+            "Tema & Display diperbarui: Tema '{}' • Slide TV {} detik ({} menu/halaman)",
+            updated.theme_id, updated.display_slide_seconds, updated.display_items_per_page
+        ),
+        created_at: Utc::now(),
+    });
+    drop(store);
+
+    state
+        .broadcast_tenant(
+            tenant_id,
+            WsEvent::CatalogUpdated {
+                kind: "appearance".into(),
+            },
+        )
+        .await;
 
     Ok(Json(updated))
 }

@@ -5,6 +5,7 @@ export type RoleCode =
   | "cashier"
   | "kitchen"
   | "waiter"
+  | "display"
   | "customer";
 
 export interface AuthUser {
@@ -56,6 +57,8 @@ export function getDefaultRouteForRole(role: RoleCode): string {
       return "/pos";
     case "kitchen":
       return "/kds";
+    case "display":
+      return "/display";
     case "waiter":
       return "/dashboard/tables";
     default:
@@ -89,6 +92,17 @@ export function canRoleAccessPath(role: RoleCode, path: string): boolean {
   if (path.startsWith("/kds")) {
     return role === "kitchen" || role === "branch_manager" || role === "owner";
   }
+  if (path.startsWith("/display")) {
+    return (
+      role === "display" ||
+      role === "cashier" ||
+      role === "branch_manager" ||
+      role === "owner"
+    );
+  }
+  if (role === "display") {
+    return false;
+  }
   return true;
 }
 
@@ -100,6 +114,7 @@ export function getRoleLabel(role: RoleCode): string {
     cashier: "Kasir",
     kitchen: "Dapur / Barista",
     waiter: "Pelayan",
+    display: "Display Menu TV",
     customer: "Pelanggan",
   };
   return map[role] || role;

@@ -18,6 +18,7 @@ pub enum RoleCode {
     Cashier,
     Kitchen,
     Waiter,
+    Display,
     Customer,
 }
 
@@ -230,11 +231,29 @@ pub struct Tenant {
     pub multi_branch_enabled: bool,
     #[serde(default)]
     pub primary_branch_id: Option<Uuid>,
+    #[serde(default = "default_theme_id")]
+    pub theme_id: String, // "japandi" | "dark_roastery" | "warm_terracotta" | "vibrant_matcha" | "heritage_bistro"
+    #[serde(default = "default_display_seconds")]
+    pub display_slide_seconds: u16,
+    #[serde(default = "default_display_per_page")]
+    pub display_items_per_page: u8,
     pub is_active: bool,
 }
 
 fn default_true() -> bool {
     true
+}
+
+fn default_theme_id() -> String {
+    "vibrant_matcha".to_string()
+}
+
+fn default_display_seconds() -> u16 {
+    6
+}
+
+fn default_display_per_page() -> u8 {
+    6
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

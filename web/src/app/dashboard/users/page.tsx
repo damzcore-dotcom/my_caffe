@@ -39,6 +39,7 @@ const ROLE_BADGE: Record<string, string> = {
   cashier: "bg-[#E5F3E7] text-[#2F855A]",
   kitchen: "bg-[#FEF5D4] text-[#92400E]",
   waiter: "bg-[#FCE4E4] text-[#C2410C]",
+  display: "bg-[#E3F0FB] text-[#0369A1]",
 };
 
 export default function AdminUsersPage() {
@@ -324,6 +325,7 @@ function AdminUsersContent({
           { id: "branch_manager", label: "Manajer Cabang" },
           { id: "cashier", label: "Kasir POS" },
           { id: "kitchen", label: "Dapur / Barista" },
+          { id: "display", label: "Display Menu TV" },
           { id: "waiter", label: "Pelayan / Waiter" },
         ].map((f) => (
           <button
@@ -535,6 +537,7 @@ function AdminUsersContent({
                     {isOwner && <option value="branch_manager">Manajer Cabang</option>}
                     <option value="cashier">Kasir POS</option>
                     <option value="kitchen">Dapur / Barista (KDS)</option>
+                    <option value="display">Display Menu TV (Khusus Layar TV)</option>
                     <option value="waiter">Pelayan / Waiter</option>
                   </select>
                 </label>
@@ -653,6 +656,7 @@ function AdminUsersContent({
                     {isOwner && <option value="branch_manager">Manajer Cabang</option>}
                     <option value="cashier">Kasir POS</option>
                     <option value="kitchen">Dapur / Barista (KDS)</option>
+                    <option value="display">Display Menu TV (Khusus Layar TV)</option>
                     <option value="waiter">Pelayan / Waiter</option>
                   </select>
                 </label>

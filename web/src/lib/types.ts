@@ -16,6 +16,9 @@ export interface Tenant {
   plan_code: string;
   multi_branch_enabled?: boolean;
   primary_branch_id?: string | null;
+  theme_id?: string;
+  display_slide_seconds?: number;
+  display_items_per_page?: number;
   is_active: boolean;
 }
 

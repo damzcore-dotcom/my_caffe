@@ -955,6 +955,9 @@ pub async fn bootstrap_first_owner(
             plan_code: "Bisnis".into(),
             multi_branch_enabled: false,
             primary_branch_id: None,
+            theme_id: "vibrant_matcha".into(),
+            display_slide_seconds: 6,
+            display_items_per_page: 6,
             is_active: true,
         });
         tid

@@ -124,6 +124,10 @@ pub fn build_router(state: AppState) -> Router {
             "/branches/{branch_id}/tables/{table_id}/active-bill",
             get(table_session::get_table_active_bill),
         )
+        .route(
+            "/branches/{branch_id}/tables/{table_id}/mark-clean",
+            post(table_session::mark_table_clean),
+        )
         .route("/table-sessions", post(table_session::open_table_session))
         .route(
             "/table-sessions/{session_id}/call-waiter",
@@ -659,5 +663,181 @@ mod tests {
         let after_json = read_json(after_res).await;
         assert_eq!(after_json["table"]["status"], "available");
         assert!(after_json["active_session"].is_null());
+    }
+
+    #[tokio::test]
+    async fn test_manager_pin_guard_dp_credit_and_cleaning_flow() {
+        let (app, state) = test_app();
+        let (table_id, menu_id) = {
+            let store = state.store.read().await;
+            let tbl = store
+                .tables
+                .iter()
+                .find(|t| t.branch_id == BRANCH_KEMANG && t.code == "M05")
+                .unwrap()
+                .id;
+            let menu = store
+                .menus
+                .iter()
+                .find(|m| m.tenant_id == TENANT_KOPI_BOTANI && m.base_price >= 50000)
+                .unwrap()
+                .id;
+            (tbl, menu)
+        };
+
+        // 1. Create booking with Rp25.000 DP & Check-In -> DP credit attached to session
+        let bk_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/bookings")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({
+                            "branch_id": BRANCH_KEMANG,
+                            "table_id": table_id,
+                            "customer_name": "Budi Santoso",
+                            "customer_phone": "08123456789",
+                            "guest_count": 3,
+                            "start_time": (Utc::now() + Duration::minutes(15)).to_rfc3339(),
+                            "duration_minutes": 120,
+                            "dp_amount": 25000
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bk_res.status(), StatusCode::OK);
+        let booking_id = read_json(bk_res).await["id"].as_str().unwrap().to_string();
+
+        let checkin_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/bookings/{}/check-in", booking_id))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(checkin_res.status(), StatusCode::OK);
+        let session_id = read_json(checkin_res).await["table_session"]["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        // 2. Add Open Bill order on that session
+        let ord_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/orders")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({
+                            "branch_id": BRANCH_KEMANG,
+                            "order_type": "dine_in",
+                            "table_session_id": session_id,
+                            "table_label": "Taman 05",
+                            "from_pos": true,
+                            "items": [{ "menu_id": menu_id, "quantity": 2 }]
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(ord_res.status(), StatusCode::OK);
+
+        // 3. Verify DP credit reduces net_unpaid_total by Rp25.000
+        let bill_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/branches/{}/tables/{}/active-bill", BRANCH_KEMANG, table_id))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let bill = read_json(bill_res).await;
+        assert_eq!(bill["dp_credit"], 25000);
+        assert_eq!(
+            bill["net_unpaid_total"].as_i64().unwrap(),
+            bill["unpaid_total"].as_i64().unwrap() - 25000
+        );
+
+        // 4. Attempting to close unpaid table WITHOUT Manager PIN must fail (403)
+        let bad_close = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/table-sessions/{}/close", session_id))
+                    .header("content-type", "application/json")
+                    .body(Body::from(json!({ "manager_pin": "1234" }).to_string())) // Cashier PIN rejected!
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bad_close.status(), StatusCode::FORBIDDEN);
+
+        // 5. Force-close WITH valid Manager PIN (1122) + mark_cleaning=true succeeds & writes AuditLog
+        let ok_close = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/table-sessions/{}/close", session_id))
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({
+                            "manager_pin": "1122",
+                            "mark_cleaning": true,
+                            "reason": "Tamu pindah ke Gazebo VIP"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(ok_close.status(), StatusCode::OK);
+
+        // Verify table is now in Cleaning state
+        let mid_bill = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/branches/{}/tables/{}/active-bill", BRANCH_KEMANG, table_id))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(read_json(mid_bill).await["table"]["status"], "cleaning");
+
+        // 6. Waiter marks table clean -> back to Available
+        let clean_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/branches/{}/tables/{}/mark-clean", BRANCH_KEMANG, table_id))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(clean_res.status(), StatusCode::OK);
+        assert_eq!(read_json(clean_res).await["status"], "available");
     }
 }

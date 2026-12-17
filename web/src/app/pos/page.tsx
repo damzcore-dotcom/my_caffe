@@ -9,10 +9,12 @@ import {
   ChefHat,
   ChevronDown,
   ChevronUp,
+  Clock,
   Coffee,
   DoorOpen,
   LayoutDashboard,
   LayoutGrid,
+  Lock,
   LogOut,
   Map as MapIcon,
   MapPin,
@@ -23,6 +25,7 @@ import {
   Receipt,
   Search,
   Send,
+  Sparkles,
   Split,
   Star,
   Trash2,
@@ -47,6 +50,7 @@ import type {
   SettleTableSessionResponse,
   Shift,
   TableActiveBillResponse,
+  TableLiveSummary,
   TableSession,
 } from "@/lib/types";
 import { QrisModal } from "@/components/QrisModal";
@@ -100,6 +104,7 @@ function CashierPosContent({
   const [bestSellerOnly, setBestSellerOnly] = useState<boolean>(false);
   const [tables, setTables] = useState<CafeTable[]>([]);
   const [landmarks, setLandmarks] = useState<FloorLandmark[]>([]);
+  const [liveSummaries, setLiveSummaries] = useState<TableLiveSummary[]>([]);
   const [floorNames, setFloorNames] = useState<string[]>([]);
   const [pickerFloor, setPickerFloor] = useState<string>("Area Joglo Utama & Indoor");
   const [pickerView, setPickerView] = useState<"map" | "grid">("map");
@@ -128,8 +133,14 @@ function CashierPosContent({
   const [billExpanded, setBillExpanded] = useState<boolean>(true);
   const [settleBillMode, setSettleBillMode] = useState<"cash" | "qris" | null>(null);
   const [settleCashTendered, setSettleCashTendered] = useState<number>(0);
-  const [closeTableAfterSettle, setCloseTableAfterSettle] = useState<boolean>(true);
+  const [postSettleTableMode, setPostSettleTableMode] = useState<
+    "available" | "cleaning" | "keep_occupied"
+  >("cleaning");
   const [confirmForceClose, setConfirmForceClose] = useState<boolean>(false);
+  const [managerPinInput, setManagerPinInput] = useState<string>("");
+  const [forceCloseReason, setForceCloseReason] = useState<string>("");
+  const [forceCloseMarkCleaning, setForceCloseMarkCleaning] = useState<boolean>(true);
+  const [forceCloseError, setForceCloseError] = useState<string | null>(null);
 
   // Dynamic QRIS & Thermal 58mm Receipt states
   const [activeQris, setActiveQris] = useState<{
@@ -137,6 +148,7 @@ function CashierPosContent({
     order: Order;
     isCombinedSettle?: boolean;
     sessionIdToClose?: string | null;
+    markCleaningOnClose?: boolean;
   } | null>(null);
   const [receiptData, setReceiptData] = useState<ThermalReceiptData | null>(null);
   const [lastReceipt, setLastReceipt] = useState<ThermalReceiptData | null>(null);
@@ -157,6 +169,7 @@ function CashierPosContent({
       setMenuItems(menuRes.items);
       setTables(layoutRes.tables);
       setLandmarks(layoutRes.landmarks);
+      setLiveSummaries(layoutRes.live_summaries || []);
       setFloorNames(layoutRes.floors);
       if (layoutRes.floors.length > 0) {
         setPickerFloor((prev) =>
@@ -401,19 +414,22 @@ function CashierPosContent({
   }
 
   function openSettleCombinedModal(payMode: "cash" | "qris") {
-    if (!tableBill?.active_session || tableBill.unpaid_total <= 0) return;
-    setSettleCashTendered(tableBill.unpaid_total);
-    setCloseTableAfterSettle(true);
+    if (!tableBill?.active_session || tableBill.unpaid_orders_count <= 0) return;
+    setSettleCashTendered(tableBill.net_unpaid_total);
+    setPostSettleTableMode("cleaning");
     setSettleBillMode(payMode);
   }
 
   async function handleSettleCombinedBill() {
     if (!tableBill?.active_session || !settleBillMode) return;
-    const unpaidTotal = tableBill.unpaid_total;
-    if (settleBillMode === "cash" && settleCashTendered < unpaidTotal) {
-      setToast(`❌ Uang tunai kurang! Total tagihan gabungan ${formatRp(unpaidTotal)}.`);
+    const netPayable = tableBill.net_unpaid_total;
+    if (settleBillMode === "cash" && settleCashTendered < netPayable) {
+      setToast(`❌ Uang tunai kurang! Sisa tagihan bersih ${formatRp(netPayable)}.`);
       return;
     }
+
+    const shouldClose = postSettleTableMode !== "keep_occupied";
+    const markCleaning = postSettleTableMode === "cleaning";
 
     setBusy(true);
     try {
@@ -423,8 +439,9 @@ function CashierPosContent({
           method: "POST",
           body: JSON.stringify({
             method: settleBillMode,
-            cash_received: settleBillMode === "cash" ? settleCashTendered : unpaidTotal,
-            close_table: settleBillMode === "cash" ? closeTableAfterSettle : false,
+            cash_received: settleBillMode === "cash" ? settleCashTendered : netPayable,
+            close_table: settleBillMode === "cash" || netPayable === 0 ? shouldClose : false,
+            mark_cleaning: markCleaning,
             provider: "midtrans",
           }),
         }
@@ -433,7 +450,7 @@ function CashierPosContent({
       const cashierLabel = staffName || shift?.cashier_name || "Kasir";
       setSettleBillMode(null);
 
-      if (settleBillMode === "cash") {
+      if (settleBillMode === "cash" || netPayable === 0) {
         const nextReceipt: ThermalReceiptData = {
           order: { ...res.combined_order, payment_status: "paid" },
           cashierName: cashierLabel,
@@ -446,8 +463,10 @@ function CashierPosContent({
         setLastReceipt({ ...nextReceipt, autoPrint: false });
         setToast(
           res.table_closed
-            ? `✅ Tagihan gabungan ${res.table_label} (${res.settled_order_ids.length} order) LUNAS & meja otomatis dikosongkan!`
-            : `✅ Tagihan gabungan ${res.table_label} (${res.settled_order_ids.length} order) LUNAS! Struk 58mm dicetak.`
+            ? res.table_status === "cleaning"
+              ? `✅ ${res.table_label} LUNAS (${res.settled_order_ids.length} order)! Meja ditandai "Perlu Dibersihkan" untuk waiter.`
+              : `✅ ${res.table_label} LUNAS (${res.settled_order_ids.length} order) & meja langsung dikosongkan!`
+            : `✅ ${res.table_label} LUNAS (${res.settled_order_ids.length} order)! Meja tetap berstatus Terisi • Lunas.`
         );
         if (res.table_closed) {
           setSelectedTableId("");
@@ -461,7 +480,8 @@ function CashierPosContent({
           payment: res.qris_payment,
           order: res.combined_order,
           isCombinedSettle: true,
-          sessionIdToClose: closeTableAfterSettle ? res.session_id : null,
+          sessionIdToClose: shouldClose ? res.session_id : null,
+          markCleaningOnClose: markCleaning,
         });
       }
     } catch (e) {
@@ -471,27 +491,72 @@ function CashierPosContent({
     }
   }
 
-  async function handleCloseTableSession(force = false) {
+  async function handleCloseTableSession(force = false, markCleaning = false) {
     if (!tableBill?.active_session) return;
-    if (!force && tableBill.unpaid_total > 0) {
+    if (!force && tableBill.net_unpaid_total > 0) {
+      setManagerPinInput("");
+      setForceCloseReason("");
+      setForceCloseError(null);
+      setForceCloseMarkCleaning(true);
       setConfirmForceClose(true);
       return;
     }
 
+    if (force && !managerPinInput.trim()) {
+      setForceCloseError("Wajib masukkan PIN Manager (1122) atau Owner (9999).");
+      return;
+    }
+
     setBusy(true);
+    setForceCloseError(null);
     try {
       const closedLabel = tableBill.table.label;
       await apiFetch(`/table-sessions/${tableBill.active_session.id}/close`, {
         method: "POST",
+        body: JSON.stringify({
+          mark_cleaning: force ? forceCloseMarkCleaning : markCleaning,
+          manager_pin: force ? managerPinInput.trim() : null,
+          reason: force ? forceCloseReason.trim() || null : null,
+        }),
       });
+      const wasCleaning = force ? forceCloseMarkCleaning : markCleaning;
       setConfirmForceClose(false);
+      setManagerPinInput("");
+      setForceCloseReason("");
       setSelectedTableId("");
       setTableBill(null);
       setCart([]);
-      setToast(`✅ Meja ${closedLabel} berhasil dikosongkan dan siap untuk tamu berikutnya.`);
+      setToast(
+        wasCleaning
+          ? `✨ Sesi ${closedLabel} ditutup — meja ditandai "Perlu Dibersihkan" (tercatat di log).`
+          : `✅ Meja ${closedLabel} berhasil dikosongkan dan siap untuk tamu berikutnya.`
+      );
       await loadPosData();
     } catch (e) {
-      setToast(`❌ ${e instanceof Error ? e.message : "Gagal mengosongkan meja"}`);
+      const msg = e instanceof Error ? e.message : "Gagal mengosongkan meja";
+      if (force) {
+        setForceCloseError(msg);
+      } else {
+        setToast(`❌ ${msg}`);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleMarkTableClean(tableId: string, label: string) {
+    setBusy(true);
+    try {
+      await apiFetch(`/branches/${BRANCH_KEMANG_ID}/tables/${tableId}/mark-clean`, {
+        method: "POST",
+      });
+      setToast(`✅ ${label} sudah bersih & kembali Kosong (Hijau)!`);
+      await loadPosData();
+      if (selectedTableId === tableId) {
+        await loadTableBill(tableId);
+      }
+    } catch (e) {
+      setToast(`❌ ${e instanceof Error ? e.message : "Gagal menandai meja bersih"}`);
     } finally {
       setBusy(false);
     }
@@ -805,8 +870,21 @@ function CashierPosContent({
                   {mode === "takeaway" ? "Pesanan Take Away" : "Meja Terpilih"}
                 </p>
                 {needsTable && tableBill?.active_session && (
-                  <span className="rounded-full bg-[#FCE4E4] px-2 py-0.5 text-[10px] font-extrabold text-[#DC2626]">
-                    Terisi • PIN {tableBill.active_session.session_pin}
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                      tableBill.net_unpaid_total > 0
+                        ? "bg-[#FCE4E4] text-[#DC2626]"
+                        : "bg-[#CCFBF1] text-[#0F766E]"
+                    }`}
+                  >
+                    {tableBill.net_unpaid_total > 0 ? "Belum Bayar" : "Terisi • Lunas"} • PIN{" "}
+                    {tableBill.active_session.session_pin}
+                  </span>
+                )}
+                {needsTable && selectedTable?.status === "cleaning" && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[#FFEDD5] px-2 py-0.5 text-[10px] font-extrabold text-[#C2410C]">
+                    <Sparkles className="h-3 w-3" />
+                    Perlu Dibersihkan
                   </span>
                 )}
               </div>
@@ -857,11 +935,43 @@ function CashierPosContent({
             )}
           </div>
 
-          {/* Scrollable Middle Area: Open Bill + New Cart Items */}
+          {/* Scrollable Middle Area: Cleaning Prompt + Open Bill + New Cart Items */}
           <div className="mt-2.5 flex-1 min-h-0 space-y-2.5 overflow-y-auto pr-0.5">
+          {/* CLEANING TABLE QUICK ACTION BANNER */}
+          {needsTable && selectedTable?.status === "cleaning" && (
+            <div className="rounded-2xl border-2 border-[#EA580C]/40 bg-[#FFEDD5] p-3 text-xs">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <p className="font-extrabold text-[#9A3412]">
+                    ✨ Meja {selectedTable.label} berstatus &ldquo;Perlu Dibersihkan&rdquo;
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-[#C2410C]">
+                    Pastikan meja sudah dilap sebelum ditempati tamu baru.
+                  </p>
+                </div>
+              </div>
+              <button
+                disabled={busy}
+                onClick={() => handleMarkTableClean(selectedTable.id, selectedTable.label)}
+                className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#EA580C] py-2 text-xs font-extrabold text-white hover:bg-[#C2410C] disabled:opacity-50"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                Tandai Sudah Bersih → Kosong (Hijau)
+              </button>
+            </div>
+          )}
+
           {/* OPEN BILL / ACTIVE TABLE SESSION PANEL */}
           {needsTable && selectedTable && (loadingBill || tableBill?.active_session) && (
-            <div className="rounded-2xl border-2 border-[#F5DF98] bg-[#FEF5D4]/65 p-3">
+            <div
+              className={`rounded-2xl border-2 p-3 ${
+                tableBill?.overstay_warning
+                  ? "border-[#EE6C4D] bg-[#FCE4E4]/65"
+                  : tableBill && tableBill.net_unpaid_total === 0 && tableBill.orders.length > 0
+                  ? "border-[#0D9488]/40 bg-[#CCFBF1]/45"
+                  : "border-[#F5DF98] bg-[#FEF5D4]/65"
+              }`}
+            >
               <button
                 type="button"
                 onClick={() => setBillExpanded((v) => !v)}
@@ -870,14 +980,35 @@ function CashierPosContent({
                 <div className="flex items-center gap-2">
                   <Receipt className="h-4 w-4 text-[#B45309]" />
                   <div>
-                    <p className="text-xs font-extrabold text-[#1F3A2B]">
-                      Open Bill Meja ({tableBill?.orders.length || 0} Order)
-                    </p>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <p className="text-xs font-extrabold text-[#1F3A2B]">
+                        Open Bill Meja ({tableBill?.orders.length || 0} Order)
+                      </p>
+                      {tableBill?.active_session && (
+                        <span
+                          className={`inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[9px] font-extrabold ${
+                            tableBill.overstay_warning
+                              ? "bg-[#DC2626] text-white"
+                              : "bg-white/90 text-[#1F3A2B]"
+                          }`}
+                        >
+                          <Clock className="h-2.5 w-2.5" />
+                          {tableBill.elapsed_minutes} mnt
+                          {tableBill.overstay_warning ? " • Cek Pulang!" : ""}
+                        </span>
+                      )}
+                    </div>
                     <p className="text-[10px] font-bold text-[#92400E]">
-                      {tableBill && tableBill.unpaid_total > 0
-                        ? `Belum bayar: ${formatRp(tableBill.unpaid_total)}`
+                      {tableBill && tableBill.net_unpaid_total > 0
+                        ? `Sisa tagihan: ${formatRp(tableBill.net_unpaid_total)}${
+                            tableBill.dp_credit > 0
+                              ? ` (sudah potong DP ${formatRp(tableBill.dp_credit)})`
+                              : ""
+                          }`
                         : tableBill && tableBill.paid_total > 0
-                        ? `Semua order sudah LUNAS (${formatRp(tableBill.paid_total)})`
+                        ? `Semua order LUNAS (${formatRp(tableBill.paid_total)}) — tunggu tamu pulang`
+                        : tableBill && tableBill.dp_credit > 0
+                        ? `Kredit DP Booking aktif: ${formatRp(tableBill.dp_credit)}`
                         : "Sesi aktif — siap menerima order / tambah order"}
                     </p>
                   </div>
@@ -958,14 +1089,20 @@ function CashierPosContent({
                     </div>
                   )}
 
-                  {tableBill && tableBill.unpaid_total > 0 && (
+                  {tableBill && tableBill.unpaid_orders_count > 0 && (
                     <div className="rounded-xl border border-[#EE6C4D]/30 bg-white p-2.5">
+                      {tableBill.dp_credit > 0 && (
+                        <div className="mb-1 flex items-center justify-between text-[11px] font-bold text-[#0F766E]">
+                          <span>Kredit DP Booking Web</span>
+                          <span className="tabular-nums">-{formatRp(tableBill.dp_credit)}</span>
+                        </div>
+                      )}
                       <div className="flex items-center justify-between text-xs font-extrabold">
                         <span className="text-[#92400E]">
-                          Tagihan Gabungan ({tableBill.unpaid_orders_count} order)
+                          Sisa Tagihan ({tableBill.unpaid_orders_count} order)
                         </span>
                         <span className="tabular-nums text-sm text-[#EE6C4D]">
-                          {formatRp(tableBill.unpaid_total)}
+                          {formatRp(tableBill.net_unpaid_total)}
                         </span>
                       </div>
                       <div className="mt-2 grid grid-cols-2 gap-1.5">
@@ -1218,12 +1355,18 @@ function CashierPosContent({
                     </button>
                   ))}
                 </div>
-                <div className="flex items-center gap-3 text-[11px] font-bold">
+                <div className="flex flex-wrap items-center gap-2.5 text-[10px] font-bold">
                   <span className="inline-flex items-center gap-1 text-[#2F855A]">
                     <span className="h-2.5 w-2.5 rounded-full bg-[#2F855A]" /> Kosong
                   </span>
                   <span className="inline-flex items-center gap-1 text-[#DC2626]">
-                    <span className="h-2.5 w-2.5 rounded-full bg-[#DC2626]" /> Terisi (Bill/Tambah)
+                    <span className="h-2.5 w-2.5 rounded-full bg-[#DC2626]" /> Belum Bayar
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-[#0F766E]">
+                    <span className="h-2.5 w-2.5 rounded-full bg-[#0D9488]" /> Terisi • Lunas
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-[#C2410C]">
+                    <span className="h-2.5 w-2.5 rounded-full bg-[#EA580C]" /> Perlu Bersih
                   </span>
                   <span className="inline-flex items-center gap-1 text-[#B45309]">
                     <span className="h-2.5 w-2.5 rounded-full bg-[#D97706]" /> Reservasi
@@ -1237,6 +1380,7 @@ function CashierPosContent({
                 <FloorPlanCanvas
                   tables={tables}
                   landmarks={landmarks}
+                  liveSummaries={liveSummaries}
                   floorName={pickerFloor}
                   editable={false}
                   zoom={0.9}
@@ -1251,11 +1395,26 @@ function CashierPosContent({
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                   {tables.map((t) => {
                     const isSelected = selectedTableId === t.id;
+                    const sum = liveSummaries.find((s) => s.table_id === t.id);
+                    const isPaidOccupied =
+                      t.status === "occupied" &&
+                      Boolean(sum?.session_id) &&
+                      (sum?.net_unpaid_total ?? 0) === 0;
                     const statusBadge =
                       t.status === "available"
                         ? { label: "Kosong", cls: "bg-[#E5F3E7] border-[#5D9668] text-[#2F855A]" }
+                        : t.status === "cleaning"
+                        ? { label: "Perlu Bersih", cls: "bg-[#FFEDD5] border-[#EA580C] text-[#C2410C]" }
+                        : isPaidOccupied
+                        ? {
+                            label: `Terisi • Lunas (${sum?.elapsed_minutes ?? 0}m)`,
+                            cls: "bg-[#CCFBF1] border-[#0D9488] text-[#0F766E]",
+                          }
                         : t.status === "occupied"
-                        ? { label: "Terisi • Bill / Tambah", cls: "bg-[#FCE4E4] border-[#EE6C4D] text-[#DC2626]" }
+                        ? {
+                            label: `Belum Bayar (${sum?.elapsed_minutes ?? 0}m)`,
+                            cls: "bg-[#FCE4E4] border-[#EE6C4D] text-[#DC2626]",
+                          }
                         : { label: "Reservasi", cls: "bg-[#FEF5D4] border-[#F59E0B] text-[#B45309]" };
 
                     return (
@@ -1572,10 +1731,16 @@ function CashierPosContent({
                   {formatRp(tableBill.unpaid_service_charge + tableBill.unpaid_tax)}
                 </span>
               </div>
+              {tableBill.dp_credit > 0 && (
+                <div className="flex justify-between font-extrabold text-[#0F766E]">
+                  <span>Potongan Kredit DP Booking Web</span>
+                  <span className="tabular-nums">-{formatRp(tableBill.dp_credit)}</span>
+                </div>
+              )}
               <div className="flex items-center justify-between border-t border-[#B8DABF] pt-2">
-                <span className="font-extrabold text-[#1F3A2B]">Total Gabungan</span>
+                <span className="font-extrabold text-[#1F3A2B]">Sisa Tagihan Bersih</span>
                 <span className="tabular-nums text-2xl font-extrabold text-[#EE6C4D]">
-                  {formatRp(tableBill.unpaid_total)}
+                  {formatRp(tableBill.net_unpaid_total)}
                 </span>
               </div>
             </div>
@@ -1586,7 +1751,7 @@ function CashierPosContent({
                   Uang Tunai Diterima (Rp)
                   <input
                     type="number"
-                    min={tableBill.unpaid_total}
+                    min={tableBill.net_unpaid_total}
                     value={settleCashTendered}
                     onChange={(e) => setSettleCashTendered(Number(e.target.value))}
                     className="tabular-nums mt-1 w-full rounded-xl border border-[#DCE7DD] bg-white px-3.5 py-2.5 text-lg font-extrabold"
@@ -1594,7 +1759,7 @@ function CashierPosContent({
                 </label>
                 <div className="grid grid-cols-4 gap-1.5">
                   {[
-                    { label: "Uang Pas", val: tableBill.unpaid_total },
+                    { label: "Uang Pas", val: tableBill.net_unpaid_total },
                     { label: "Rp100rb", val: 100000 },
                     { label: "Rp200rb", val: 200000 },
                     { label: "Rp500rb", val: 500000 },
@@ -1613,30 +1778,50 @@ function CashierPosContent({
                   <span className="font-bold text-[#5C7265]">Kembalian</span>
                   <span
                     className={`tabular-nums text-base font-extrabold ${
-                      settleCashTendered >= tableBill.unpaid_total ? "text-[#2F855A]" : "text-[#DC2626]"
+                      settleCashTendered >= tableBill.net_unpaid_total
+                        ? "text-[#2F855A]"
+                        : "text-[#DC2626]"
                     }`}
                   >
-                    {settleCashTendered >= tableBill.unpaid_total
-                      ? formatRp(settleCashTendered - tableBill.unpaid_total)
+                    {settleCashTendered >= tableBill.net_unpaid_total
+                      ? formatRp(settleCashTendered - tableBill.net_unpaid_total)
                       : "Kurang!"}
                   </span>
                 </div>
               </div>
             )}
 
+            {/* 3-State Post-Settlement Table Control */}
             <div className="mt-4 space-y-2">
-              <label className="flex items-center gap-2 rounded-xl border border-[#F5DF98] bg-[#FEF5D4]/60 px-3 py-2.5 text-xs font-bold text-[#1F3A2B]">
-                <input
-                  type="checkbox"
-                  checked={closeTableAfterSettle}
-                  onChange={(e) => setCloseTableAfterSettle(e.target.checked)}
-                  className="h-4 w-4 accent-[#5D9668]"
-                />
-                <span className="inline-flex items-center gap-1.5">
-                  <DoorOpen className="h-3.5 w-3.5 text-[#92400E]" />
-                  Otomatis kosongkan meja ({tableBill.table.label}) setelah lunas
-                </span>
-              </label>
+              <div className="rounded-xl border border-[#F5DF98] bg-[#FEF5D4]/60 p-3 text-xs">
+                <p className="mb-2 font-extrabold text-[#92400E]">
+                  Status Meja {tableBill.table.label} Setelah Lunas:
+                </p>
+                <div className="grid grid-cols-3 gap-1.5 text-[10px] font-extrabold">
+                  {[
+                    { id: "cleaning", label: "✨ Perlu Bersih" },
+                    { id: "available", label: "✅ Langsung Kosong" },
+                    { id: "keep_occupied", label: "☕ Masih Duduk" },
+                  ].map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() =>
+                        setPostSettleTableMode(
+                          opt.id as "available" | "cleaning" | "keep_occupied"
+                        )
+                      }
+                      className={`rounded-lg border px-2 py-2 text-center transition ${
+                        postSettleTableMode === opt.id
+                          ? "border-[#5D9668] bg-[#5D9668] text-white shadow-2xs"
+                          : "border-[#DCE7DD] bg-white text-[#1F3A2B] hover:bg-[#E5F3E7]"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
               <label className="flex items-center gap-2 rounded-xl border border-[#DCE7DD] bg-white px-3 py-2.5 text-xs font-bold text-[#1F3A2B]">
                 <input
@@ -1662,7 +1847,9 @@ function CashierPosContent({
               </button>
               <button
                 disabled={
-                  busy || (settleBillMode === "cash" && settleCashTendered < tableBill.unpaid_total)
+                  busy ||
+                  (settleBillMode === "cash" &&
+                    settleCashTendered < tableBill.net_unpaid_total)
                 }
                 onClick={handleSettleCombinedBill}
                 className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#EE6C4D] py-3 text-xs font-extrabold text-white shadow-sm hover:bg-[#DC5A3B] disabled:opacity-50"
@@ -1670,7 +1857,7 @@ function CashierPosContent({
                 <Receipt className="h-4 w-4" />
                 {busy
                   ? "Memproses..."
-                  : settleBillMode === "cash"
+                  : settleBillMode === "cash" || tableBill.net_unpaid_total === 0
                   ? "Lunasi & Cetak Struk"
                   : "Buat QRIS Gabungan"}
               </button>
@@ -1679,26 +1866,74 @@ function CashierPosContent({
         </div>
       )}
 
-      {/* MODAL 3C: CONFIRM CLOSE TABLE WITH UNPAID WARNING */}
+      {/* MODAL 3C: MANAGER/OWNER PIN GUARD FOR FORCE-CLOSING UNPAID TABLE */}
       {confirmForceClose && tableBill && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F3A2B]/70 p-4 backdrop-blur-xs">
           <div className="w-full max-w-md rounded-3xl border-2 border-[#EE6C4D] bg-[#FDFCF6] p-6 shadow-2xl">
             <div className="flex items-start gap-3">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FCE4E4] text-[#DC2626]">
-                <AlertTriangle className="h-5 w-5" />
+                <Lock className="h-5 w-5" />
               </div>
               <div>
-                <h3 className="font-display text-lg font-extrabold text-[#1F3A2B]">
-                  Masih Ada Tagihan Belum Lunas!
+                <span className="inline-block rounded-full bg-[#FCE4E4] px-2.5 py-0.5 text-[10px] font-extrabold text-[#DC2626]">
+                  Proteksi Kebocoran Kas • Audit Log Aktif
+                </span>
+                <h3 className="font-display mt-1 text-lg font-extrabold text-[#1F3A2B]">
+                  Wajib Otorisasi PIN Manager / Owner
                 </h3>
                 <p className="mt-1 text-xs text-[#5C7265]">
                   Meja <strong>{tableBill.table.label}</strong> masih memiliki{" "}
                   <strong>{tableBill.unpaid_orders_count} order</strong> belum lunas senilai{" "}
-                  <strong className="text-[#DC2626]">{formatRp(tableBill.unpaid_total)}</strong>.
-                  Sebaiknya lunasi bill terlebih dahulu sebelum mengosongkan meja.
+                  <strong className="text-[#DC2626]">
+                    {formatRp(tableBill.net_unpaid_total)}
+                  </strong>
+                  . Untuk paksa mengosongkan meja tanpa pelunasan, masukkan PIN Manager atau Owner.
                 </p>
               </div>
             </div>
+
+            <div className="mt-4 space-y-3 text-xs">
+              <label className="block font-bold">
+                PIN Manager (1122) / Owner (9999)
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={6}
+                  placeholder="Masukkan 4 digit PIN..."
+                  value={managerPinInput}
+                  onChange={(e) => setManagerPinInput(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-[#DCE7DD] bg-white px-3.5 py-2.5 text-center font-mono text-lg font-extrabold tracking-[0.4em]"
+                />
+              </label>
+
+              <label className="block font-bold">
+                Alasan Penutupan Paksa (Tercatat di Audit Log)
+                <input
+                  type="text"
+                  placeholder="Contoh: Tamu pindah meja / pesanan dibatalkan..."
+                  value={forceCloseReason}
+                  onChange={(e) => setForceCloseReason(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-[#DCE7DD] bg-white px-3 py-2 font-semibold"
+                />
+              </label>
+
+              <label className="flex items-center gap-2 rounded-xl border border-[#DCE7DD] bg-white px-3 py-2 font-bold">
+                <input
+                  type="checkbox"
+                  checked={forceCloseMarkCleaning}
+                  onChange={(e) => setForceCloseMarkCleaning(e.target.checked)}
+                  className="h-4 w-4 accent-[#EA580C]"
+                />
+                <span>Tandai meja &ldquo;Perlu Dibersihkan&rdquo; dulu (Oranye)</span>
+              </label>
+
+              {forceCloseError && (
+                <div className="rounded-xl border border-[#F3BFC2] bg-[#FCE4E4] px-3 py-2 text-[11px] font-bold text-[#DC2626]">
+                  ❌ {forceCloseError}
+                </div>
+              )}
+            </div>
+
             <div className="mt-5 flex flex-wrap justify-end gap-2">
               <button
                 onClick={() => setConfirmForceClose(false)}
@@ -1716,10 +1951,12 @@ function CashierPosContent({
                 Bayar Bill Dulu
               </button>
               <button
+                disabled={busy || managerPinInput.trim().length < 4}
                 onClick={() => handleCloseTableSession(true)}
-                className="rounded-xl bg-[#DC2626] px-4 py-2 text-xs font-extrabold text-white"
+                className="inline-flex items-center gap-1 rounded-xl bg-[#DC2626] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-40"
               >
-                Tetap Kosongkan
+                <Lock className="h-3.5 w-3.5" />
+                Otorisasi &amp; Kosongkan
               </button>
             </div>
           </div>
@@ -1736,11 +1973,15 @@ function CashierPosContent({
             const paidOrder = { ...activeQris.order, payment_status: "paid" as const };
             const isCombined = Boolean(activeQris.isCombinedSettle);
             const sessToClose = activeQris.sessionIdToClose;
+            const markClean = Boolean(activeQris.markCleaningOnClose);
 
             let closedNow = false;
             if (isCombined && sessToClose) {
               try {
-                await apiFetch(`/table-sessions/${sessToClose}/close`, { method: "POST" });
+                await apiFetch(`/table-sessions/${sessToClose}/close`, {
+                  method: "POST",
+                  body: JSON.stringify({ mark_cleaning: markClean }),
+                });
                 closedNow = true;
               } catch {
                 // ignore
@@ -1760,7 +2001,9 @@ function CashierPosContent({
             setToast(
               isCombined
                 ? closedNow
-                  ? `✅ QRIS Gabungan ${paidOrder.order_number} LUNAS, struk 58mm dicetak & meja otomatis dikosongkan!`
+                  ? markClean
+                    ? `✅ QRIS Gabungan ${paidOrder.order_number} LUNAS! Meja ditandai "Perlu Dibersihkan" & struk 58mm dicetak.`
+                    : `✅ QRIS Gabungan ${paidOrder.order_number} LUNAS, struk 58mm dicetak & meja otomatis dikosongkan!`
                   : `✅ QRIS Gabungan ${paidOrder.order_number} LUNAS! Struk 58mm otomatis dicetak.`
                 : `✅ QRIS ${paidOrder.order_number} LUNAS! Struk 58mm otomatis dicetak & masuk KDS.`
             );

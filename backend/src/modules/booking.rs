@@ -195,12 +195,16 @@ pub async fn checkin_booking(
         })
         .unwrap_or_else(|| "M00".to_string());
 
-    // Open active table session if none exists
+    // Open active table session if none exists (carrying over DP credit from web booking!)
     let session = if let Some(s) = store
         .table_sessions
-        .iter()
+        .iter_mut()
         .find(|s| s.table_id == booking.table_id && s.status == "active")
     {
+        s.booking_id = Some(booking.id);
+        if booking.dp_paid && booking.dp_amount > 0 && s.dp_credit == 0 {
+            s.dp_credit = booking.dp_amount;
+        }
         s.clone()
     } else {
         let pin = format!("{:04}", (Uuid::new_v4().as_u128() % 9000) + 1000);
@@ -214,6 +218,8 @@ pub async fn checkin_booking(
             session_pin: pin,
             guest_count: booking.guest_count,
             status: "active".to_string(),
+            booking_id: Some(booking.id),
+            dp_credit: if booking.dp_paid { booking.dp_amount } else { 0 },
             opened_at: Utc::now(),
             closed_at: None,
         };

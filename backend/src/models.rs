@@ -36,6 +36,7 @@ pub enum TableStatus {
     Occupied,
     Reserved,
     PreorderReady,
+    Cleaning,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -294,6 +295,10 @@ pub struct TableSession {
     pub session_pin: String,
     pub guest_count: i32,
     pub status: String, // "active" | "closed"
+    #[serde(default)]
+    pub booking_id: Option<Uuid>,
+    #[serde(default)]
+    pub dp_credit: i64,
     pub opened_at: DateTime<Utc>,
     pub closed_at: Option<DateTime<Utc>>,
 }

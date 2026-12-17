@@ -281,6 +281,9 @@ pub async fn handle_payment_webhook(
                         ord.updated_at = now;
                     }
                 }
+                if let Some(sess) = store.table_sessions.iter_mut().find(|s| s.id == sess_id) {
+                    sess.dp_credit = 0;
+                }
             }
         } else if let Some(order) = store.orders.iter_mut().find(|o| o.id == payment.order_id) {
             order.payment_status = PaymentStatus::Paid;

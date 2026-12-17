@@ -2,16 +2,24 @@
 
 import { useRef, useState } from "react";
 import {
+  AlertTriangle,
   ChefHat,
+  Clock,
   Coffee,
   DoorOpen,
   Music,
   Move,
+  Sparkles,
   Square,
   Trees,
   Users,
 } from "lucide-react";
-import type { CafeTable, FloorLandmark, TableStatus } from "@/lib/types";
+import type {
+  CafeTable,
+  FloorLandmark,
+  TableLiveSummary,
+  TableStatus,
+} from "@/lib/types";
 
 export const CANVAS_WIDTH = 900;
 export const CANVAS_HEIGHT = 520;
@@ -52,6 +60,23 @@ export const TABLE_STATUS_STYLE: Record<
     text: "text-[#1D4ED8]",
     chair: "bg-[#93C5FD]",
   },
+  cleaning: {
+    label: "Perlu Bersih",
+    bg: "bg-[#FFEDD5]",
+    border: "border-[#EA580C]",
+    dot: "bg-[#EA580C]",
+    text: "text-[#C2410C]",
+    chair: "bg-[#FDBA74]",
+  },
+};
+
+export const OCCUPIED_PAID_STYLE = {
+  label: "Terisi • Lunas",
+  bg: "bg-[#CCFBF1]",
+  border: "border-[#0D9488]",
+  dot: "bg-[#0D9488]",
+  text: "text-[#0F766E]",
+  chair: "bg-[#5EEAD4]",
 };
 
 export const LANDMARK_STYLE: Record<
@@ -188,6 +213,7 @@ interface DragState {
 export interface FloorPlanCanvasProps {
   tables: CafeTable[];
   landmarks: FloorLandmark[];
+  liveSummaries?: TableLiveSummary[];
   floorName: string;
   editable?: boolean;
   snapToGrid?: boolean;
@@ -204,6 +230,7 @@ export interface FloorPlanCanvasProps {
 export function FloorPlanCanvas({
   tables,
   landmarks,
+  liveSummaries = [],
   floorName,
   editable = false,
   snapToGrid = true,
@@ -338,7 +365,18 @@ export function FloorPlanCanvas({
 
           {/* Cafe Tables */}
           {floorTables.map((table) => {
-            const meta = TABLE_STATUS_STYLE[table.status] || TABLE_STATUS_STYLE.available;
+            const summary = liveSummaries.find((s) => s.table_id === table.id);
+            const isOccupiedPaid =
+              table.status === "occupied" &&
+              Boolean(summary?.session_id) &&
+              (summary?.net_unpaid_total ?? 0) === 0;
+            const meta = isOccupiedPaid
+              ? OCCUPIED_PAID_STYLE
+              : TABLE_STATUS_STYLE[table.status] || TABLE_STATUS_STYLE.available;
+            const statusText =
+              table.status === "occupied" && (summary?.net_unpaid_total ?? 0) > 0
+                ? `Belum Bayar`
+                : meta.label;
             const w = table.width || (table.shape === "round" ? 100 : table.shape === "booth" ? 152 : 120);
             const h = table.height || (table.shape === "round" ? 100 : 96);
             const x = table.pos_x <= 20 && table.pos_y <= 20 ? table.pos_x * 150 : table.pos_x;
@@ -402,6 +440,32 @@ export function FloorPlanCanvas({
                   chairClass={meta.chair}
                 />
 
+                {/* Live Timer Badge for Occupied Tables */}
+                {!editable && table.status === "occupied" && summary?.session_id && (
+                  <span
+                    className={`pointer-events-none absolute -top-2.5 right-1 inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[9px] font-extrabold shadow-xs ${
+                      summary.overstay_warning
+                        ? "animate-pulse bg-[#DC2626] text-white"
+                        : "bg-[#1F3A2B] text-white"
+                    }`}
+                  >
+                    {summary.overstay_warning ? (
+                      <AlertTriangle className="h-2.5 w-2.5" />
+                    ) : (
+                      <Clock className="h-2.5 w-2.5" />
+                    )}
+                    {summary.elapsed_minutes}m
+                  </span>
+                )}
+
+                {/* Cleaning Sparkle Badge */}
+                {!editable && table.status === "cleaning" && (
+                  <span className="pointer-events-none absolute -top-2.5 right-1 inline-flex items-center gap-0.5 rounded-full bg-[#EA580C] px-1.5 py-0.5 text-[9px] font-extrabold text-white shadow-xs">
+                    <Sparkles className="h-2.5 w-2.5" />
+                    Bersih?
+                  </span>
+                )}
+
                 <div className="flex items-center gap-1">
                   <span className={`h-2 w-2 rounded-full ${meta.dot}`} />
                   <span className="text-[10px] font-extrabold uppercase tracking-wide text-[#5C7265]">
@@ -415,8 +479,16 @@ export function FloorPlanCanvas({
                   <Users className="h-3 w-3" />
                   <span>{table.capacity}p</span>
                   <span>•</span>
-                  <span className={meta.text}>{meta.label}</span>
+                  <span className={meta.text}>{statusText}</span>
                 </div>
+                {!editable &&
+                  table.status === "occupied" &&
+                  summary &&
+                  summary.net_unpaid_total > 0 && (
+                    <span className="tabular-nums mt-0.5 rounded bg-white/85 px-1.5 text-[9px] font-extrabold text-[#DC2626]">
+                      Rp{Math.round(summary.net_unpaid_total / 1000)}rb
+                    </span>
+                  )}
 
                 {editable && isDraggingThis && (
                   <span className="pointer-events-none absolute -top-6 rounded-md bg-[#1F3A2B] px-1.5 py-0.5 text-[9px] font-mono text-white">

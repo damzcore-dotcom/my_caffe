@@ -2,17 +2,18 @@ use axum::{
     extract::{Path, State},
     Json,
 };
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::error::{AppError, AppResult};
 use crate::models::{
-    Branch, CafeTable, FloorLandmark, MerchantTier, Order, OrderItem, OrderStatus, OrderType,
-    Payment, PaymentMethod, PaymentStatus, TableSession, TableStatus, Tenant, WsEvent,
+    AuditLog, Branch, CafeTable, FloorLandmark, MerchantTier, Order, OrderItem, OrderStatus,
+    OrderType, Payment, PaymentMethod, PaymentStatus, RoleCode, TableSession, TableStatus, Tenant,
+    WsEvent,
 };
 use crate::modules::payment::compute_qris_mdr;
-use crate::state::AppState;
+use crate::state::{AppState, DataStore};
 
 #[derive(Debug, Deserialize)]
 pub struct OpenTableSessionRequest {
@@ -26,12 +27,35 @@ pub struct CallWaiterRequest {
     pub message: Option<String>,
 }
 
+#[derive(Debug, Default, Deserialize)]
+pub struct CloseTableSessionRequest {
+    pub mark_cleaning: Option<bool>,
+    pub manager_pin: Option<String>,
+    pub reason: Option<String>,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct SettleTableSessionRequest {
     pub method: String, // "cash" | "qris"
     pub cash_received: Option<i64>,
     pub close_table: Option<bool>,
+    pub mark_cleaning: Option<bool>,
     pub provider: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct TableLiveSummary {
+    pub table_id: Uuid,
+    pub session_id: Option<Uuid>,
+    pub opened_at: Option<DateTime<Utc>>,
+    pub elapsed_minutes: i64,
+    pub unpaid_total: i64,
+    pub paid_total: i64,
+    pub dp_credit: i64,
+    pub net_unpaid_total: i64,
+    pub all_orders_served: bool,
+    pub overstay_warning: bool,
+    pub booking_end_time: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -45,7 +69,13 @@ pub struct TableActiveBillResponse {
     pub unpaid_service_charge: i64,
     pub unpaid_tax: i64,
     pub unpaid_total: i64,
+    pub dp_credit: i64,
+    pub net_unpaid_total: i64,
     pub paid_total: i64,
+    pub elapsed_minutes: i64,
+    pub all_orders_served: bool,
+    pub overstay_warning: bool,
+    pub booking_end_time: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -55,11 +85,91 @@ pub struct SettleTableSessionResponse {
     pub table_label: String,
     pub settled_order_ids: Vec<Uuid>,
     pub combined_order: Order,
+    pub dp_credit_applied: i64,
     pub total_paid: i64,
     pub cash_received: i64,
     pub change_amount: i64,
     pub table_closed: bool,
+    pub table_status: TableStatus,
     pub qris_payment: Option<Payment>,
+}
+
+fn build_live_summaries(store: &DataStore, tables: &[CafeTable]) -> Vec<TableLiveSummary> {
+    let now = Utc::now();
+    tables
+        .iter()
+        .map(|table| {
+            let active_sess = store
+                .table_sessions
+                .iter()
+                .find(|s| s.table_id == table.id && s.status == "active");
+
+            if let Some(sess) = active_sess {
+                let sess_orders: Vec<&Order> = store
+                    .orders
+                    .iter()
+                    .filter(|o| {
+                        o.table_session_id == Some(sess.id)
+                            && o.status != OrderStatus::Cancelled
+                            && o.status != OrderStatus::Refunded
+                    })
+                    .collect();
+
+                let unpaid_total: i64 = sess_orders
+                    .iter()
+                    .filter(|o| o.payment_status != PaymentStatus::Paid)
+                    .map(|o| o.grand_total)
+                    .sum();
+                let paid_total: i64 = sess_orders
+                    .iter()
+                    .filter(|o| o.payment_status == PaymentStatus::Paid)
+                    .map(|o| o.grand_total)
+                    .sum();
+                let net_unpaid_total = (unpaid_total - sess.dp_credit).max(0);
+                let elapsed_minutes = (now - sess.opened_at).num_minutes().max(0);
+                let all_orders_served = !sess_orders.is_empty()
+                    && sess_orders.iter().all(|o| o.status == OrderStatus::Served);
+                let booking_end_time = sess.booking_id.and_then(|bid| {
+                    store
+                        .bookings
+                        .iter()
+                        .find(|b| b.id == bid)
+                        .map(|b| b.end_time)
+                });
+                let past_booking_slot = booking_end_time.map(|end| now > end).unwrap_or(false);
+                let overstay_warning =
+                    elapsed_minutes >= 90 || past_booking_slot || (all_orders_served && elapsed_minutes >= 60);
+
+                TableLiveSummary {
+                    table_id: table.id,
+                    session_id: Some(sess.id),
+                    opened_at: Some(sess.opened_at),
+                    elapsed_minutes,
+                    unpaid_total,
+                    paid_total,
+                    dp_credit: sess.dp_credit,
+                    net_unpaid_total,
+                    all_orders_served,
+                    overstay_warning,
+                    booking_end_time,
+                }
+            } else {
+                TableLiveSummary {
+                    table_id: table.id,
+                    session_id: None,
+                    opened_at: None,
+                    elapsed_minutes: 0,
+                    unpaid_total: 0,
+                    paid_total: 0,
+                    dp_credit: 0,
+                    net_unpaid_total: 0,
+                    all_orders_served: false,
+                    overstay_warning: false,
+                    booking_end_time: None,
+                }
+            }
+        })
+        .collect()
 }
 
 #[derive(Debug, Serialize)]
@@ -133,6 +243,8 @@ pub async fn open_table_session(
         session_pin: pin,
         guest_count: payload.guest_count,
         status: "active".to_string(),
+        booking_id: None,
+        dp_credit: 0,
         opened_at: Utc::now(),
         closed_at: None,
     };
@@ -263,11 +375,13 @@ pub async fn call_waiter(
     })))
 }
 
-/// POST /table-sessions/{session_id}/close
+/// POST /table-sessions/{session_id}/close — Protected by Manager/Owner PIN if unpaid bill > 0, supports Cleaning state
 pub async fn close_table_session(
     Path(session_id): Path<Uuid>,
     State(state): State<AppState>,
+    body: Option<Json<CloseTableSessionRequest>>,
 ) -> AppResult<Json<TableSession>> {
+    let payload = body.map(|Json(p)| p).unwrap_or_default();
     let mut store = state.store.write().await;
 
     let sess_idx = store
@@ -276,26 +390,96 @@ pub async fn close_table_session(
         .position(|s| s.id == session_id && s.status == "active")
         .ok_or_else(|| AppError::NotFound("Sesi meja aktif tidak ditemukan".into()))?;
 
-    let table_id = store.table_sessions[sess_idx].table_id;
-    let branch_id = store.table_sessions[sess_idx].branch_id;
-    let table_code = store.table_sessions[sess_idx].table_code.clone();
+    let session = store.table_sessions[sess_idx].clone();
+
+    // Calculate net unpaid amount on this active session
+    let unpaid_total: i64 = store
+        .orders
+        .iter()
+        .filter(|o| {
+            o.table_session_id == Some(session.id)
+                && o.status != OrderStatus::Cancelled
+                && o.status != OrderStatus::Refunded
+                && o.payment_status != PaymentStatus::Paid
+        })
+        .map(|o| o.grand_total)
+        .sum();
+    let net_unpaid = (unpaid_total - session.dp_credit).max(0);
+
+    // SAFETY GUARD #4: Force-closing an unpaid table strictly requires Owner/Manager PIN + Audit Log!
+    if net_unpaid > 0 {
+        let provided_pin = payload.manager_pin.as_deref().unwrap_or("").trim();
+        if provided_pin.is_empty() {
+            return Err(AppError::Forbidden(format!(
+                "Meja {} masih memiliki tagihan belum lunas Rp{}. Wajib masukkan PIN Manager/Owner untuk paksa kosongkan meja.",
+                session.table_label, net_unpaid
+            )));
+        }
+
+        let authorizer = store
+            .users
+            .iter()
+            .find(|u| {
+                (u.tenant_id == Some(session.tenant_id) || u.role == RoleCode::SuperAdmin)
+                    && matches!(
+                        u.role,
+                        RoleCode::Owner | RoleCode::BranchManager | RoleCode::SuperAdmin
+                    )
+                    && u.cashier_pin.as_deref() == Some(provided_pin)
+            })
+            .cloned()
+            .ok_or_else(|| {
+                AppError::Forbidden(
+                    "PIN Manager/Owner tidak valid! Hanya Owner (9999) atau Branch Manager (1122) yang dapat paksa kosongkan meja belum lunas."
+                        .into(),
+                )
+            })?;
+
+        let reason_text = payload
+            .reason
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("Otorisasi paksa kosongkan meja oleh Manager/Owner");
+
+        store.audit_logs.push(AuditLog {
+            id: Uuid::new_v4(),
+            tenant_id: session.tenant_id,
+            branch_id: Some(session.branch_id),
+            actor_name: authorizer.full_name,
+            action: "FORCE_CLOSE_UNPAID_TABLE".to_string(),
+            entity_type: "table_session".to_string(),
+            entity_id: Some(session.id),
+            details: format!(
+                "Meja {} ditutup paksa dengan sisa tagihan Rp{} — Alasan: {}",
+                session.table_label, net_unpaid, reason_text
+            ),
+            created_at: Utc::now(),
+        });
+    }
+
+    let next_status = if payload.mark_cleaning.unwrap_or(false) {
+        TableStatus::Cleaning
+    } else {
+        TableStatus::Available
+    };
 
     store.table_sessions[sess_idx].status = "closed".to_string();
     store.table_sessions[sess_idx].closed_at = Some(Utc::now());
     let closed = store.table_sessions[sess_idx].clone();
 
-    if let Some(table) = store.tables.iter_mut().find(|t| t.id == table_id) {
-        table.status = TableStatus::Available;
+    if let Some(table) = store.tables.iter_mut().find(|t| t.id == session.table_id) {
+        table.status = next_status.clone();
     }
     drop(store);
 
     state
         .broadcast_branch(
-            branch_id,
+            session.branch_id,
             WsEvent::TableStatusUpdated {
-                table_id,
-                table_code,
-                status: TableStatus::Available,
+                table_id: session.table_id,
+                table_code: session.table_code,
+                status: next_status,
             },
         )
         .await;
@@ -303,7 +487,43 @@ pub async fn close_table_session(
     Ok(Json(closed))
 }
 
-/// GET /branches/{branch_id}/tables/{table_id}/active-bill — Returns active session, all session orders & unpaid bill totals
+/// POST /branches/{branch_id}/tables/{table_id}/mark-clean — Releases a Cleaning table back to Available
+pub async fn mark_table_clean(
+    Path((branch_id, table_id)): Path<(Uuid, Uuid)>,
+    State(state): State<AppState>,
+) -> AppResult<Json<CafeTable>> {
+    let mut store = state.store.write().await;
+    let idx = store
+        .tables
+        .iter()
+        .position(|t| t.id == table_id && t.branch_id == branch_id)
+        .ok_or_else(|| AppError::NotFound("Meja tidak ditemukan pada cabang ini".into()))?;
+
+    if store.tables[idx].status == TableStatus::Occupied {
+        return Err(AppError::Conflict(
+            "Meja masih terisi sesi aktif. Tutup sesi meja terlebih dahulu.".into(),
+        ));
+    }
+
+    store.tables[idx].status = TableStatus::Available;
+    let updated = store.tables[idx].clone();
+    drop(store);
+
+    state
+        .broadcast_branch(
+            branch_id,
+            WsEvent::TableStatusUpdated {
+                table_id: updated.id,
+                table_code: updated.code.clone(),
+                status: TableStatus::Available,
+            },
+        )
+        .await;
+
+    Ok(Json(updated))
+}
+
+/// GET /branches/{branch_id}/tables/{table_id}/active-bill — Returns active session, orders, DP credit & live timers
 pub async fn get_table_active_bill(
     Path((branch_id, table_id)): Path<(Uuid, Uuid)>,
     State(state): State<AppState>,
@@ -361,6 +581,23 @@ pub async fn get_table_active_bill(
         }
     }
 
+    let now = Utc::now();
+    let dp_credit = active_session.as_ref().map(|s| s.dp_credit).unwrap_or(0);
+    let net_unpaid_total = (unpaid_total - dp_credit).max(0);
+    let elapsed_minutes = active_session
+        .as_ref()
+        .map(|s| (now - s.opened_at).num_minutes().max(0))
+        .unwrap_or(0);
+    let all_orders_served =
+        !orders.is_empty() && orders.iter().all(|o| o.status == OrderStatus::Served);
+    let booking_end_time = active_session
+        .as_ref()
+        .and_then(|s| s.booking_id)
+        .and_then(|bid| store.bookings.iter().find(|b| b.id == bid).map(|b| b.end_time));
+    let past_slot = booking_end_time.map(|end| now > end).unwrap_or(false);
+    let overstay_warning =
+        elapsed_minutes >= 90 || past_slot || (all_orders_served && elapsed_minutes >= 60);
+
     Ok(Json(TableActiveBillResponse {
         table,
         active_session,
@@ -371,7 +608,13 @@ pub async fn get_table_active_bill(
         unpaid_service_charge,
         unpaid_tax,
         unpaid_total,
+        dp_credit,
+        net_unpaid_total,
         paid_total,
+        elapsed_minutes,
+        all_orders_served,
+        overstay_warning,
+        booking_end_time,
     }))
 }
 
@@ -439,6 +682,8 @@ pub async fn settle_table_session(
     }
 
     let now = Utc::now();
+    let dp_credit_applied = session.dp_credit.min(grand_total).max(0);
+    let net_payable = (grand_total - dp_credit_applied).max(0);
     let bill_number = format!(
         "BILL-{}-{}",
         session.table_code,
@@ -452,35 +697,47 @@ pub async fn settle_table_session(
         tenant_id: session.tenant_id,
         branch_id: session.branch_id,
         table_session_id: Some(session.id),
-        booking_id: None,
+        booking_id: session.booking_id,
         order_number: bill_number.clone(),
         order_type: OrderType::DineIn,
         table_label: Some(session.table_label.clone()),
         status: OrderStatus::Served,
-        payment_status: if method_norm == "cash" {
+        payment_status: if method_norm == "cash" || net_payable == 0 {
             PaymentStatus::Paid
         } else {
             PaymentStatus::Pending
         },
         subtotal,
-        discount_amount,
+        discount_amount: discount_amount + dp_credit_applied,
         service_charge,
         pbjt_tax,
-        grand_total,
+        grand_total: net_payable,
         estimated_minutes: 0,
-        promo_code: None,
-        customer_note: Some(format!("Gabungan {} order Open Bill", unpaid_indices.len())),
+        promo_code: if dp_credit_applied > 0 {
+            Some("DP-BOOKING".to_string())
+        } else {
+            None
+        },
+        customer_note: Some(if dp_credit_applied > 0 {
+            format!(
+                "Gabungan {} order (Potongan DP Booking Rp{})",
+                unpaid_indices.len(),
+                dp_credit_applied
+            )
+        } else {
+            format!("Gabungan {} order Open Bill", unpaid_indices.len())
+        }),
         items: combined_items,
         created_at: now,
         updated_at: now,
     };
 
-    if method_norm == "cash" {
-        let cash_received = payload.cash_received.unwrap_or(grand_total);
-        if cash_received < grand_total {
+    if method_norm == "cash" || net_payable == 0 {
+        let cash_received = payload.cash_received.unwrap_or(net_payable);
+        if cash_received < net_payable {
             return Err(AppError::BadRequest(format!(
-                "Uang tunai kurang. Total tagihan gabungan Rp{}",
-                grand_total
+                "Uang tunai kurang. Sisa tagihan setelah DP Rp{}",
+                net_payable
             )));
         }
 
@@ -511,20 +768,32 @@ pub async fn settle_table_session(
             store.payments.push(pay);
         }
 
-        if let Some(shift) = store
-            .shifts
-            .iter_mut()
-            .find(|s| s.branch_id == session.branch_id && s.status == "open")
-        {
-            shift.expected_cash += grand_total;
+        if net_payable > 0 {
+            if let Some(shift) = store
+                .shifts
+                .iter_mut()
+                .find(|s| s.branch_id == session.branch_id && s.status == "open")
+            {
+                shift.expected_cash += net_payable;
+            }
         }
 
+        // Consume DP credit once applied so future add-on orders do not double-deduct DP!
+        store.table_sessions[sess_idx].dp_credit =
+            (store.table_sessions[sess_idx].dp_credit - dp_credit_applied).max(0);
+
         let mut table_closed = false;
+        let mut final_table_status = TableStatus::Occupied;
         if payload.close_table.unwrap_or(false) {
             store.table_sessions[sess_idx].status = "closed".to_string();
             store.table_sessions[sess_idx].closed_at = Some(now);
+            final_table_status = if payload.mark_cleaning.unwrap_or(false) {
+                TableStatus::Cleaning
+            } else {
+                TableStatus::Available
+            };
             if let Some(table) = store.tables.iter_mut().find(|t| t.id == session.table_id) {
-                table.status = TableStatus::Available;
+                table.status = final_table_status.clone();
             }
             table_closed = true;
         }
@@ -552,7 +821,7 @@ pub async fn settle_table_session(
                     WsEvent::TableStatusUpdated {
                         table_id: session.table_id,
                         table_code: session.table_code.clone(),
-                        status: TableStatus::Available,
+                        status: final_table_status.clone(),
                     },
                 )
                 .await;
@@ -566,15 +835,17 @@ pub async fn settle_table_session(
             table_label: session.table_label,
             settled_order_ids,
             combined_order,
-            total_paid: grand_total,
+            dp_credit_applied,
+            total_paid: net_payable,
             cash_received,
-            change_amount: cash_received - grand_total,
+            change_amount: (cash_received - net_payable).max(0),
             table_closed,
+            table_status: final_table_status,
             qris_payment: None,
         }));
     }
 
-    // QRIS Combined Settlement
+    // QRIS Combined Settlement (for remaining net_payable after DP credit)
     let tier = store
         .tenants
         .iter()
@@ -582,7 +853,7 @@ pub async fn settle_table_session(
         .map(|t| t.merchant_tier.clone())
         .unwrap_or(MerchantTier::Micro);
 
-    let mdr_fee = compute_qris_mdr(&tier, grand_total);
+    let mdr_fee = compute_qris_mdr(&tier, net_payable);
     let external_ref = format!(
         "QRIS-TAB-{}-{}",
         session.table_code,
@@ -591,8 +862,8 @@ pub async fn settle_table_session(
     let provider = payload.provider.unwrap_or_else(|| "midtrans".to_string());
     let qris_payload = format!(
         "00020101021226570014ID.CO.QRIS.WWW0215ID10260000482152045812530336054{:02}{}5802ID5919PENDOPO COFFEE PWK6010PURWAKARTA62200116{}6304A1B2",
-        grand_total.to_string().len(),
-        grand_total,
+        net_payable.to_string().len(),
+        net_payable,
         external_ref
     );
 
@@ -605,7 +876,7 @@ pub async fn settle_table_session(
         provider,
         external_ref,
         qris_payload: Some(qris_payload),
-        amount: grand_total,
+        amount: net_payable,
         mdr_fee,
         status: PaymentStatus::Pending,
         paid_at: None,
@@ -620,10 +891,12 @@ pub async fn settle_table_session(
         table_label: session.table_label,
         settled_order_ids,
         combined_order,
-        total_paid: grand_total,
-        cash_received: grand_total,
+        dp_credit_applied,
+        total_paid: net_payable,
+        cash_received: net_payable,
         change_amount: 0,
         table_closed: false,
+        table_status: TableStatus::Occupied,
         qris_payment: Some(payment),
     }))
 }
@@ -634,6 +907,7 @@ pub struct BranchFloorLayoutResponse {
     pub floors: Vec<String>,
     pub tables: Vec<CafeTable>,
     pub landmarks: Vec<FloorLandmark>,
+    pub live_summaries: Vec<TableLiveSummary>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -734,11 +1008,14 @@ pub async fn get_branch_floor_layout(
         floors.push("Area Utama".to_string());
     }
 
+    let live_summaries = build_live_summaries(&store, &tables);
+
     Ok(Json(BranchFloorLayoutResponse {
         branch_id,
         floors,
         tables,
         landmarks,
+        live_summaries,
     }))
 }
 
@@ -1017,6 +1294,7 @@ pub async fn save_branch_floor_layout(
         floors.push("Area Utama".to_string());
     }
 
+    let live_summaries = build_live_summaries(&store, &tables);
     let notify_table = tables.first().map(|t| (t.id, t.code.clone(), t.status.clone()));
     drop(store);
 
@@ -1038,5 +1316,6 @@ pub async fn save_branch_floor_layout(
         floors,
         tables,
         landmarks,
+        live_summaries,
     }))
 }

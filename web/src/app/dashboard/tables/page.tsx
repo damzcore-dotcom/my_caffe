@@ -29,6 +29,7 @@ import type {
   BranchFloorLayoutResponse,
   CafeTable,
   FloorLandmark,
+  TableLiveSummary,
   TableShape,
   TableStatus,
 } from "@/lib/types";
@@ -36,6 +37,7 @@ import { StaffGuard } from "@/components/StaffGuard";
 import { DashboardShell } from "@/components/DashboardShell";
 import {
   FloorPlanCanvas,
+  OCCUPIED_PAID_STYLE,
   TABLE_STATUS_STYLE,
 } from "@/components/FloorPlanCanvas";
 
@@ -85,6 +87,7 @@ function TablesAndBookingsContent({
   const [viewTab, setViewTab] = useState<"live" | "designer">("live");
   const [tables, setTables] = useState<CafeTable[]>([]);
   const [landmarks, setLandmarks] = useState<FloorLandmark[]>([]);
+  const [liveSummaries, setLiveSummaries] = useState<TableLiveSummary[]>([]);
   const [customFloors, setCustomFloors] = useState<string[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [selectedFloor, setSelectedFloor] = useState("Area Joglo Utama & Indoor");
@@ -131,6 +134,7 @@ function TablesAndBookingsContent({
       ]);
       setTables(layoutRes.tables);
       setLandmarks(layoutRes.landmarks);
+      setLiveSummaries(layoutRes.live_summaries || []);
       setBookings(bRes);
       if (layoutRes.tables.length > 0 && !formTableId) {
         setFormTableId(layoutRes.tables[0].id);
@@ -227,6 +231,65 @@ function TablesAndBookingsContent({
       await loadData();
     } catch (e) {
       setNotice({ type: "err", text: e instanceof Error ? e.message : "Gagal buka sesi" });
+    }
+  }
+
+  async function handleMarkTableClean(table: CafeTable) {
+    try {
+      await apiFetch(`/branches/${table.branch_id}/tables/${table.id}/mark-clean`, {
+        method: "POST",
+      });
+      setNotice({
+        type: "ok",
+        text: `✨ Meja ${table.label} selesai dibersihkan dan kembali Kosong (Hijau)!`,
+      });
+      setSelectedTableId(null);
+      await loadData();
+    } catch (e) {
+      setNotice({ type: "err", text: e instanceof Error ? e.message : "Gagal menandai bersih" });
+    }
+  }
+
+  async function handleReleaseOccupiedTable(
+    table: CafeTable,
+    summary: TableLiveSummary | undefined,
+    markCleaning: boolean
+  ) {
+    if (!summary?.session_id) return;
+    let managerPin: string | null = null;
+    let reason: string | null = null;
+    if (summary.net_unpaid_total > 0) {
+      const pin = window.prompt(
+        `Meja ${table.label} masih memiliki tagihan belum lunas Rp${summary.net_unpaid_total.toLocaleString("id-ID")}.\nMasukkan PIN Manager (1122) atau Owner (9999) untuk otorisasi:`
+      );
+      if (!pin) return;
+      managerPin = pin.trim();
+      reason =
+        window.prompt("Alasan penutupan paksa (akan dicatat di Audit Log):") ||
+        "Ditutup dari Denah Live";
+    }
+    try {
+      await apiFetch(`/table-sessions/${summary.session_id}/close`, {
+        method: "POST",
+        body: JSON.stringify({
+          mark_cleaning: markCleaning,
+          manager_pin: managerPin,
+          reason,
+        }),
+      });
+      setNotice({
+        type: "ok",
+        text: markCleaning
+          ? `✨ Sesi ${table.label} ditutup — status meja kini "Perlu Dibersihkan".`
+          : `✅ Meja ${table.label} dikosongkan dan siap menerima tamu berikutnya.`,
+      });
+      setSelectedTableId(null);
+      await loadData();
+    } catch (e) {
+      setNotice({
+        type: "err",
+        text: e instanceof Error ? e.message : "Gagal menutup sesi meja",
+      });
     }
   }
 
@@ -816,15 +879,20 @@ function TablesAndBookingsContent({
                 ][]).map(([k, meta]) => (
                   <span key={k} className="inline-flex items-center gap-1.5">
                     <span className={`h-2.5 w-2.5 rounded-full ${meta.dot}`} />
-                    {meta.label}
+                    {k === "occupied" ? "Belum Bayar" : meta.label}
                   </span>
                 ))}
+                <span className="inline-flex items-center gap-1.5">
+                  <span className={`h-2.5 w-2.5 rounded-full ${OCCUPIED_PAID_STYLE.dot}`} />
+                  {OCCUPIED_PAID_STYLE.label}
+                </span>
               </div>
             </div>
 
             <FloorPlanCanvas
               tables={tables}
               landmarks={landmarks}
+              liveSummaries={liveSummaries}
               floorName={selectedFloor}
               editable={false}
               zoom={zoom}
@@ -833,7 +901,11 @@ function TablesAndBookingsContent({
               onClearSelection={() => setSelectedTableId(null)}
             />
 
-            {selectedTable && (
+            {selectedTable && (() => {
+              const selectedSummary = liveSummaries.find(
+                (s) => s.table_id === selectedTable.id
+              );
+              return (
               <div className="mt-4 rounded-2xl border-2 border-[#5D9668] bg-[#E5F3E7] p-4">
                 <div className="flex items-start justify-between">
                   <div>
@@ -843,6 +915,28 @@ function TablesAndBookingsContent({
                     <h3 className="font-display text-xl font-extrabold">
                       {selectedTable.label} ({selectedTable.capacity} Orang)
                     </h3>
+                    {selectedTable.status === "occupied" && selectedSummary?.session_id && (
+                      <div className="mt-1 flex flex-wrap items-center gap-2 text-xs font-bold">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 text-[#1F3A2B]">
+                          <Clock className="h-3 w-3 text-[#5D9668]" />
+                          Duduk {selectedSummary.elapsed_minutes} menit
+                        </span>
+                        {selectedSummary.net_unpaid_total > 0 ? (
+                          <span className="rounded-full bg-[#FCE4E4] px-2.5 py-0.5 text-[#DC2626]">
+                            Belum Bayar: {formatRp(selectedSummary.net_unpaid_total)}
+                          </span>
+                        ) : (
+                          <span className="rounded-full bg-[#CCFBF1] px-2.5 py-0.5 text-[#0F766E]">
+                            Terisi • Sudah Lunas (Tunggu Tamu Pulang)
+                          </span>
+                        )}
+                        {selectedSummary.dp_credit > 0 && (
+                          <span className="rounded-full bg-[#E3F0FB] px-2.5 py-0.5 text-[#1D4ED8]">
+                            DP Web: {formatRp(selectedSummary.dp_credit)}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
                   <button onClick={() => setSelectedTableId(null)}>
                     <X className="h-5 w-5 text-[#5C7265]" />
@@ -863,6 +957,37 @@ function TablesAndBookingsContent({
                 )}
 
                 <div className="mt-4 flex flex-wrap gap-2">
+                  {selectedTable.status === "cleaning" && (
+                    <button
+                      onClick={() => handleMarkTableClean(selectedTable)}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#EA580C] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#C2410C]"
+                    >
+                      <Sparkles className="h-4 w-4" />
+                      Selesai Dibersihkan → Kosong
+                    </button>
+                  )}
+                  {selectedTable.status === "occupied" && selectedSummary?.session_id && (
+                    <>
+                      <button
+                        onClick={() =>
+                          handleReleaseOccupiedTable(selectedTable, selectedSummary, true)
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#EA580C] px-4 py-2 text-xs font-bold text-white"
+                      >
+                        <Sparkles className="h-4 w-4" />
+                        Tamu Pulang (Perlu Bersih)
+                      </button>
+                      <button
+                        onClick={() =>
+                          handleReleaseOccupiedTable(selectedTable, selectedSummary, false)
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#5D9668] px-4 py-2 text-xs font-bold text-white"
+                      >
+                        <CheckCircle2 className="h-4 w-4" />
+                        Kosongkan Langsung
+                      </button>
+                    </>
+                  )}
                   {bookingForSelectedTable &&
                     bookingForSelectedTable.status !== "checked_in" && (
                       <button
@@ -900,7 +1025,8 @@ function TablesAndBookingsContent({
                   )}
                 </div>
               </div>
-            )}
+              );
+            })()}
           </section>
         </div>
       )}

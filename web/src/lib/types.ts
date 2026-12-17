@@ -1,5 +1,5 @@
 export type KitchenStation = "bar" | "hot_kitchen" | "pastry";
-export type TableStatus = "available" | "occupied" | "reserved" | "preorder_ready";
+export type TableStatus = "available" | "occupied" | "reserved" | "preorder_ready" | "cleaning";
 export type OrderStatus = "received" | "preparing" | "ready" | "served" | "cancelled" | "refunded";
 export type PaymentStatus = "pending" | "paid" | "failed" | "expired" | "refunded";
 export type BookingStatus = "pending_payment" | "confirmed" | "checked_in" | "completed" | "cancelled" | "expired";
@@ -118,11 +118,26 @@ export interface FloorLandmark {
   rotation: number;
 }
 
+export interface TableLiveSummary {
+  table_id: string;
+  session_id?: string | null;
+  opened_at?: string | null;
+  elapsed_minutes: number;
+  unpaid_total: number;
+  paid_total: number;
+  dp_credit: number;
+  net_unpaid_total: number;
+  all_orders_served: boolean;
+  overstay_warning: boolean;
+  booking_end_time?: string | null;
+}
+
 export interface BranchFloorLayoutResponse {
   branch_id: string;
   floors: string[];
   tables: CafeTable[];
   landmarks: FloorLandmark[];
+  live_summaries?: TableLiveSummary[];
 }
 
 export interface TableSession {
@@ -135,6 +150,8 @@ export interface TableSession {
   session_pin: string;
   guest_count: number;
   status: "active" | "closed";
+  booking_id?: string | null;
+  dp_credit?: number;
   opened_at: string;
   closed_at?: string | null;
 }
@@ -196,7 +213,13 @@ export interface TableActiveBillResponse {
   unpaid_service_charge: number;
   unpaid_tax: number;
   unpaid_total: number;
+  dp_credit: number;
+  net_unpaid_total: number;
   paid_total: number;
+  elapsed_minutes: number;
+  all_orders_served: boolean;
+  overstay_warning: boolean;
+  booking_end_time?: string | null;
 }
 
 export interface SettleTableSessionResponse {
@@ -205,10 +228,12 @@ export interface SettleTableSessionResponse {
   table_label: string;
   settled_order_ids: string[];
   combined_order: Order;
+  dp_credit_applied: number;
   total_paid: number;
   cash_received: number;
   change_amount: number;
   table_closed: boolean;
+  table_status: TableStatus;
   qris_payment?: Payment | null;
 }
 

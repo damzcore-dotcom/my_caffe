@@ -1,6 +1,6 @@
 use axum::{
     extract::{FromRequestParts, Path, State},
-    http::{header::AUTHORIZATION, request::Parts},
+    http::{header::AUTHORIZATION, request::Parts, HeaderMap},
     Json,
 };
 use chrono::{Duration, Utc};
@@ -1043,4 +1043,389 @@ pub async fn bootstrap_first_owner(
         token_type: "Bearer".to_string(),
         user: owner,
     }))
+}
+
+// =============================================================================
+// AUTHORIZED CAFE DEVICE PAIRING & LOCK (POS & KDS — works on Cloud + Dynamic IP!)
+// =============================================================================
+
+#[derive(Debug, Serialize)]
+pub struct AdminDeviceView {
+    pub id: Uuid,
+    pub branch_id: Option<Uuid>,
+    pub branch_name: Option<String>,
+    pub name: String,
+    pub scope: String,
+    pub device_fingerprint: String,
+    pub is_active: bool,
+    pub created_by: String,
+    pub created_at: chrono::DateTime<Utc>,
+    pub last_seen_at: chrono::DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct AdminDevicesOverviewResponse {
+    pub device_lock_enabled: bool,
+    pub local_only_pos_kds: bool,
+    pub devices: Vec<AdminDeviceView>,
+    pub active_pairing_codes: Vec<crate::models::DevicePairingCode>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreatePairingCodeRequest {
+    pub device_name: String,
+    pub scope: Option<String>, // "pos" | "kds" | "both"
+    pub branch_id: Option<Uuid>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PairDeviceRequest {
+    pub pairing_code: String,
+    pub device_fingerprint: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PairDeviceResponse {
+    pub ok: bool,
+    pub device_id: Uuid,
+    pub device_name: String,
+    pub scope: String,
+    pub device_token: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateDeviceLockPolicyRequest {
+    pub device_lock_enabled: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct VerifyDeviceResponse {
+    pub device_lock_enabled: bool,
+    pub authorized: bool,
+    pub device_name: Option<String>,
+    pub scope: Option<String>,
+}
+
+/// GET /admin/devices — List paired POS/KDS devices & active 1-time pairing codes
+pub async fn list_admin_devices(
+    claims: Claims,
+    State(state): State<AppState>,
+) -> AppResult<Json<AdminDevicesOverviewResponse>> {
+    ensure_roles(&claims, &[RoleCode::Owner, RoleCode::BranchManager])?;
+    let tenant_id = claims
+        .tenant_id
+        .ok_or_else(|| AppError::Forbidden("Tenant tidak ditemukan".into()))?;
+
+    let now = Utc::now();
+    let store = state.store.read().await;
+    let devices: Vec<AdminDeviceView> = store
+        .authorized_devices
+        .iter()
+        .filter(|d| d.tenant_id == tenant_id)
+        .map(|d| {
+            let branch_name = d.branch_id.and_then(|bid| {
+                store
+                    .branches
+                    .iter()
+                    .find(|b| b.id == bid)
+                    .map(|b| b.name.clone())
+            });
+            AdminDeviceView {
+                id: d.id,
+                branch_id: d.branch_id,
+                branch_name,
+                name: d.name.clone(),
+                scope: d.scope.clone(),
+                device_fingerprint: d.device_fingerprint.clone(),
+                is_active: d.is_active,
+                created_by: d.created_by.clone(),
+                created_at: d.created_at,
+                last_seen_at: d.last_seen_at,
+            }
+        })
+        .collect();
+
+    let active_pairing_codes: Vec<crate::models::DevicePairingCode> = store
+        .device_pairing_codes
+        .iter()
+        .filter(|c| c.tenant_id == tenant_id && !c.used && c.expires_at > now)
+        .cloned()
+        .collect();
+
+    Ok(Json(AdminDevicesOverviewResponse {
+        device_lock_enabled: store.network_security.device_lock_enabled,
+        local_only_pos_kds: store.network_security.local_only_pos_kds,
+        devices,
+        active_pairing_codes,
+    }))
+}
+
+/// POST /admin/devices/pairing-code — Generate a 1-time 15-minute pairing code for a POS tablet/PC or KDS screen
+pub async fn create_device_pairing_code(
+    claims: Claims,
+    State(state): State<AppState>,
+    Json(payload): Json<CreatePairingCodeRequest>,
+) -> AppResult<Json<crate::models::DevicePairingCode>> {
+    ensure_roles(&claims, &[RoleCode::Owner, RoleCode::BranchManager])?;
+    let tenant_id = claims
+        .tenant_id
+        .ok_or_else(|| AppError::Forbidden("Tenant tidak ditemukan".into()))?;
+
+    let device_name = payload.device_name.trim().to_string();
+    if device_name.is_empty() {
+        return Err(AppError::BadRequest(
+            "Nama perangkat wajib diisi (mis. Tablet Kasir Utama / Layar Dapur 1)".into(),
+        ));
+    }
+
+    let scope = match payload
+        .scope
+        .as_deref()
+        .unwrap_or("both")
+        .trim()
+        .to_lowercase()
+        .as_str()
+    {
+        "pos" => "pos".to_string(),
+        "kds" => "kds".to_string(),
+        _ => "both".to_string(),
+    };
+
+    let raw = Uuid::new_v4().to_string().replace('-', "").to_uppercase();
+    let code = format!("PAIR-{}-{}", &raw[0..4], &raw[4..8]);
+    let now = Utc::now();
+
+    let pairing = crate::models::DevicePairingCode {
+        id: Uuid::new_v4(),
+        tenant_id,
+        branch_id: payload.branch_id.or(claims.branch_id),
+        code,
+        device_name: device_name.clone(),
+        scope: scope.clone(),
+        created_by: claims.full_name.clone(),
+        expires_at: now + Duration::minutes(15),
+        used: false,
+    };
+
+    let mut store = state.store.write().await;
+    store.device_pairing_codes.push(pairing.clone());
+    store.audit_logs.push(AuditLog {
+        id: Uuid::new_v4(),
+        tenant_id,
+        branch_id: pairing.branch_id,
+        actor_name: claims.full_name,
+        action: "device_pairing_code_created".into(),
+        entity_type: "device".into(),
+        entity_id: Some(pairing.id),
+        details: format!(
+            "Kode pairing 1× pakai dibuat untuk '{}' (Akses: {})",
+            device_name,
+            scope.to_uppercase()
+        ),
+        created_at: now,
+    });
+
+    Ok(Json(pairing))
+}
+
+/// POST /devices/pair — Redeem a 1-time pairing code on a cafe tablet/HP/PC to obtain a permanent Device Token
+pub async fn pair_cafe_device(
+    State(state): State<AppState>,
+    Json(payload): Json<PairDeviceRequest>,
+) -> AppResult<Json<PairDeviceResponse>> {
+    check_rate_limit(&state, "device:pair").await?;
+    let input_code = payload.pairing_code.trim().to_uppercase();
+    if input_code.is_empty() {
+        return Err(AppError::BadRequest("Kode pairing wajib diisi".into()));
+    }
+
+    let now = Utc::now();
+    let mut store = state.store.write().await;
+
+    let code_idx = store
+        .device_pairing_codes
+        .iter()
+        .position(|c| !c.used && c.expires_at > now && c.code.eq_ignore_ascii_case(&input_code));
+
+    let Some(idx) = code_idx else {
+        drop(store);
+        record_failed_attempt(&state, "device:pair").await;
+        return Err(AppError::Unauthorized(
+            "Kode pairing tidak valid, sudah terpakai, atau telah kedaluwarsa (15 menit). Minta kode baru ke Owner.".into(),
+        ));
+    };
+
+    store.device_pairing_codes[idx].used = true;
+    let code_entry = store.device_pairing_codes[idx].clone();
+
+    let raw_token = format!(
+        "dev_{}{}",
+        Uuid::new_v4().to_string().replace('-', ""),
+        Uuid::new_v4().to_string().replace('-', "")
+    );
+    let token_salt = format!("dev-{}", Uuid::new_v4());
+    let token_hash = hash_secret(&raw_token, &token_salt);
+
+    let fp = payload
+        .device_fingerprint
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.chars().take(120).collect::<String>())
+        .unwrap_or_else(|| "Perangkat Kasir / Dapur".into());
+
+    let device = crate::models::AuthorizedDevice {
+        id: Uuid::new_v4(),
+        tenant_id: code_entry.tenant_id,
+        branch_id: code_entry.branch_id,
+        name: code_entry.device_name.clone(),
+        scope: code_entry.scope.clone(),
+        token_hash,
+        device_fingerprint: fp,
+        is_active: true,
+        created_by: code_entry.created_by.clone(),
+        created_at: now,
+        last_seen_at: now,
+    };
+
+    store.authorized_devices.push(device.clone());
+    store.audit_logs.push(AuditLog {
+        id: Uuid::new_v4(),
+        tenant_id: device.tenant_id,
+        branch_id: device.branch_id,
+        actor_name: device.created_by.clone(),
+        action: "device_paired".into(),
+        entity_type: "device".into(),
+        entity_id: Some(device.id),
+        details: format!(
+            "Perangkat '{}' ({}) berhasil dipasangkan & diotorisasi",
+            device.name,
+            device.scope.to_uppercase()
+        ),
+        created_at: now,
+    });
+    drop(store);
+
+    clear_failed_attempts(&state, "device:pair").await;
+
+    Ok(Json(PairDeviceResponse {
+        ok: true,
+        device_id: device.id,
+        device_name: device.name,
+        scope: device.scope,
+        device_token: raw_token,
+    }))
+}
+
+/// GET /devices/verify — Check if the current browser/tablet has a valid Authorized Cafe Device token
+pub async fn verify_cafe_device(
+    headers: HeaderMap,
+    State(state): State<AppState>,
+) -> AppResult<Json<VerifyDeviceResponse>> {
+    let provided = headers
+        .get("x-device-token")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .unwrap_or("");
+
+    let mut store = state.store.write().await;
+    let lock_enabled = store.network_security.device_lock_enabled;
+
+    if !provided.is_empty() {
+        if let Some(dev) = store
+            .authorized_devices
+            .iter_mut()
+            .find(|d| d.is_active && verify_secret(provided, &d.token_hash))
+        {
+            dev.last_seen_at = Utc::now();
+            return Ok(Json(VerifyDeviceResponse {
+                device_lock_enabled: lock_enabled,
+                authorized: true,
+                device_name: Some(dev.name.clone()),
+                scope: Some(dev.scope.clone()),
+            }));
+        }
+    }
+
+    Ok(Json(VerifyDeviceResponse {
+        device_lock_enabled: lock_enabled,
+        authorized: !lock_enabled,
+        device_name: None,
+        scope: None,
+    }))
+}
+
+/// PATCH /admin/devices/policy — Enable or disable strict Authorized Device Lock for POS & KDS
+pub async fn update_device_lock_policy(
+    claims: Claims,
+    State(state): State<AppState>,
+    Json(payload): Json<UpdateDeviceLockPolicyRequest>,
+) -> AppResult<Json<serde_json::Value>> {
+    ensure_roles(&claims, &[RoleCode::Owner])?;
+    let tenant_id = claims
+        .tenant_id
+        .ok_or_else(|| AppError::Forbidden("Tenant tidak ditemukan".into()))?;
+
+    let mut store = state.store.write().await;
+    store.network_security.device_lock_enabled = payload.device_lock_enabled;
+    store.audit_logs.push(AuditLog {
+        id: Uuid::new_v4(),
+        tenant_id,
+        branch_id: None,
+        actor_name: claims.full_name,
+        action: "device_lock_policy_updated".into(),
+        entity_type: "security".into(),
+        entity_id: None,
+        details: format!(
+            "Kunci Perangkat Terdaftar (POS/KDS) diubah menjadi: {}",
+            if payload.device_lock_enabled {
+                "AKTIF"
+            } else {
+                "NONAKTIF"
+            }
+        ),
+        created_at: Utc::now(),
+    });
+
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "device_lock_enabled": payload.device_lock_enabled
+    })))
+}
+
+/// DELETE /admin/devices/{device_id} — Immediately revoke a lost, stolen, or retired tablet/PC
+pub async fn revoke_admin_device(
+    claims: Claims,
+    Path(device_id): Path<Uuid>,
+    State(state): State<AppState>,
+) -> AppResult<Json<serde_json::Value>> {
+    ensure_roles(&claims, &[RoleCode::Owner, RoleCode::BranchManager])?;
+    let tenant_id = claims
+        .tenant_id
+        .ok_or_else(|| AppError::Forbidden("Tenant tidak ditemukan".into()))?;
+
+    let mut store = state.store.write().await;
+    let idx = store
+        .authorized_devices
+        .iter()
+        .position(|d| d.id == device_id && d.tenant_id == tenant_id)
+        .ok_or_else(|| AppError::NotFound("Perangkat tidak ditemukan".into()))?;
+
+    let removed = store.authorized_devices.remove(idx);
+    store.audit_logs.push(AuditLog {
+        id: Uuid::new_v4(),
+        tenant_id,
+        branch_id: removed.branch_id,
+        actor_name: claims.full_name,
+        action: "device_revoked".into(),
+        entity_type: "device".into(),
+        entity_id: Some(removed.id),
+        details: format!("Akses perangkat '{}' dicabut (revoked)", removed.name),
+        created_at: Utc::now(),
+    });
+
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "revoked_id": removed.id
+    })))
 }

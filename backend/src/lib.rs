@@ -104,11 +104,42 @@ async fn local_network_guard_middleware(
     let is_dashboard_admin = path.starts_with("/admin/") || path.starts_with("/dashboard/");
 
     if is_pos_kds || is_dashboard_admin {
-        let sec = state.store.read().await.network_security.clone();
-        let should_enforce = (is_pos_kds && sec.local_only_pos_kds)
+        let provided_dev_token = req
+            .headers()
+            .get("x-device-token")
+            .and_then(|v| v.to_str().ok())
+            .map(str::trim)
+            .unwrap_or("")
+            .to_string();
+
+        let (sec, has_valid_device) = {
+            let store = state.store.read().await;
+            let valid_dev = !provided_dev_token.is_empty()
+                && store.authorized_devices.iter().any(|d| {
+                    d.is_active && auth::verify_secret(&provided_dev_token, &d.token_hash)
+                });
+            (store.network_security.clone(), valid_dev)
+        };
+
+        // 1. Authorized Cafe Device Lock (works on Cloud Hosting + Dynamic ISP IP!)
+        if is_pos_kds && sec.device_lock_enabled && !has_valid_device {
+            return (
+                StatusCode::FORBIDDEN,
+                Json(serde_json::json!({
+                    "error": {
+                        "code": "DEVICE_NOT_AUTHORIZED",
+                        "message": "Perangkat ini belum didaftarkan oleh Owner/Manajer untuk mengakses Kasir POS atau Layar Dapur (KDS). Masukkan Kode Pairing 1× pakai terlebih dahulu."
+                    }
+                })),
+            )
+                .into_response();
+        }
+
+        // 2. Local Network Guard (automatically bypassed for paired Authorized Cafe Devices on POS/KDS!)
+        let should_enforce_ip = (is_pos_kds && sec.local_only_pos_kds && !has_valid_device)
             || (is_dashboard_admin && sec.block_dashboard_from_public);
 
-        if should_enforce {
+        if should_enforce_ip {
             let client_ip = extract_client_ip(&req);
             if !is_private_or_local_ip(&client_ip, &sec.allowed_staff_ips) {
                 return (
@@ -117,7 +148,7 @@ async fn local_network_guard_middleware(
                         "error": {
                             "code": "LOCAL_NETWORK_ONLY",
                             "message": format!(
-                                "Akses Kasir POS / Layar Dapur (KDS) dikunci khusus jaringan lokal kafe! IP publik Anda ({}) ditolak demi keamanan.",
+                                "Akses Kasir POS / Layar Dapur (KDS) dikunci khusus jaringan lokal kafe atau perangkat terdaftar! IP publik Anda ({}) ditolak demi keamanan.",
                                 client_ip
                             )
                         }
@@ -182,6 +213,7 @@ pub fn build_router(state: AppState) -> Router {
             header::CONTENT_TYPE,
             header::ACCEPT,
             header::HeaderName::from_static("x-signature"),
+            header::HeaderName::from_static("x-device-token"),
         ])
         .expose_headers([header::CONTENT_TYPE]);
 
@@ -202,6 +234,22 @@ pub fn build_router(state: AppState) -> Router {
             "/admin/users/{user_id}",
             patch(auth::update_admin_user).delete(auth::delete_admin_user),
         )
+        // Authorized Cafe Device Pairing & Lock (POS/KDS works securely on Cloud + Dynamic IP!)
+        .route("/admin/devices", get(auth::list_admin_devices))
+        .route(
+            "/admin/devices/pairing-code",
+            post(auth::create_device_pairing_code),
+        )
+        .route(
+            "/admin/devices/policy",
+            patch(auth::update_device_lock_policy),
+        )
+        .route(
+            "/admin/devices/{device_id}",
+            axum::routing::delete(auth::revoke_admin_device),
+        )
+        .route("/devices/pair", post(auth::pair_cafe_device))
+        .route("/devices/verify", get(auth::verify_cafe_device))
         // Tenant & Public Website
         .route("/tenants/me", get(tenant::get_my_tenant))
         .route(
@@ -368,8 +416,9 @@ pub fn build_router(state: AppState) -> Router {
             "/branches/{branch_id}/shifts/close",
             post(stock::close_current_shift),
         )
-        // Owner Multi-Branch Dashboard
+        // Owner Multi-Branch Dashboard & Executive Reports (PDF/Excel)
         .route("/dashboard/summary", get(report::get_dashboard_summary))
+        .route("/admin/reports", get(report::get_admin_reports))
         // WebSocket real-time per branch
         .route("/ws/branches/{branch_id}", get(ws::branch_ws_handler))
         .layer(middleware::from_fn_with_state(
@@ -1537,5 +1586,160 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(public_menu.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn test_device_pairing_lock_and_executive_reports() {
+        let (app, _) = test_app();
+        let token = login_as_owner(&app).await;
+        let auth_hdr = format!("Bearer {}", token);
+
+        // 1. Owner generates 1-time pairing code for a POS tablet
+        let code_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/admin/devices/pairing-code")
+                    .header("authorization", &auth_hdr)
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({
+                            "device_name": "Tablet Kasir Utama",
+                            "scope": "both",
+                            "branch_id": BRANCH_KEMANG
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(code_res.status(), StatusCode::OK);
+        let pairing_code = read_json(code_res).await["code"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        // 2. Tablet redeems pairing code -> receives permanent device_token
+        let pair_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/devices/pair")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({
+                            "pairing_code": pairing_code,
+                            "device_fingerprint": "iPad Safari 17"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(pair_res.status(), StatusCode::OK);
+        let pair_json = read_json(pair_res).await;
+        let dev_id = pair_json["device_id"].as_str().unwrap().to_string();
+        let dev_token = pair_json["device_token"].as_str().unwrap().to_string();
+
+        // 3. Owner enables strict Device Lock
+        let pol_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("PATCH")
+                    .uri("/admin/devices/policy")
+                    .header("authorization", &auth_hdr)
+                    .header("content-type", "application/json")
+                    .body(Body::from(json!({"device_lock_enabled": true}).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(pol_res.status(), StatusCode::OK);
+
+        // 4. Unpaired device calling KDS orders is BLOCKED (403)
+        let unauth_dev = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/branches/{}/orders", BRANCH_KEMANG))
+                    .header("authorization", &auth_hdr)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(unauth_dev.status(), StatusCode::FORBIDDEN);
+
+        // 5. Paired tablet succeeds (200) EVEN from a dynamic ISP public IP!
+        let paired_req = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/branches/{}/orders", BRANCH_KEMANG))
+                    .header("authorization", &auth_hdr)
+                    .header("x-device-token", &dev_token)
+                    .header("x-forwarded-for", "114.122.45.89")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(paired_req.status(), StatusCode::OK);
+
+        // 6. Owner revokes tablet -> immediately blocked (403)
+        let rev_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("DELETE")
+                    .uri(format!("/admin/devices/{}", dev_id))
+                    .header("authorization", &auth_hdr)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(rev_res.status(), StatusCode::OK);
+
+        let after_rev = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/branches/{}/orders", BRANCH_KEMANG))
+                    .header("authorization", &auth_hdr)
+                    .header("x-device-token", &dev_token)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(after_rev.status(), StatusCode::FORBIDDEN);
+
+        // 7. Executive Reports endpoint returns KPIs, branches, menus & transactions
+        let rep_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/admin/reports?period=today")
+                    .header("authorization", &auth_hdr)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(rep_res.status(), StatusCode::OK);
+        let rep = read_json(rep_res).await;
+        assert!(rep["net_sales"].as_i64().unwrap() > 0);
+        assert!(!rep["menu_sales"].as_array().unwrap().is_empty());
+        assert!(!rep["branches"].as_array().unwrap().is_empty());
     }
 }

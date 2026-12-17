@@ -1,4 +1,5 @@
 import { getStoredSession } from "@/lib/auth";
+import { getDeviceToken } from "@/lib/device";
 
 export const API_BASE =
   process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8080";
@@ -14,10 +15,16 @@ export async function apiFetch<T>(
   path: string,
   options?: RequestInit
 ): Promise<T> {
+  const deviceToken = getDeviceToken();
+  const deviceHeader: Record<string, string> = deviceToken
+    ? { "X-Device-Token": deviceToken }
+    : {};
+
   const res = await fetch(`${API_BASE}${path}`, {
     ...options,
     headers: {
       "Content-Type": "application/json",
+      ...deviceHeader,
       ...(options?.headers || {}),
     },
     cache: "no-store",

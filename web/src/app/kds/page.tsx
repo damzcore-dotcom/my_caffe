@@ -41,25 +41,28 @@ import type {
   PublicMenuItem,
 } from "@/lib/types";
 import { StaffGuard } from "@/components/StaffGuard";
+import { DeviceGate } from "@/components/DeviceGate";
 
 export default function KitchenDisplaySystemPage() {
   return (
-    <StaffGuard
-      allowedRoles={["kitchen", "branch_manager", "owner"]}
-      areaName="Layar Dapur (KDS)"
-    >
-      {(session, logout) => (
-        <KitchenDisplayContent
-          staffName={session.user.full_name}
-          canOpenDashboard={
-            session.user.role === "owner" ||
-            session.user.role === "branch_manager" ||
-            session.user.role === "super_admin"
-          }
-          onLogout={logout}
-        />
-      )}
-    </StaffGuard>
+    <DeviceGate requiredScope="kds" areaLabel="Layar Dapur (KDS)">
+      <StaffGuard
+        allowedRoles={["kitchen", "branch_manager", "owner"]}
+        areaName="Layar Dapur (KDS)"
+      >
+        {(session, logout) => (
+          <KitchenDisplayContent
+            staffName={session.user.full_name}
+            canOpenDashboard={
+              session.user.role === "owner" ||
+              session.user.role === "branch_manager" ||
+              session.user.role === "super_admin"
+            }
+            onLogout={logout}
+          />
+        )}
+      </StaffGuard>
+    </DeviceGate>
   );
 }
 

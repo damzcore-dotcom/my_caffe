@@ -59,6 +59,7 @@ import type {
 } from "@/lib/types";
 import { QrisModal } from "@/components/QrisModal";
 import { StaffGuard } from "@/components/StaffGuard";
+import { DeviceGate } from "@/components/DeviceGate";
 import {
   DEFAULT_RECEIPT_CONFIG,
   printThermalReceiptDirect,
@@ -75,22 +76,24 @@ interface PosCartItem {
 
 export default function CashierPosPage() {
   return (
-    <StaffGuard
-      allowedRoles={["cashier", "branch_manager", "owner"]}
-      areaName="Kasir / POS"
-    >
-      {(session, logout) => (
-        <CashierPosContent
-          staffName={session.user.full_name}
-          canOpenDashboard={
-            session.user.role === "owner" ||
-            session.user.role === "branch_manager" ||
-            session.user.role === "super_admin"
-          }
-          onLogout={logout}
-        />
-      )}
-    </StaffGuard>
+    <DeviceGate requiredScope="pos" areaLabel="Kasir (POS)">
+      <StaffGuard
+        allowedRoles={["cashier", "branch_manager", "owner"]}
+        areaName="Kasir / POS"
+      >
+        {(session, logout) => (
+          <CashierPosContent
+            staffName={session.user.full_name}
+            canOpenDashboard={
+              session.user.role === "owner" ||
+              session.user.role === "branch_manager" ||
+              session.user.role === "super_admin"
+            }
+            onLogout={logout}
+          />
+        )}
+      </StaffGuard>
+    </DeviceGate>
   );
 }
 
@@ -139,6 +142,7 @@ function CashierPosContent({
   const [tableBill, setTableBill] = useState<TableActiveBillResponse | null>(null);
   const [loadingBill, setLoadingBill] = useState<boolean>(false);
   const [rightPanelTab, setRightPanelTab] = useState<"cart" | "bill">("cart");
+  const [mobileCartOpen, setMobileCartOpen] = useState<boolean>(false);
   const [showPromoInput, setShowPromoInput] = useState<boolean>(false);
   const [settleBillMode, setSettleBillMode] = useState<"cash" | "qris" | null>(null);
   const [settleCashTendered, setSettleCashTendered] = useState<number>(0);
@@ -754,25 +758,25 @@ function CashierPosContent({
 
   return (
     <div className="flex min-h-screen flex-col overflow-x-hidden bg-[#FDFCF6] pb-20 text-[#1F3A2B] lg:h-screen lg:overflow-hidden lg:pb-0">
-      {/* Vibrant Matcha Header */}
-      <header className="shrink-0 bg-[#5D9668] px-4 py-2.5 text-white shadow-sm">
-        <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-[#477A52] shadow-xs">
+      {/* Vibrant Matcha Header (Compact & Responsive for PC, Tablet & Smartphone) */}
+      <header className="shrink-0 bg-[#5D9668] px-3 py-2 text-white shadow-sm sm:px-4 sm:py-2.5">
+        <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-2 sm:gap-3">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-[#477A52] shadow-xs sm:h-10 sm:w-10">
               <Coffee className="h-5 w-5" />
             </div>
-            <div>
-              <p className="font-display text-base font-extrabold leading-tight">
-                POS Kasir — Pendopo Coffee Purwakarta
+            <div className="min-w-0">
+              <p className="font-display truncate text-sm font-extrabold leading-tight sm:text-base">
+                POS Kasir — Pendopo Coffee
               </p>
-              <div className="flex items-center gap-2 text-[11px] text-[#E5F3E7]">
+              <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-[#E5F3E7] sm:text-[11px]">
                 <span className="inline-flex items-center gap-1">
                   <UserCheck className="h-3 w-3" />
-                  Kasir: <strong className="text-white">{staffName || shift?.cashier_name}</strong>
+                  <strong className="text-white">{staffName || shift?.cashier_name}</strong>
                 </span>
                 <span>•</span>
                 <span className="tabular-nums">
-                  Kas Laci:{" "}
+                  Kas:{" "}
                   <strong className="rounded bg-[#FEF5D4] px-1.5 py-0.5 text-[#1F3A2B]">
                     {formatRp(shift?.expected_cash || 2845000)}
                   </strong>
@@ -781,65 +785,67 @@ function CashierPosContent({
             </div>
           </div>
 
-          <div className="flex items-center gap-1 rounded-xl bg-[#477A52] p-1 text-xs font-bold">
-            {[
-              { id: "dine_in", label: "Dine-In" },
-              { id: "takeaway", label: "Takeaway" },
-              { id: "booking_preorder", label: "Booking" },
-            ].map((m) => (
-              <button
-                key={m.id}
-                onClick={() => {
-                  const nextMode = m.id as "dine_in" | "takeaway" | "booking_preorder";
-                  setMode(nextMode);
-                  if (nextMode !== "takeaway" && !selectedTableId) {
-                    setTablePickerOpen(true);
-                  } else if (nextMode === "takeaway") {
-                    setTablePickerOpen(false);
-                  }
-                }}
-                className={`rounded-lg px-3.5 py-1.5 transition ${
-                  mode === m.id
-                    ? "bg-[#EE6C4D] text-white shadow-2xs"
-                    : "text-[#E5F3E7] hover:text-white"
-                }`}
-              >
-                {m.label}
-              </button>
-            ))}
+          <div className="order-3 flex w-full items-center justify-between gap-2 sm:order-2 sm:w-auto">
+            <div className="flex flex-1 items-center gap-1 rounded-xl bg-[#477A52] p-1 text-xs font-bold sm:flex-initial">
+              {[
+                { id: "dine_in", label: "Dine-In" },
+                { id: "takeaway", label: "Takeaway" },
+                { id: "booking_preorder", label: "Booking" },
+              ].map((m) => (
+                <button
+                  key={m.id}
+                  onClick={() => {
+                    const nextMode = m.id as "dine_in" | "takeaway" | "booking_preorder";
+                    setMode(nextMode);
+                    if (nextMode !== "takeaway" && !selectedTableId) {
+                      setTablePickerOpen(true);
+                    } else if (nextMode === "takeaway") {
+                      setTablePickerOpen(false);
+                    }
+                  }}
+                  className={`flex-1 rounded-lg px-2.5 py-1.5 transition sm:flex-initial sm:px-3.5 ${
+                    mode === m.id
+                      ? "bg-[#EE6C4D] text-white shadow-2xs"
+                      : "text-[#E5F3E7] hover:text-white"
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="order-2 flex items-center gap-1.5 sm:order-3 sm:gap-2">
             <Link
               href="/display"
               target="_blank"
               title="Buka Layar Display Menu TV untuk Pelanggan di Layar Terpisah"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-2 text-xs font-bold text-white hover:bg-white/25"
+              className="hidden items-center gap-1.5 rounded-xl bg-white/15 px-3 py-2 text-xs font-bold text-white hover:bg-white/25 md:inline-flex"
             >
               <Monitor className="h-3.5 w-3.5 text-[#FEF5D4]" />
-              <span className="hidden sm:inline">Display TV</span>
+              <span>Display TV</span>
             </Link>
             {canOpenDashboard && (
               <Link
                 href="/dashboard"
-                className="inline-flex items-center gap-1.5 rounded-xl bg-white/20 px-3 py-2 text-xs font-bold text-white hover:bg-white/30"
+                className="inline-flex items-center gap-1 rounded-xl bg-white/20 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-white/30 sm:px-3 sm:py-2"
               >
                 <LayoutDashboard className="h-3.5 w-3.5" />
-                Dashboard
+                <span className="hidden sm:inline">Dashboard</span>
               </Link>
             )}
             <button
               onClick={() => setCloseShiftModal(true)}
-              className="rounded-xl bg-[#FEF5D4] px-3.5 py-2 text-xs font-bold text-[#92400E] hover:brightness-95"
+              className="rounded-xl bg-[#FEF5D4] px-2.5 py-1.5 text-[11px] font-bold text-[#92400E] hover:brightness-95 sm:px-3.5 sm:py-2 sm:text-xs"
             >
-              Tutup Shift
+              Shift
             </button>
             <button
               onClick={onLogout}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#FCE4E4] px-3.5 py-2 text-xs font-bold text-[#DC2626] hover:brightness-95"
+              className="inline-flex items-center gap-1 rounded-xl bg-[#FCE4E4] px-2.5 py-1.5 text-[11px] font-bold text-[#DC2626] hover:brightness-95 sm:px-3.5 sm:py-2 sm:text-xs"
             >
               <LogOut className="h-3.5 w-3.5" />
-              Keluar
+              <span className="hidden sm:inline">Keluar</span>
             </button>
           </div>
         </div>
@@ -1048,11 +1054,37 @@ function CashierPosContent({
           </div>
         </section>
 
-        {/* Right Panel: Spacious Non-Overlapping 2-Tab POS Panel (Order Baru | Open Bill) */}
+        {/* Right Panel: Side-by-Side on Desktop (lg:) + Native Slide-Up Bottom Sheet on Tablet & HP (<1024px) */}
+        <div
+          className={
+            mobileCartOpen
+              ? "fixed inset-0 z-40 flex flex-col justify-end bg-[#1F3A2B]/65 backdrop-blur-xs lg:static lg:inset-auto lg:z-auto lg:col-span-4 lg:block lg:h-full lg:min-h-0 lg:bg-transparent lg:backdrop-blur-none"
+              : "hidden lg:col-span-4 lg:block lg:h-full lg:min-h-0"
+          }
+          onClick={() => {
+            if (mobileCartOpen) setMobileCartOpen(false);
+          }}
+        >
         <aside
           id="pos-cart-panel"
-          className="flex flex-col rounded-2xl border-2 border-[#B8DABF] bg-white p-3.5 shadow-sm lg:col-span-4 lg:h-full lg:min-h-0 lg:overflow-hidden"
+          onClick={(e) => e.stopPropagation()}
+          className="flex max-h-[88vh] w-full flex-col rounded-t-3xl border-2 border-[#B8DABF] bg-white p-3.5 shadow-2xl lg:h-full lg:max-h-none lg:min-h-0 lg:overflow-hidden lg:rounded-2xl lg:shadow-sm"
         >
+          {/* Tablet & HP Bottom Sheet Handle + Close Button */}
+          <div className="mb-2 flex items-center justify-between border-b border-[#DCE7DD] pb-2 lg:hidden">
+            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#477A52]">
+              <ShoppingBag className="h-4 w-4" />
+              Keranjang &amp; Pembayaran
+            </span>
+            <button
+              type="button"
+              onClick={() => setMobileCartOpen(false)}
+              className="inline-flex items-center gap-1 rounded-xl bg-[#E5F3E7] px-3 py-1.5 text-xs font-extrabold text-[#1F3A2B]"
+            >
+              <X className="h-3.5 w-3.5" />
+              Kembali ke Menu
+            </button>
+          </div>
           {/* Compact Single-Row Table Header */}
           <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#DCE7DD] pb-2.5">
             <div className="min-w-0 flex-1">
@@ -1560,7 +1592,7 @@ function CashierPosContent({
                   <button
                     disabled={!lastReceipt}
                     onClick={() =>
-                      lastReceipt && setReceiptData({ ...lastReceipt, autoPrint: true })
+                      lastReceipt && setReceiptData({ ...lastReceipt, autoPrint: false })
                     }
                     className="inline-flex items-center justify-center gap-1 rounded-lg border border-[#DCE7DD] bg-[#FDFCF6] py-1.5 text-[#1F3A2B] disabled:opacity-40"
                   >
@@ -1572,6 +1604,7 @@ function CashierPosContent({
             </>
           )}
         </aside>
+        </div>
       </div>
 
       {/* MODAL 1: MANDATORY TABLE-FIRST PICKER (VISUAL FLOOR PLAN MAP + CARD LIST) */}
@@ -2353,37 +2386,56 @@ function CashierPosContent({
         />
       )}
 
-      {/* Mobile Sticky Bottom Cart Jump Bar */}
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t-2 border-[#477A52] bg-[#5D9668] px-4 py-3 text-white shadow-2xl lg:hidden">
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <p className="text-[11px] font-semibold text-[#E5F3E7]">
-              {needsTable
-                ? selectedTable?.label || "Belum pilih meja"
-                : "Take Away"}{" "}
-              •{" "}
-              {cart.length > 0
-                ? `${cart.reduce((s, c) => s + c.quantity, 0)} item baru`
-                : tableBill && tableBill.unpaid_total > 0
-                ? `Open Bill (${tableBill.unpaid_orders_count} order)`
-                : "0 item"}
-            </p>
-            <p className="tabular-nums text-base font-extrabold">
+      {/* Tablet & Smartphone Sticky Bottom Bar — 1-Tap Switch Table + Slide-Up Cart Drawer */}
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t-2 border-[#477A52] bg-[#5D9668] px-3 py-2.5 text-white shadow-2xl lg:hidden">
+        <div className="mx-auto flex max-w-3xl items-center justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#E5F3E7]">
+              {needsTable && (
+                <button
+                  type="button"
+                  onClick={() => setTablePickerOpen(true)}
+                  className="inline-flex items-center gap-1 rounded-lg bg-white/15 px-2 py-0.5 font-extrabold text-white active:scale-95"
+                >
+                  <MapPin className="h-3 w-3 text-[#FEF5D4]" />
+                  {selectedTable?.label || "Pilih Meja"}
+                </button>
+              )}
+              {!needsTable && <span>Take Away</span>}
+              <span>•</span>
+              <span className="truncate">
+                {cart.length > 0
+                  ? `${cart.reduce((s, c) => s + c.quantity, 0)} item`
+                  : tableBill && tableBill.unpaid_total > 0
+                  ? `Open Bill (${tableBill.unpaid_orders_count})`
+                  : "0 item"}
+              </span>
+            </div>
+            <p className="tabular-nums mt-0.5 text-base font-extrabold leading-tight">
               {cart.length > 0
                 ? formatRp(grandTotal)
-                : tableBill && tableBill.unpaid_total > 0
-                ? formatRp(tableBill.unpaid_total)
+                : tableBill && tableBill.net_unpaid_total > 0
+                ? formatRp(tableBill.net_unpaid_total)
                 : formatRp(0)}
             </p>
           </div>
-          <a
-            href="#pos-cart-panel"
-            className="rounded-xl bg-[#EE6C4D] px-4 py-2.5 text-xs font-extrabold text-white shadow-xs"
+          <button
+            type="button"
+            onClick={() => {
+              if (cart.length === 0 && tableBill && tableBill.unpaid_orders_count > 0) {
+                setRightPanelTab("bill");
+              } else {
+                setRightPanelTab("cart");
+              }
+              setMobileCartOpen(true);
+            }}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#EE6C4D] px-4 py-3 text-xs font-extrabold text-white shadow-md active:scale-95"
           >
+            <ShoppingBag className="h-4 w-4" />
             {cart.length === 0 && tableBill && tableBill.unpaid_total > 0
-              ? "Lihat & Bayar Bill"
-              : "Lihat Keranjang & Bayar"}
-          </a>
+              ? "Bayar Bill"
+              : `Keranjang (${cart.reduce((s, c) => s + c.quantity, 0)})`}
+          </button>
         </div>
       </div>
 

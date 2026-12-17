@@ -289,6 +289,38 @@ pub struct NetworkSecurityConfig {
     pub block_dashboard_from_public: bool,
     /// Extra allowed static IPs or prefixes (e.g. "100.64." for Tailscale VPN or static office IP)
     pub allowed_staff_ips: Vec<String>,
+    /// When true, POS & KDS require a paired Authorized Cafe Device token (works even on Cloud + Dynamic ISP IP!)
+    #[serde(default)]
+    pub device_lock_enabled: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct AuthorizedDevice {
+    pub id: Uuid,
+    pub tenant_id: Uuid,
+    pub branch_id: Option<Uuid>,
+    pub name: String,
+    pub scope: String, // "pos" | "kds" | "both"
+    #[serde(skip_serializing)]
+    pub token_hash: String,
+    pub device_fingerprint: String,
+    pub is_active: bool,
+    pub created_by: String,
+    pub created_at: DateTime<Utc>,
+    pub last_seen_at: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct DevicePairingCode {
+    pub id: Uuid,
+    pub tenant_id: Uuid,
+    pub branch_id: Option<Uuid>,
+    pub code: String,
+    pub device_name: String,
+    pub scope: String, // "pos" | "kds" | "both"
+    pub created_by: String,
+    pub expires_at: DateTime<Utc>,
+    pub used: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

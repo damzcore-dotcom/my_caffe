@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  BarChart3,
   ChefHat,
   Coffee,
   CreditCard,
@@ -17,6 +18,7 @@ import {
   Palette,
   Receipt,
   Settings,
+  Smartphone,
   Sparkles,
   Users,
   UtensilsCrossed,
@@ -38,6 +40,7 @@ const NAV_GROUPS = [
     group: "Utama",
     items: [
       { href: "/dashboard", label: "Ringkasan Owner", icon: LayoutDashboard },
+      { href: "/dashboard/reports", label: "Laporan & Export", icon: BarChart3 },
       { href: "/dashboard/tables", label: "Denah & Layout Meja", icon: MapPin },
     ],
   },
@@ -54,6 +57,7 @@ const NAV_GROUPS = [
     group: "Konfigurasi",
     items: [
       { href: "/dashboard/users", label: "Pengaturan User & Staf", icon: Users },
+      { href: "/dashboard/devices", label: "Kunci Perangkat POS/KDS", icon: Smartphone },
       { href: "/dashboard/receipt", label: "Tampilan Struk", icon: Receipt },
       { href: "/dashboard/settings", label: "Pengaturan & Payment", icon: Settings },
     ],

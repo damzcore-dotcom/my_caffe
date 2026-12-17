@@ -125,6 +125,7 @@ function CashierPosContent({
   // Payment Confirmation Modal (new cart order)
   const [confirmPayMode, setConfirmPayMode] = useState<"cash" | "qris" | null>(null);
   const [cashTendered, setCashTendered] = useState<number>(0);
+  const [applyDpInDirectPay, setApplyDpInDirectPay] = useState<boolean>(true);
   const [autoPrintReceipt, setAutoPrintReceipt] = useState<boolean>(true);
 
   // Open Bill / Active Table Session state
@@ -303,6 +304,50 @@ function CashierPosContent({
   const pbjtTax = Math.floor((net + serviceCharge) * 0.1);
   const grandTotal = net + serviceCharge + pbjtTax;
 
+  // Auto-detect Reservation DP Credit (either already checked-in session dp_credit OR pending/confirmed booking on this table!)
+  const pendingBookingWithDp =
+    needsTable &&
+    tableBill?.active_booking &&
+    tableBill.active_booking.status !== "checked_in" &&
+    tableBill.active_booking.dp_amount > 0
+      ? tableBill.active_booking
+      : null;
+  const availableDpCredit = needsTable
+    ? tableBill?.dp_credit && tableBill.dp_credit > 0
+      ? tableBill.dp_credit
+      : pendingBookingWithDp?.dp_amount || 0
+    : 0;
+  const appliedDpPreview =
+    applyDpInDirectPay && availableDpCredit > 0
+      ? Math.min(availableDpCredit, grandTotal)
+      : 0;
+  const netDirectPayable = Math.max(0, grandTotal - appliedDpPreview);
+
+  async function handleQuickCheckInBooking(bookingId: string) {
+    setBusy(true);
+    try {
+      const res = await apiFetch<{ table_session: { session_pin: string; table_label: string; dp_credit?: number } }>(
+        `/bookings/${bookingId}/check-in`,
+        { method: "POST" }
+      );
+      setToast(
+        `✅ Check-In ${res.table_session.table_label} berhasil! PIN ${res.table_session.session_pin}${
+          res.table_session.dp_credit
+            ? ` • Kredit DP ${formatRp(res.table_session.dp_credit)} aktif memotong tagihan!`
+            : ""
+        }`
+      );
+      await loadPosData();
+      if (selectedTableId) {
+        await loadTableBill(selectedTableId);
+      }
+    } catch (e) {
+      setToast(`❌ ${e instanceof Error ? e.message : "Gagal check-in reservasi"}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function openPaymentConfirmation(payMode: "cash" | "qris") {
     if (cart.length === 0) return;
     if (needsTable && !selectedTable) {
@@ -310,7 +355,10 @@ function CashierPosContent({
       setToast("⚠️ Meja belum dipilih! Pilih meja terlebih dahulu sebelum bayar.");
       return;
     }
-    setCashTendered(grandTotal);
+    const useDp = availableDpCredit > 0;
+    setApplyDpInDirectPay(useDp);
+    const estNet = Math.max(0, grandTotal - (useDp ? Math.min(availableDpCredit, grandTotal) : 0));
+    setCashTendered(estNet);
     setConfirmPayMode(payMode);
   }
 
@@ -321,8 +369,10 @@ function CashierPosContent({
       setToast("⚠️ Pilih meja terlebih dahulu.");
       return;
     }
-    if (action === "cash" && cashTendered < grandTotal) {
-      setToast(`❌ Uang tunai kurang! Total tagihan ${formatRp(grandTotal)}.`);
+    const targetPayable =
+      action !== "kitchen_only" ? netDirectPayable : grandTotal;
+    if (action === "cash" && cashTendered < targetPayable) {
+      setToast(`❌ Uang tunai kurang! Sisa tagihan ${formatRp(targetPayable)}.`);
       return;
     }
 
@@ -335,10 +385,17 @@ function CashierPosContent({
             : "Take Away Counter"
           : selectedTable!.label;
 
-      // 0. For Dine-In / Booking, ensure an active TableSession exists so table becomes Occupied & all add-on orders link to the same bill!
+      // 0. For Dine-In / Booking, ensure an active TableSession exists.
+      // If table has an unchecked-in reservation, automatically check-in so DP credit attaches!
       let activeSessionId: string | null = null;
       if (needsTable && selectedTable) {
-        if (tableBill?.active_session?.id) {
+        if (pendingBookingWithDp) {
+          const checkin = await apiFetch<{ table_session: TableSession }>(
+            `/bookings/${pendingBookingWithDp.id}/check-in`,
+            { method: "POST" }
+          );
+          activeSessionId = checkin.table_session.id;
+        } else if (tableBill?.active_session?.id) {
           activeSessionId = tableBill.active_session.id;
         } else {
           const openedSession = await apiFetch<TableSession>("/table-sessions", {
@@ -372,22 +429,32 @@ function CashierPosContent({
       });
 
       const cashierLabel = staffName || shift?.cashier_name || "Kasir";
+      const shouldApplyDp = applyDpInDirectPay && availableDpCredit > 0;
 
       if (action === "cash") {
-        // 2. Record cash payment -> open 58mm thermal receipt & auto-print
+        // 2. Record cash payment (automatically deducting Reservation DP credit if enabled!)
         const cashRes = await apiFetch<{
+          dp_credit_applied: number;
+          net_payable: number;
           cash_received: number;
           change_amount: number;
         }>("/payments/cash", {
           method: "POST",
           body: JSON.stringify({
             order_id: order.id,
-            cash_received: Math.max(cashTendered, order.grand_total),
+            cash_received: Math.max(cashTendered, targetPayable),
+            apply_dp_credit: shouldApplyDp,
           }),
         });
 
+        const adjustedOrder: Order = {
+          ...order,
+          discount_amount: order.discount_amount + (cashRes.dp_credit_applied || 0),
+          grand_total: cashRes.net_payable ?? order.grand_total,
+          payment_status: "paid",
+        };
         const nextReceipt: ThermalReceiptData = {
-          order: { ...order, payment_status: "paid" },
+          order: adjustedOrder,
           cashierName: cashierLabel,
           paymentMethod: "TUNAI",
           cashReceived: cashRes.cash_received,
@@ -398,15 +465,50 @@ function CashierPosContent({
         setLastReceipt({ ...nextReceipt, autoPrint: false });
         setConfirmPayMode(null);
         setToast(
-          `✅ ${order.order_number} (${resolvedLabel}) LUNAS Tunai, struk 58mm dicetak & masuk KDS!`
+          cashRes.dp_credit_applied > 0
+            ? `✅ ${order.order_number} LUNAS! Potongan DP ${formatRp(cashRes.dp_credit_applied)} otomatis diterapkan, struk 58mm dicetak & masuk KDS.`
+            : `✅ ${order.order_number} (${resolvedLabel}) LUNAS Tunai, struk 58mm dicetak & masuk KDS!`
         );
       } else if (action === "qris") {
         const payment = await apiFetch<Payment>("/payments/qris", {
           method: "POST",
-          body: JSON.stringify({ order_id: order.id, provider: "midtrans" }),
+          body: JSON.stringify({
+            order_id: order.id,
+            provider: "midtrans",
+            apply_dp_credit: shouldApplyDp,
+          }),
         });
         setConfirmPayMode(null);
-        setActiveQris({ payment, order });
+        if (payment.amount <= 0) {
+          // Fully covered by Reservation DP Credit!
+          const nextReceipt: ThermalReceiptData = {
+            order: {
+              ...order,
+              discount_amount: order.discount_amount + appliedDpPreview,
+              grand_total: 0,
+              payment_status: "paid",
+            },
+            cashierName: cashierLabel,
+            paymentMethod: "QRIS DINAMIS",
+            cashReceived: 0,
+            changeAmount: 0,
+            autoPrint: autoPrintReceipt,
+          };
+          setReceiptData(nextReceipt);
+          setLastReceipt({ ...nextReceipt, autoPrint: false });
+          setToast(
+            `✅ ${order.order_number} LUNAS penuh oleh Kredit DP Reservasi! Masuk Dapur (KDS).`
+          );
+        } else {
+          setActiveQris({
+            payment,
+            order: {
+              ...order,
+              discount_amount: order.discount_amount + appliedDpPreview,
+              grand_total: payment.amount,
+            },
+          });
+        }
       } else {
         setToast(
           `🍳 ${order.order_number} (${resolvedLabel}) masuk ke Open Bill & langsung dikirim ke Dapur (KDS)!`
@@ -981,6 +1083,29 @@ function CashierPosContent({
               >
                 Sudah Bersih
               </button>
+            </div>
+          )}
+
+          {/* Active Reservation DP Credit Banner (Instant Check-In + DP Visibility) */}
+          {needsTable && pendingBookingWithDp && (
+            <div className="mt-2.5 shrink-0 rounded-xl border border-[#F5DF98] bg-[#FEF5D4] px-3 py-2 text-[11px]">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="truncate font-extrabold text-[#92400E]">
+                    📅 Reservasi: {pendingBookingWithDp.customer_name}
+                  </p>
+                  <p className="text-[10px] font-bold text-[#B45309]">
+                    Kredit DP {formatRp(pendingBookingWithDp.dp_amount)} siap memotong tagihan
+                  </p>
+                </div>
+                <button
+                  disabled={busy}
+                  onClick={() => handleQuickCheckInBooking(pendingBookingWithDp.id)}
+                  className="shrink-0 rounded-lg bg-[#5D9668] px-2.5 py-1.5 text-[10px] font-extrabold text-white hover:bg-[#477A52]"
+                >
+                  Check-In
+                </button>
+              </div>
             </div>
           )}
 
@@ -1629,11 +1754,57 @@ function CashierPosContent({
               ))}
             </div>
 
-            <div className="mt-3 flex items-center justify-between rounded-xl bg-[#E5F3E7] px-4 py-3">
-              <span className="text-xs font-extrabold text-[#1F3A2B]">Total Tagihan</span>
-              <span className="tabular-nums text-2xl font-extrabold text-[#EE6C4D]">
-                {formatRp(grandTotal)}
-              </span>
+            {/* Automatic Reservation DP Credit Deduction Toggle */}
+            {availableDpCredit > 0 && (
+              <label className="mt-3 flex items-start justify-between gap-2 rounded-xl border-2 border-[#0D9488]/40 bg-[#CCFBF1]/50 px-3.5 py-2.5 text-xs">
+                <div className="flex items-start gap-2">
+                  <input
+                    type="checkbox"
+                    checked={applyDpInDirectPay}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setApplyDpInDirectPay(next);
+                      const nextPay = Math.max(
+                        0,
+                        grandTotal - (next ? Math.min(availableDpCredit, grandTotal) : 0)
+                      );
+                      setCashTendered(nextPay);
+                    }}
+                    className="mt-0.5 h-4 w-4 accent-[#0D9488]"
+                  />
+                  <div>
+                    <p className="font-extrabold text-[#0F766E]">
+                      Potong Kredit DP Reservasi
+                    </p>
+                    <p className="text-[10px] font-semibold text-[#115E59]">
+                      DP tersedia {formatRp(availableDpCredit)}
+                      {pendingBookingWithDp
+                        ? ` (${pendingBookingWithDp.customer_name} • otomatis Check-In)`
+                        : ""}
+                    </p>
+                  </div>
+                </div>
+                <span className="tabular-nums shrink-0 font-extrabold text-[#0F766E]">
+                  -{formatRp(appliedDpPreview)}
+                </span>
+              </label>
+            )}
+
+            <div className="mt-3 space-y-1 rounded-xl bg-[#E5F3E7] px-4 py-3">
+              {appliedDpPreview > 0 && (
+                <div className="flex items-center justify-between text-[11px] font-bold text-[#5C7265]">
+                  <span>Total Pesanan (sebelum DP)</span>
+                  <span className="tabular-nums line-through">{formatRp(grandTotal)}</span>
+                </div>
+              )}
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-extrabold text-[#1F3A2B]">
+                  {appliedDpPreview > 0 ? "Sisa Harus Dibayar" : "Total Tagihan"}
+                </span>
+                <span className="tabular-nums text-2xl font-extrabold text-[#EE6C4D]">
+                  {formatRp(netDirectPayable)}
+                </span>
+              </div>
             </div>
 
             {/* Cash Denominations & Change Calculator */}
@@ -1643,7 +1814,7 @@ function CashierPosContent({
                   Uang Tunai Diterima (Rp)
                   <input
                     type="number"
-                    min={grandTotal}
+                    min={netDirectPayable}
                     value={cashTendered}
                     onChange={(e) => setCashTendered(Number(e.target.value))}
                     className="tabular-nums mt-1 w-full rounded-xl border border-[#DCE7DD] bg-white px-3.5 py-2.5 text-lg font-extrabold"
@@ -1652,7 +1823,7 @@ function CashierPosContent({
 
                 <div className="grid grid-cols-4 gap-1.5">
                   {[
-                    { label: "Uang Pas", val: grandTotal },
+                    { label: "Uang Pas", val: netDirectPayable },
                     { label: "Rp50rb", val: 50000 },
                     { label: "Rp100rb", val: 100000 },
                     { label: "Rp200rb", val: 200000 },
@@ -1672,11 +1843,11 @@ function CashierPosContent({
                   <span className="font-bold text-[#5C7265]">Kembalian</span>
                   <span
                     className={`tabular-nums text-base font-extrabold ${
-                      cashTendered >= grandTotal ? "text-[#2F855A]" : "text-[#DC2626]"
+                      cashTendered >= netDirectPayable ? "text-[#2F855A]" : "text-[#DC2626]"
                     }`}
                   >
-                    {cashTendered >= grandTotal
-                      ? formatRp(cashTendered - grandTotal)
+                    {cashTendered >= netDirectPayable
+                      ? formatRp(cashTendered - netDirectPayable)
                       : "Kurang!"}
                   </span>
                 </div>
@@ -1707,7 +1878,7 @@ function CashierPosContent({
               </button>
               <button
                 disabled={
-                  busy || (confirmPayMode === "cash" && cashTendered < grandTotal)
+                  busy || (confirmPayMode === "cash" && cashTendered < netDirectPayable)
                 }
                 onClick={() => finalizeOrder(confirmPayMode)}
                 className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#EE6C4D] py-3 text-xs font-extrabold text-white shadow-sm hover:bg-[#DC5A3B] disabled:opacity-50"
@@ -1715,7 +1886,7 @@ function CashierPosContent({
                 <ChefHat className="h-4 w-4" />
                 {busy
                   ? "Memproses..."
-                  : confirmPayMode === "cash"
+                  : confirmPayMode === "cash" || netDirectPayable === 0
                   ? "Bayar, Cetak & Masuk Dapur"
                   : "Buat QRIS & Masuk Dapur"}
               </button>

@@ -8,9 +8,9 @@ use uuid::Uuid;
 
 use crate::error::{AppError, AppResult};
 use crate::models::{
-    AuditLog, Branch, CafeTable, FloorLandmark, MerchantTier, Order, OrderItem, OrderStatus,
-    OrderType, Payment, PaymentMethod, PaymentStatus, RoleCode, TableSession, TableStatus, Tenant,
-    WsEvent,
+    AuditLog, Booking, BookingStatus, Branch, CafeTable, FloorLandmark, MerchantTier, Order,
+    OrderItem, OrderStatus, OrderType, Payment, PaymentMethod, PaymentStatus, RoleCode,
+    TableSession, TableStatus, Tenant, WsEvent,
 };
 use crate::modules::payment::compute_qris_mdr;
 use crate::state::{AppState, DataStore};
@@ -62,6 +62,7 @@ pub struct TableLiveSummary {
 pub struct TableActiveBillResponse {
     pub table: CafeTable,
     pub active_session: Option<TableSession>,
+    pub active_booking: Option<Booking>,
     pub orders: Vec<Order>,
     pub unpaid_orders_count: usize,
     pub unpaid_subtotal: i64,
@@ -543,6 +544,21 @@ pub async fn get_table_active_bill(
         .find(|s| s.table_id == table.id && s.branch_id == branch_id && s.status == "active")
         .cloned();
 
+    let active_booking = store
+        .bookings
+        .iter()
+        .find(|b| {
+            b.table_id == table.id
+                && b.branch_id == branch_id
+                && matches!(
+                    b.status,
+                    BookingStatus::Confirmed
+                        | BookingStatus::PendingPayment
+                        | BookingStatus::CheckedIn
+                )
+        })
+        .cloned();
+
     let mut orders: Vec<Order> = match &active_session {
         Some(sess) => store
             .orders
@@ -601,6 +617,7 @@ pub async fn get_table_active_bill(
     Ok(Json(TableActiveBillResponse {
         table,
         active_session,
+        active_booking,
         orders,
         unpaid_orders_count,
         unpaid_subtotal,

@@ -208,6 +208,7 @@ export interface PublicTableBootstrapResponse {
 export interface TableActiveBillResponse {
   table: CafeTable;
   active_session?: TableSession | null;
+  active_booking?: Booking | null;
   orders: Order[];
   unpaid_orders_count: number;
   unpaid_subtotal: number;

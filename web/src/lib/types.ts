@@ -1,0 +1,315 @@
+export type KitchenStation = "bar" | "hot_kitchen" | "pastry";
+export type TableStatus = "available" | "occupied" | "reserved" | "preorder_ready";
+export type OrderStatus = "received" | "preparing" | "ready" | "served" | "cancelled" | "refunded";
+export type PaymentStatus = "pending" | "paid" | "failed" | "expired" | "refunded";
+export type BookingStatus = "pending_payment" | "confirmed" | "checked_in" | "completed" | "cancelled" | "expired";
+
+export interface Tenant {
+  id: string;
+  slug: string;
+  name: string;
+  tagline: string;
+  primary_color: string;
+  accent_color: string;
+  subdomain: string;
+  merchant_tier: "micro" | "small_medium_large";
+  plan_code: string;
+  is_active: boolean;
+}
+
+export interface Branch {
+  id: string;
+  tenant_id: string;
+  slug: string;
+  name: string;
+  city: string;
+  address: string;
+  phone: string;
+  opening_hours: string;
+  pbjt_rate_bps: number;
+  service_charge_bps: number;
+  late_policy_minutes: number;
+  dp_refund_policy: string;
+  is_open: boolean;
+  active_cashier_name?: string | null;
+}
+
+export interface MenuVariant {
+  id: string;
+  group_name: string;
+  option_name: string;
+  price_delta: number;
+  is_default: boolean;
+}
+
+export interface RecipeIngredientSpec {
+  ingredient_id: string;
+  ingredient_name: string;
+  quantity: number;
+  unit: string;
+}
+
+export interface PublicMenuItem {
+  id: string;
+  sku: string;
+  name: string;
+  category: string;
+  station: KitchenStation;
+  description: string;
+  price: number;
+  prep_minutes: number;
+  image_url: string;
+  allergens: string[];
+  recipe_steps: string[];
+  recipe_specs: RecipeIngredientSpec[];
+  variants: MenuVariant[];
+  is_best_seller: boolean;
+  is_available: boolean;
+  stock_portion?: number | null;
+  sales_30d: number;
+}
+
+export interface PublicMenuResponse {
+  tenant: Tenant;
+  branch: Branch;
+  categories: string[];
+  items: PublicMenuItem[];
+}
+
+export interface CafeTable {
+  id: string;
+  tenant_id: string;
+  branch_id: string;
+  code: string;
+  label: string;
+  floor: string;
+  capacity: number;
+  pos_x: number;
+  pos_y: number;
+  shape: "rect" | "round" | "booth";
+  status: TableStatus;
+  qr_token: string;
+}
+
+export interface TableSession {
+  id: string;
+  tenant_id: string;
+  branch_id: string;
+  table_id: string;
+  table_code: string;
+  table_label: string;
+  session_pin: string;
+  guest_count: number;
+  status: "active" | "closed";
+  opened_at: string;
+  closed_at?: string | null;
+}
+
+export interface OrderItem {
+  id: string;
+  menu_id: string;
+  menu_name: string;
+  station: KitchenStation;
+  quantity: number;
+  unit_price: number;
+  selected_variants: string[];
+  allergy_note?: string | null;
+  recipe_steps: string[];
+  recipe_specs: RecipeIngredientSpec[];
+  item_status: OrderStatus;
+}
+
+export interface Order {
+  id: string;
+  tenant_id: string;
+  branch_id: string;
+  table_session_id?: string | null;
+  table_label?: string | null;
+  booking_id?: string | null;
+  order_number: string;
+  order_type: "dine_in" | "takeaway" | "booking_preorder";
+  status: OrderStatus;
+  items: OrderItem[];
+  subtotal: number;
+  discount_amount: number;
+  service_charge: number;
+  pbjt_tax: number;
+  grand_total: number;
+  estimated_minutes: number;
+  promo_code?: string | null;
+  customer_note?: string | null;
+  payment_status: PaymentStatus;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PublicTableBootstrapResponse {
+  tenant: Tenant;
+  branch: Branch;
+  table: CafeTable;
+  active_session?: TableSession | null;
+  orders: Order[];
+  unpaid_total: number;
+}
+
+export interface Booking {
+  id: string;
+  tenant_id: string;
+  branch_id: string;
+  table_id: string;
+  table_label: string;
+  booking_code: string;
+  customer_name: string;
+  customer_phone: string;
+  guest_count: number;
+  start_time: string;
+  end_time: string;
+  dp_amount: number;
+  dp_paid: boolean;
+  hold_expires_at?: string | null;
+  status: BookingStatus;
+  preorder_summary?: string | null;
+  notes?: string | null;
+  created_at: string;
+}
+
+export interface Payment {
+  id: string;
+  order_id: string;
+  method: "qris" | "cash";
+  provider: string;
+  external_ref: string;
+  qris_payload?: string | null;
+  amount: number;
+  mdr_fee: number;
+  status: PaymentStatus;
+  paid_at?: string | null;
+  created_at: string;
+}
+
+export interface Promo {
+  id: string;
+  code: string;
+  name: string;
+  promo_type: string;
+  discount_value: number;
+  min_spend: number;
+  quota_total?: number | null;
+  quota_used: number;
+  is_active: boolean;
+}
+
+export interface Shift {
+  id: string;
+  branch_id: string;
+  cashier_name: string;
+  opening_cash: number;
+  expected_cash: number;
+  actual_cash?: number | null;
+  status: "open" | "closed";
+  opened_at: string;
+}
+
+export interface Ingredient {
+  id: string;
+  branch_id: string;
+  name: string;
+  unit: string;
+  current_stock: number;
+  min_threshold: number;
+  unit_cost: number;
+}
+
+export interface BranchPerformance {
+  branch_id: string;
+  branch_slug: string;
+  branch_name: string;
+  city: string;
+  is_open: boolean;
+  active_cashier: string;
+  revenue_today: number;
+  transactions_today: number;
+  occupied_tables: number;
+  total_tables: number;
+  critical_stock_count: number;
+}
+
+export interface TopMenuStat {
+  menu_id: string;
+  name: string;
+  category: string;
+  sold_30d: number;
+  gross_margin_pct: number;
+  revenue_estimate: number;
+}
+
+export interface AuditLog {
+  id: string;
+  actor_name: string;
+  action: string;
+  entity_type: string;
+  details: string;
+  created_at: string;
+}
+
+export interface GalleryPhotoItem {
+  id: string;
+  src: string;
+  title: string;
+  tag: string;
+  desc: string;
+  color_theme: "mint" | "butter" | "sky" | "pink";
+}
+
+export interface LandingPageConfig {
+  tenant_id: string;
+  promo_bar_enabled: boolean;
+  promo_bar_text: string;
+  brand_name: string;
+  brand_subtitle: string;
+  logo_url: string;
+  navbar_cta_label: string;
+  hero_badge_text: string;
+  hero_rating_text: string;
+  hero_title_line1: string;
+  hero_title_highlight: string;
+  hero_description: string;
+  hero_primary_cta_label: string;
+  hero_secondary_cta_label: string;
+  hero_image_url: string;
+  booking_widget_enabled: boolean;
+  booking_widget_title: string;
+  booking_widget_favorite_note: string;
+  booking_widget_cta_label: string;
+  booking_widget_time_slots: string[];
+  gallery_enabled: boolean;
+  gallery_badge: string;
+  gallery_title: string;
+  instagram_handle: string;
+  instagram_url: string;
+  gallery_items: GalleryPhotoItem[];
+  menu_section_title: string;
+  menu_section_subtitle: string;
+  menu_default_limit: number;
+  story_enabled: boolean;
+  story_badge: string;
+  story_title: string;
+  story_body: string;
+  story_image_url: string;
+  story_image_caption: string;
+  branches_section_enabled: boolean;
+  footer_copyright: string;
+}
+
+export interface DashboardSummary {
+  tenant_name: string;
+  plan_code: string;
+  total_revenue_today: number;
+  total_transactions_today: number;
+  active_bookings_today: number;
+  critical_stock_alerts: number;
+  branch_performances: BranchPerformance[];
+  top_menus: TopMenuStat[];
+  peak_hours: { hour: string; orders: number }[];
+  recent_audit_logs: AuditLog[];
+}

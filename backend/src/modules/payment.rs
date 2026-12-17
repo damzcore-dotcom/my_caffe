@@ -1,0 +1,330 @@
+use axum::{
+    extract::State,
+    http::HeaderMap,
+    Json,
+};
+use chrono::Utc;
+use hmac::{Hmac, Mac};
+use serde::{Deserialize, Serialize};
+use sha2::Sha256;
+use uuid::Uuid;
+
+use crate::error::{AppError, AppResult};
+use crate::models::{MerchantTier, Payment, PaymentMethod, PaymentStatus, WsEvent};
+use crate::state::AppState;
+
+type HmacSha256 = Hmac<Sha256>;
+
+#[derive(Debug, Deserialize)]
+pub struct CreateQrisPaymentRequest {
+    pub order_id: Uuid,
+    pub provider: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateCashPaymentRequest {
+    pub order_id: Uuid,
+    pub cash_received: i64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CashPaymentResponse {
+    pub payment: Payment,
+    pub cash_received: i64,
+    pub change_amount: i64,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct PaymentWebhookPayload {
+    pub external_ref: String,
+    pub status: String, // "paid" | "failed" | "expired"
+    pub amount: i64,
+}
+
+/// Bank Indonesia QRIS MDR rules effective 1 October 2026:
+/// - Usaha Mikro: Free up to Rp500.000, above that 0.3%
+/// - Usaha Kecil/Menengah/Besar: Free up to Rp100.000, above that 0.7%
+pub fn compute_qris_mdr(tier: &MerchantTier, amount: i64) -> i64 {
+    match tier {
+        MerchantTier::Micro => {
+            if amount <= 500_000 {
+                0
+            } else {
+                (amount * 3) / 1000
+            }
+        }
+        MerchantTier::SmallMediumLarge => {
+            if amount <= 100_000 {
+                0
+            } else {
+                (amount * 7) / 1000
+            }
+        }
+    }
+}
+
+pub fn sign_webhook_payload(secret: &str, body: &str) -> String {
+    let mut mac =
+        HmacSha256::new_from_slice(secret.as_bytes()).expect("HMAC accepts keys of any size");
+    mac.update(body.as_bytes());
+    hex::encode(mac.finalize().into_bytes())
+}
+
+/// POST /payments/qris — Creates a dynamic QRIS payment bound to order grand_total
+pub async fn create_qris_payment(
+    State(state): State<AppState>,
+    Json(payload): Json<CreateQrisPaymentRequest>,
+) -> AppResult<Json<Payment>> {
+    let mut store = state.store.write().await;
+
+    let order = store
+        .orders
+        .iter()
+        .find(|o| o.id == payload.order_id)
+        .cloned()
+        .ok_or_else(|| AppError::NotFound("Pesanan tidak ditemukan".into()))?;
+
+    if order.payment_status == PaymentStatus::Paid {
+        return Err(AppError::Conflict("Pesanan ini sudah lunas".into()));
+    }
+
+    let tier = store
+        .tenants
+        .iter()
+        .find(|t| t.id == order.tenant_id)
+        .map(|t| t.merchant_tier.clone())
+        .unwrap_or(MerchantTier::Micro);
+
+    let mdr_fee = compute_qris_mdr(&tier, order.grand_total);
+    let external_ref = format!("QRIS-{}-{}", order.order_number, &Uuid::new_v4().to_string()[..8]);
+    let provider = payload.provider.unwrap_or_else(|| "midtrans".to_string());
+
+    // EMVCo-style dynamic QRIS payload string
+    let qris_payload = format!(
+        "00020101021226570014ID.CO.QRIS.WWW0215ID10260000482152045812530336054{:02}{}5802ID5919KOPI BOTANI NUSANTARA6007JAKARTA62200116{}6304A1B2",
+        order.grand_total.to_string().len(),
+        order.grand_total,
+        external_ref
+    );
+
+    let payment = Payment {
+        id: Uuid::new_v4(),
+        tenant_id: order.tenant_id,
+        branch_id: order.branch_id,
+        order_id: order.id,
+        method: PaymentMethod::Qris,
+        provider,
+        external_ref,
+        qris_payload: Some(qris_payload),
+        amount: order.grand_total,
+        mdr_fee,
+        status: PaymentStatus::Pending,
+        paid_at: None,
+        created_at: Utc::now(),
+    };
+
+    store.payments.push(payment.clone());
+    Ok(Json(payment))
+}
+
+/// POST /payments/cash — Marks order paid via Cash and updates open cashier shift
+pub async fn create_cash_payment(
+    State(state): State<AppState>,
+    Json(payload): Json<CreateCashPaymentRequest>,
+) -> AppResult<Json<CashPaymentResponse>> {
+    let mut store = state.store.write().await;
+
+    let order_idx = store
+        .orders
+        .iter()
+        .position(|o| o.id == payload.order_id)
+        .ok_or_else(|| AppError::NotFound("Pesanan tidak ditemukan".into()))?;
+
+    let order_total = store.orders[order_idx].grand_total;
+    if store.orders[order_idx].payment_status == PaymentStatus::Paid {
+        return Err(AppError::Conflict("Pesanan sudah lunas".into()));
+    }
+    if payload.cash_received < order_total {
+        return Err(AppError::BadRequest(format!(
+            "Uang tunai kurang. Total tagihan Rp{}",
+            order_total
+        )));
+    }
+
+    let now = Utc::now();
+    store.orders[order_idx].payment_status = PaymentStatus::Paid;
+    store.orders[order_idx].updated_at = now;
+    let order = store.orders[order_idx].clone();
+
+    // Update current open shift expected cash
+    if let Some(shift) = store
+        .shifts
+        .iter_mut()
+        .find(|s| s.branch_id == order.branch_id && s.status == "open")
+    {
+        shift.expected_cash += order_total;
+    }
+
+    let payment = Payment {
+        id: Uuid::new_v4(),
+        tenant_id: order.tenant_id,
+        branch_id: order.branch_id,
+        order_id: order.id,
+        method: PaymentMethod::Cash,
+        provider: "cash".to_string(),
+        external_ref: format!("CASH-{}", order.order_number),
+        qris_payload: None,
+        amount: order_total,
+        mdr_fee: 0,
+        status: PaymentStatus::Paid,
+        paid_at: Some(now),
+        created_at: now,
+    };
+
+    store.payments.push(payment.clone());
+    drop(store);
+
+    state
+        .broadcast_branch(
+            order.branch_id,
+            WsEvent::PaymentPaid {
+                order_id: order.id,
+                payment_id: payment.id,
+                method: PaymentMethod::Cash,
+                amount: order_total,
+            },
+        )
+        .await;
+
+    Ok(Json(CashPaymentResponse {
+        payment,
+        cash_received: payload.cash_received,
+        change_amount: payload.cash_received - order_total,
+    }))
+}
+
+/// POST /webhooks/payment — Verified HMAC-SHA256 signature & strictly idempotent
+pub async fn handle_payment_webhook(
+    headers: HeaderMap,
+    State(state): State<AppState>,
+    body: String,
+) -> AppResult<Json<serde_json::Value>> {
+    let provided_sig = headers
+        .get("x-signature")
+        .and_then(|v| v.to_str().ok())
+        .ok_or_else(|| AppError::Unauthorized("Missing X-Signature webhook header".into()))?;
+
+    let expected_sig = sign_webhook_payload(&state.config.qris_webhook_secret, &body);
+    if provided_sig != expected_sig {
+        return Err(AppError::Unauthorized(
+            "Invalid webhook HMAC-SHA256 signature".into(),
+        ));
+    }
+
+    let payload: PaymentWebhookPayload = serde_json::from_str(&body)
+        .map_err(|e| AppError::BadRequest(format!("Invalid webhook JSON: {}", e)))?;
+
+    let mut store = state.store.write().await;
+
+    let pay_idx = store
+        .payments
+        .iter()
+        .position(|p| p.external_ref == payload.external_ref)
+        .ok_or_else(|| AppError::NotFound("Referensi pembayaran tidak ditemukan".into()))?;
+
+    // Idempotency: ignore duplicate paid webhooks cleanly
+    if store.payments[pay_idx].status == PaymentStatus::Paid {
+        return Ok(Json(serde_json::json!({
+            "ok": true,
+            "idempotent_duplicate": true,
+            "external_ref": payload.external_ref
+        })));
+    }
+
+    if payload.amount != store.payments[pay_idx].amount {
+        return Err(AppError::BadRequest(
+            "Nominal webhook tidak sesuai nominal transaksi".into(),
+        ));
+    }
+
+    let now = Utc::now();
+    let new_status = match payload.status.as_str() {
+        "paid" | "settlement" => PaymentStatus::Paid,
+        "expired" => PaymentStatus::Expired,
+        _ => PaymentStatus::Failed,
+    };
+
+    store.payments[pay_idx].status = new_status.clone();
+    if new_status == PaymentStatus::Paid {
+        store.payments[pay_idx].paid_at = Some(now);
+    }
+
+    let payment = store.payments[pay_idx].clone();
+
+    if new_status == PaymentStatus::Paid {
+        if let Some(order) = store.orders.iter_mut().find(|o| o.id == payment.order_id) {
+            order.payment_status = PaymentStatus::Paid;
+            order.updated_at = now;
+        }
+    }
+    drop(store);
+
+    if new_status == PaymentStatus::Paid {
+        state
+            .broadcast_branch(
+                payment.branch_id,
+                WsEvent::PaymentPaid {
+                    order_id: payment.order_id,
+                    payment_id: payment.id,
+                    method: PaymentMethod::Qris,
+                    amount: payment.amount,
+                },
+            )
+            .await;
+    }
+
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "idempotent_duplicate": false,
+        "payment_id": payment.id,
+        "status": payment.status
+    })))
+}
+
+/// Dev/Demo helper endpoint to simulate customer scanning & paying QRIS through the verified webhook pipeline
+pub async fn simulate_qris_paid(
+    State(state): State<AppState>,
+    Json(payload): Json<serde_json::Value>,
+) -> AppResult<Json<serde_json::Value>> {
+    let external_ref = payload
+        .get("external_ref")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| AppError::BadRequest("external_ref wajib diisi".into()))?
+        .to_string();
+
+    let amount = {
+        let store = state.store.read().await;
+        store
+            .payments
+            .iter()
+            .find(|p| p.external_ref == external_ref)
+            .map(|p| p.amount)
+            .ok_or_else(|| AppError::NotFound("Transaksi QRIS tidak ditemukan".into()))?
+    };
+
+    let webhook_body = serde_json::to_string(&PaymentWebhookPayload {
+        external_ref,
+        status: "paid".to_string(),
+        amount,
+    })
+    .map_err(|e| AppError::Internal(e.to_string()))?;
+
+    let sig = sign_webhook_payload(&state.config.qris_webhook_secret, &webhook_body);
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        "x-signature",
+        sig.parse().map_err(|_| AppError::Internal("Header error".into()))?,
+    );
+
+    handle_payment_webhook(headers, State(state), webhook_body).await
+}

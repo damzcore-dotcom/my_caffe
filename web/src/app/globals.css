@@ -1,0 +1,73 @@
+@import "tailwindcss";
+
+:root {
+  /* Vibrant Matcha & Pastel Pop Design System */
+  --color-matcha: #5D9668;
+  --color-matcha-dark: #477A52;
+  --color-matcha-deep: #1F3A2B;
+  --color-matcha-surface: #284A37;
+  --color-bg-canvas: #FDFCF6;
+  --color-bg-card: #FFFFFF;
+  --color-coral: #EE6C4D;
+  --color-coral-hover: #DC5A3B;
+
+  /* Pastel Pop Tints */
+  --color-pastel-mint: #E5F3E7;
+  --color-pastel-mint-border: #B8DABF;
+  --color-pastel-butter: #FEF5D4;
+  --color-pastel-butter-border: #F5DF98;
+  --color-pastel-pink: #FCE4E4;
+  --color-pastel-pink-border: #F3BFC2;
+  --color-pastel-sky: #E3F0FB;
+  --color-pastel-sky-border: #B7D5F0;
+
+  --color-text-main: #1F3A2B;
+  --color-text-muted: #5C7265;
+  --color-border-subtle: #DCE7DD;
+
+  --color-status-success: #2F855A;
+  --color-status-warning: #D97706;
+  --color-status-danger: #DC2626;
+  --color-status-info: #2563EB;
+}
+
+@theme inline {
+  --color-matcha: var(--color-matcha);
+  --color-matcha-dark: var(--color-matcha-dark);
+  --color-matcha-deep: var(--color-matcha-deep);
+  --color-coral: var(--color-coral);
+  --color-bg-canvas: var(--color-bg-canvas);
+  --color-text-main: var(--color-text-main);
+  --color-text-muted: var(--color-text-muted);
+  --color-border-subtle: var(--color-border-subtle);
+  --font-display: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+}
+
+body {
+  background-color: var(--color-bg-canvas);
+  color: var(--color-text-main);
+  font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-display {
+  font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  letter-spacing: -0.025em;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(93, 150, 104, 0.35);
+  border-radius: 9999px;
+}

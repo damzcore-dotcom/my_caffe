@@ -1,0 +1,587 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import {
+  Building2,
+  CheckCircle2,
+  CreditCard,
+  Plus,
+  ShieldCheck,
+  Tag,
+} from "lucide-react";
+import { authFetch, formatRp } from "@/lib/api";
+import type { Branch, Promo } from "@/lib/types";
+import { StaffGuard } from "@/components/StaffGuard";
+import { DashboardShell } from "@/components/DashboardShell";
+
+interface PaymentGatewaySettings {
+  provider: string;
+  merchant_id: string;
+  api_key_masked: string;
+  environment: string;
+  merchant_tier: "micro" | "small_medium_large";
+  qris_enabled: boolean;
+  cash_enabled: boolean;
+}
+
+export default function AdminSettingsPage() {
+  return (
+    <StaffGuard
+      allowedRoles={["owner", "branch_manager"]}
+      areaName="Pengaturan Sistem & Payment Gateway"
+    >
+      {(session, logout) => (
+        <AdminSettingsContent session={session} onLogout={logout} />
+      )}
+    </StaffGuard>
+  );
+}
+
+function AdminSettingsContent({
+  session,
+  onLogout,
+}: {
+  session: import("@/lib/auth").StoredSession;
+  onLogout: () => void;
+}) {
+  const [pg, setPg] = useState<PaymentGatewaySettings | null>(null);
+  const [newApiKey, setNewApiKey] = useState("");
+  const [branches, setBranches] = useState<Branch[]>([]);
+  const [promos, setPromos] = useState<Promo[]>([]);
+  const [notice, setNotice] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+
+  // Selected branch settings editor
+  const [selectedBranchId, setSelectedBranchId] = useState("");
+  const [pbjtPct, setPbjtPct] = useState(10);
+  const [servicePct, setServicePct] = useState(5);
+  const [openingHours, setOpeningHours] = useState("07:00 - 22:00");
+  const [lateMins, setLateMins] = useState(15);
+  const [dpPolicy, setDpPolicy] = useState("");
+  const [branchOpen, setBranchOpen] = useState(true);
+
+  // New promo form
+  const [promoCode, setPromoCode] = useState("");
+  const [promoName, setPromoName] = useState("");
+  const [promoType, setPromoType] = useState<"percent" | "fixed" | "bogo">("percent");
+  const [promoValue, setPromoValue] = useState(10);
+  const [promoMinSpend, setPromoMinSpend] = useState(50000);
+
+  const loadSettings = useCallback(async () => {
+    try {
+      const [setRes, promoRes] = await Promise.all([
+        authFetch<{ payment_gateway: PaymentGatewaySettings; branches: Branch[] }>(
+          "/admin/settings"
+        ),
+        authFetch<Promo[]>("/admin/promos"),
+      ]);
+      setPg(setRes.payment_gateway);
+      setBranches(setRes.branches);
+      setPromos(promoRes);
+
+      if (setRes.branches.length > 0 && !selectedBranchId) {
+        const b = setRes.branches[0];
+        setSelectedBranchId(b.id);
+        setPbjtPct(b.pbjt_rate_bps / 100);
+        setServicePct(b.service_charge_bps / 100);
+        setOpeningHours(b.opening_hours);
+        setLateMins(b.late_policy_minutes);
+        setDpPolicy(b.dp_refund_policy);
+        setBranchOpen(b.is_open);
+      }
+    } catch (e) {
+      setNotice({
+        type: "err",
+        text: e instanceof Error ? e.message : "Gagal memuat pengaturan",
+      });
+    }
+  }, [selectedBranchId]);
+
+  useEffect(() => {
+    loadSettings();
+  }, [loadSettings]);
+
+  function handleSelectBranch(id: string) {
+    setSelectedBranchId(id);
+    const b = branches.find((x) => x.id === id);
+    if (b) {
+      setPbjtPct(b.pbjt_rate_bps / 100);
+      setServicePct(b.service_charge_bps / 100);
+      setOpeningHours(b.opening_hours);
+      setLateMins(b.late_policy_minutes);
+      setDpPolicy(b.dp_refund_policy);
+      setBranchOpen(b.is_open);
+    }
+  }
+
+  async function savePaymentGateway(e: React.FormEvent) {
+    e.preventDefault();
+    if (!pg) return;
+    try {
+      const updated = await authFetch<PaymentGatewaySettings>(
+        "/admin/settings/payment-gateway",
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            provider: pg.provider,
+            merchant_id: pg.merchant_id,
+            api_key: newApiKey.trim() || null,
+            environment: pg.environment,
+            merchant_tier: pg.merchant_tier,
+            qris_enabled: pg.qris_enabled,
+            cash_enabled: pg.cash_enabled,
+          }),
+        }
+      );
+      setPg(updated);
+      setNewApiKey("");
+      setNotice({
+        type: "ok",
+        text: `Pengaturan Payment Gateway (${updated.provider.toUpperCase()} • ${updated.environment}) berhasil disimpan!`,
+      });
+    } catch (err) {
+      setNotice({
+        type: "err",
+        text: err instanceof Error ? err.message : "Hanya Owner yang dapat mengubah Payment Gateway",
+      });
+    }
+  }
+
+  async function saveBranchSettings(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedBranchId) return;
+    try {
+      await authFetch(`/admin/branches/${selectedBranchId}/settings`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          opening_hours: openingHours,
+          pbjt_rate_bps: Math.round(pbjtPct * 100),
+          service_charge_bps: Math.round(servicePct * 100),
+          late_policy_minutes: Number(lateMins),
+          dp_refund_policy: dpPolicy,
+          is_open: branchOpen,
+        }),
+      });
+      setNotice({ type: "ok", text: "Pengaturan pajak PBJT, service charge, & kebijakan cabang tersimpan!" });
+      await loadSettings();
+    } catch (err) {
+      setNotice({
+        type: "err",
+        text: err instanceof Error ? err.message : "Gagal menyimpan pengaturan cabang",
+      });
+    }
+  }
+
+  async function handleCreatePromo(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      await authFetch("/admin/promos", {
+        method: "POST",
+        body: JSON.stringify({
+          code: promoCode,
+          name: promoName,
+          promo_type: promoType,
+          discount_value: Number(promoValue),
+          min_spend: Number(promoMinSpend),
+          quota_total: 200,
+        }),
+      });
+      setPromoCode("");
+      setPromoName("");
+      setNotice({ type: "ok", text: "Promo baru berhasil diaktifkan!" });
+      await loadSettings();
+    } catch (err) {
+      setNotice({
+        type: "err",
+        text: err instanceof Error ? err.message : "Gagal membuat promo",
+      });
+    }
+  }
+
+  async function handleTogglePromo(id: string) {
+    try {
+      await authFetch(`/admin/promos/${id}/toggle`, { method: "PATCH" });
+      await loadSettings();
+    } catch {
+      // ignore
+    }
+  }
+
+  return (
+    <DashboardShell
+      session={session}
+      onLogout={onLogout}
+      title="Pengaturan Sistem, Payment Gateway & Promo"
+      subtitle="Konfigurasi merchant QRIS (Midtrans/Xendit/DOKU), aturan pajak PBJT & Service Charge per cabang, dan mesin promo."
+    >
+      {notice && (
+        <div
+          className={`mb-5 flex items-center justify-between rounded-xl border px-4 py-3 text-xs font-bold ${
+            notice.type === "ok"
+              ? "border-[#B8DABF] bg-[#E5F3E7] text-[#1F3A2B]"
+              : "border-[#F3BFC2] bg-[#FCE4E4] text-[#DC2626]"
+          }`}
+        >
+          <span>{notice.text}</span>
+          <button onClick={() => setNotice(null)}>✕</button>
+        </div>
+      )}
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        {/* 1. Payment Gateway QRIS Settings */}
+        <form
+          onSubmit={savePaymentGateway}
+          className="rounded-2xl border-2 border-[#B8DABF] bg-white p-6 shadow-2xs"
+        >
+          <div className="flex items-center gap-3 border-b border-[#DCE7DD] pb-4">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#E5F3E7] text-[#477A52]">
+              <CreditCard className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="font-display text-lg font-extrabold">
+                Payment Gateway &amp; QRIS Dinamis
+              </h2>
+              <p className="text-xs text-[#5C7265]">
+                Dana langsung masuk ke rekening merchant kafe (tanpa penampungan)
+              </p>
+            </div>
+          </div>
+
+          {pg && (
+            <div className="mt-4 space-y-3.5 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <label className="font-bold">
+                  Penyedia Pembayaran
+                  <select
+                    value={pg.provider}
+                    onChange={(e) => setPg({ ...pg, provider: e.target.value })}
+                    className="mt-1 w-full rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] px-3 py-2.5 font-bold"
+                  >
+                    <option value="midtrans">Midtrans (GoPay / QRIS)</option>
+                    <option value="xendit">Xendit (Sub-Merchant QRIS)</option>
+                    <option value="doku">DOKU</option>
+                  </select>
+                </label>
+
+                <label className="font-bold">
+                  Mode Lingkungan
+                  <select
+                    value={pg.environment}
+                    onChange={(e) => setPg({ ...pg, environment: e.target.value })}
+                    className="mt-1 w-full rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] px-3 py-2.5 font-bold"
+                  >
+                    <option value="sandbox">Sandbox (Uji Coba)</option>
+                    <option value="production">Production (Live)</option>
+                  </select>
+                </label>
+              </div>
+
+              <label className="block font-bold">
+                Merchant ID / Sub-Merchant ID
+                <input
+                  value={pg.merchant_id}
+                  onChange={(e) => setPg({ ...pg, merchant_id: e.target.value })}
+                  className="mt-1 w-full rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] px-3 py-2.5 font-mono"
+                />
+              </label>
+
+              <label className="block font-bold">
+                Server Key / API Key Baru (tersimpan: <code className="text-[#5D9668]">{pg.api_key_masked}</code>)
+                <input
+                  type="password"
+                  placeholder="Kosongkan jika tidak ingin mengganti key"
+                  value={newApiKey}
+                  onChange={(e) => setNewApiKey(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] px-3 py-2.5"
+                />
+              </label>
+
+              <label className="block font-bold">
+                Kategori Merchant BI (Aturan MDR 1 Okt 2026)
+                <select
+                  value={pg.merchant_tier}
+                  onChange={(e) =>
+                    setPg({
+                      ...pg,
+                      merchant_tier: e.target.value as "micro" | "small_medium_large",
+                    })
+                  }
+                  className="mt-1 w-full rounded-xl border border-[#DCE7DD] bg-[#FEF5D4] px-3 py-2.5 font-bold"
+                >
+                  <option value="micro">Usaha Mikro — Bebas MDR ≤ Rp500.000 (di atasnya 0,3%)</option>
+                  <option value="small_medium_large">Usaha Kecil/Menengah/Besar — Bebas MDR ≤ Rp100.000 (di atasnya 0,7%)</option>
+                </select>
+              </label>
+
+              <div className="flex flex-wrap gap-5 pt-1">
+                <label className="inline-flex items-center gap-2 font-bold">
+                  <input
+                    type="checkbox"
+                    checked={pg.qris_enabled}
+                    onChange={(e) => setPg({ ...pg, qris_enabled: e.target.checked })}
+                    className="h-4 w-4 accent-[#5D9668]"
+                  />
+                  Aktifkan QRIS Dinamis
+                </label>
+                <label className="inline-flex items-center gap-2 font-bold">
+                  <input
+                    type="checkbox"
+                    checked={pg.cash_enabled}
+                    onChange={(e) => setPg({ ...pg, cash_enabled: e.target.checked })}
+                    className="h-4 w-4 accent-[#5D9668]"
+                  />
+                  Aktifkan Tunai di Kasir
+                </label>
+              </div>
+
+              <div className="flex items-center gap-2 rounded-xl bg-[#E5F3E7] px-3 py-2 text-[11px] font-semibold text-[#1F3A2B]">
+                <ShieldCheck className="h-4 w-4 text-[#477A52]" />
+                Webhook HMAC-SHA256 aktif di endpoint <code>POST /webhooks/payment</code>
+              </div>
+
+              <button
+                type="submit"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#EE6C4D] py-3 text-xs font-bold text-white hover:bg-[#DC5A3B]"
+              >
+                <CheckCircle2 className="h-4 w-4" />
+                Simpan Konfigurasi Payment Gateway
+              </button>
+            </div>
+          )}
+        </form>
+
+        {/* 2. Branch Tax (PBJT), Service Charge & Policy Settings */}
+        <form
+          onSubmit={saveBranchSettings}
+          className="rounded-2xl border-2 border-[#F5DF98] bg-white p-6 shadow-2xs"
+        >
+          <div className="flex items-center justify-between gap-3 border-b border-[#DCE7DD] pb-4">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#FEF5D4] text-[#B45309]">
+                <Building2 className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="font-display text-lg font-extrabold">
+                  Pajak PBJT &amp; Aturan Cabang
+                </h2>
+                <p className="text-xs text-[#5C7265]">
+                  Dapat disesuaikan per cabang mengikuti peraturan daerah
+                </p>
+              </div>
+            </div>
+            <select
+              value={selectedBranchId}
+              onChange={(e) => handleSelectBranch(e.target.value)}
+              className="rounded-xl border border-[#F5DF98] bg-[#FEF5D4] px-3 py-2 text-xs font-bold"
+            >
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="mt-4 space-y-3.5 text-xs">
+            <div className="grid grid-cols-2 gap-3">
+              <label className="font-bold">
+                Pajak Restoran PBJT (%)
+                <input
+                  type="number"
+                  step="0.5"
+                  min={0}
+                  max={25}
+                  value={pbjtPct}
+                  onChange={(e) => setPbjtPct(Number(e.target.value))}
+                  className="tabular-nums mt-1 w-full rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] px-3 py-2.5 font-bold"
+                />
+              </label>
+
+              <label className="font-bold">
+                Service Charge (%)
+                <input
+                  type="number"
+                  step="0.5"
+                  min={0}
+                  max={20}
+                  value={servicePct}
+                  onChange={(e) => setServicePct(Number(e.target.value))}
+                  className="tabular-nums mt-1 w-full rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] px-3 py-2.5 font-bold"
+                />
+              </label>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <label className="font-bold">
+                Jam Operasional
+                <input
+                  value={openingHours}
+                  onChange={(e) => setOpeningHours(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] px-3 py-2.5"
+                />
+              </label>
+
+              <label className="font-bold">
+                Toleransi Telat Booking (Menit)
+                <input
+                  type="number"
+                  min={5}
+                  max={120}
+                  value={lateMins}
+                  onChange={(e) => setLateMins(Number(e.target.value))}
+                  className="tabular-nums mt-1 w-full rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] px-3 py-2.5"
+                />
+              </label>
+            </div>
+
+            <label className="block font-bold">
+              Kebijakan Pengembalian DP Booking
+              <textarea
+                rows={2}
+                value={dpPolicy}
+                onChange={(e) => setDpPolicy(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] px-3 py-2"
+              />
+            </label>
+
+            <label className="inline-flex items-center gap-2 font-bold">
+              <input
+                type="checkbox"
+                checked={branchOpen}
+                onChange={(e) => setBranchOpen(e.target.checked)}
+                className="h-4 w-4 accent-[#5D9668]"
+              />
+              Cabang Sedang Buka Menerima Order Online &amp; Booking
+            </label>
+
+            <button
+              type="submit"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#5D9668] py-3 text-xs font-bold text-white hover:bg-[#477A52]"
+            >
+              <CheckCircle2 className="h-4 w-4" />
+              Simpan Pengaturan Cabang
+            </button>
+          </div>
+        </form>
+
+        {/* 3. Promo & Voucher Engine */}
+        <section className="rounded-2xl border-2 border-[#F3BFC2] bg-white p-6 shadow-2xs lg:col-span-2">
+          <div className="flex items-center gap-3 border-b border-[#DCE7DD] pb-4">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#FCE4E4] text-[#EE6C4D]">
+              <Tag className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="font-display text-lg font-extrabold">
+                Mesin Promo &amp; Voucher (Dihitung di Server)
+              </h2>
+              <p className="text-xs text-[#5C7265]">
+                Atur kode diskon persen, potongan nominal, atau BOGO yang otomatis divalidasi backend
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-5 grid gap-6 lg:grid-cols-12">
+            <div className="space-y-2.5 lg:col-span-7">
+              {promos.map((p) => (
+                <div
+                  key={p.id}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] px-4 py-3 text-xs"
+                >
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="rounded-full bg-[#EE6C4D] px-2.5 py-0.5 font-extrabold text-white">
+                        {p.code}
+                      </span>
+                      <span className="font-bold text-[#1F3A2B]">{p.name}</span>
+                    </div>
+                    <p className="mt-1 text-[11px] text-[#5C7265]">
+                      Tipe: {p.promo_type.toUpperCase()} • Nilai:{" "}
+                      {p.promo_type === "percent"
+                        ? `${p.discount_value}%`
+                        : formatRp(p.discount_value)}{" "}
+                      • Min belanja: {formatRp(p.min_spend)} • Terpakai: {p.quota_used}/
+                      {p.quota_total ?? "∞"}
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => handleTogglePromo(p.id)}
+                    className={`rounded-full px-3 py-1 text-[11px] font-bold ${
+                      p.is_active
+                        ? "bg-[#E5F3E7] text-[#2F855A]"
+                        : "bg-[#FCE4E4] text-[#DC2626]"
+                    }`}
+                  >
+                    {p.is_active ? "Aktif" : "Nonaktif"}
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            <form
+              onSubmit={handleCreatePromo}
+              className="space-y-3 rounded-xl border border-[#F3BFC2] bg-[#FCE4E4]/35 p-4 text-xs lg:col-span-5"
+            >
+              <p className="font-display text-sm font-extrabold">Buat Promo Baru</p>
+              <div className="grid grid-cols-2 gap-2.5">
+                <input
+                  required
+                  placeholder="Kode (MATCHA20)"
+                  value={promoCode}
+                  onChange={(e) => setPromoCode(e.target.value.toUpperCase())}
+                  className="rounded-xl border border-[#DCE7DD] bg-white px-3 py-2 font-bold uppercase"
+                />
+                <select
+                  value={promoType}
+                  onChange={(e) =>
+                    setPromoType(e.target.value as "percent" | "fixed" | "bogo")
+                  }
+                  className="rounded-xl border border-[#DCE7DD] bg-white px-3 py-2 font-bold"
+                >
+                  <option value="percent">Diskon Persen (%)</option>
+                  <option value="fixed">Potongan Nominal (Rp)</option>
+                  <option value="bogo">Beli 1 Gratis 1</option>
+                </select>
+              </div>
+              <input
+                required
+                placeholder="Nama promo (mis. Promo Matcha Weekend)"
+                value={promoName}
+                onChange={(e) => setPromoName(e.target.value)}
+                className="w-full rounded-xl border border-[#DCE7DD] bg-white px-3 py-2"
+              />
+              <div className="grid grid-cols-2 gap-2.5">
+                <label className="font-bold">
+                  Nilai ({promoType === "percent" ? "%" : "Rp"})
+                  <input
+                    type="number"
+                    min={0}
+                    value={promoValue}
+                    onChange={(e) => setPromoValue(Number(e.target.value))}
+                    className="tabular-nums mt-1 w-full rounded-xl border border-[#DCE7DD] bg-white px-3 py-2"
+                  />
+                </label>
+                <label className="font-bold">
+                  Min Belanja (Rp)
+                  <input
+                    type="number"
+                    min={0}
+                    step={10000}
+                    value={promoMinSpend}
+                    onChange={(e) => setPromoMinSpend(Number(e.target.value))}
+                    className="tabular-nums mt-1 w-full rounded-xl border border-[#DCE7DD] bg-white px-3 py-2"
+                  />
+                </label>
+              </div>
+              <button
+                type="submit"
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#EE6C4D] py-2.5 text-xs font-bold text-white hover:bg-[#DC5A3B]"
+              >
+                <Plus className="h-4 w-4" />
+                Aktifkan Promo
+              </button>
+            </form>
+          </div>
+        </section>
+      </div>
+    </DashboardShell>
+  );
+}

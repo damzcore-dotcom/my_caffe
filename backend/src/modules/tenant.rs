@@ -1,0 +1,300 @@
+use axum::{
+    extract::{Path, State},
+    Json,
+};
+use chrono::Utc;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::error::{AppError, AppResult};
+use crate::models::{AuditLog, Branch, MerchantTier, PaymentGatewaySettings, RoleCode, Tenant};
+use crate::modules::auth::{ensure_roles, ensure_tenant_access, Claims};
+use crate::state::AppState;
+
+#[derive(Debug, Serialize)]
+pub struct TenantOverviewResponse {
+    pub tenant: Tenant,
+    pub branches: Vec<Branch>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct AdminSettingsResponse {
+    pub tenant: Tenant,
+    pub payment_gateway: PaymentGatewaySettings,
+    pub branches: Vec<Branch>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdatePaymentGatewayRequest {
+    pub provider: String,
+    pub merchant_id: String,
+    pub api_key: Option<String>,
+    pub environment: String,
+    pub merchant_tier: MerchantTier,
+    pub qris_enabled: bool,
+    pub cash_enabled: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateBranchSettingsRequest {
+    pub name: Option<String>,
+    pub opening_hours: Option<String>,
+    pub pbjt_rate_bps: Option<i32>,
+    pub service_charge_bps: Option<i32>,
+    pub late_policy_minutes: Option<i32>,
+    pub dp_refund_policy: Option<String>,
+    pub is_open: Option<bool>,
+}
+
+/// Authenticated tenant & branch listing — strictly isolated by JWT tenant_id
+pub async fn get_my_tenant(
+    claims: Claims,
+    State(state): State<AppState>,
+) -> AppResult<Json<TenantOverviewResponse>> {
+    let tenant_id = claims
+        .tenant_id
+        .ok_or_else(|| AppError::Forbidden("Super admin harus memilih tenant secara eksplisit".into()))?;
+
+    let store = state.store.read().await;
+    let tenant = store
+        .tenants
+        .iter()
+        .find(|t| t.id == tenant_id)
+        .cloned()
+        .ok_or_else(|| AppError::NotFound("Tenant tidak ditemukan".into()))?;
+
+    let branches = store
+        .branches
+        .iter()
+        .filter(|b| b.tenant_id == tenant_id)
+        .cloned()
+        .collect();
+
+    Ok(Json(TenantOverviewResponse { tenant, branches }))
+}
+
+/// Public cafe & branches endpoint for Landing Page (`/`)
+pub async fn get_public_cafe_branches(
+    Path(cafe_slug): Path<String>,
+    State(state): State<AppState>,
+) -> AppResult<Json<TenantOverviewResponse>> {
+    let store = state.store.read().await;
+    let resolved_slug = if cafe_slug == "kopi-botani" {
+        "pendopo-coffee"
+    } else {
+        cafe_slug.as_str()
+    };
+    let tenant = store
+        .tenants
+        .iter()
+        .find(|t| t.slug == resolved_slug && t.is_active)
+        .cloned()
+        .ok_or_else(|| AppError::NotFound(format!("Kafe '{}' tidak ditemukan", cafe_slug)))?;
+
+    let branches = store
+        .branches
+        .iter()
+        .filter(|b| b.tenant_id == tenant.id)
+        .cloned()
+        .collect();
+
+    Ok(Json(TenantOverviewResponse { tenant, branches }))
+}
+
+/// GET /admin/settings — System settings (Tenant, Payment Gateway QRIS, Branches)
+pub async fn get_admin_settings(
+    claims: Claims,
+    State(state): State<AppState>,
+) -> AppResult<Json<AdminSettingsResponse>> {
+    ensure_roles(&claims, &[RoleCode::Owner, RoleCode::BranchManager])?;
+    let tenant_id = claims
+        .tenant_id
+        .ok_or_else(|| AppError::Forbidden("Tenant tidak ditemukan".into()))?;
+
+    let store = state.store.read().await;
+    let tenant = store
+        .tenants
+        .iter()
+        .find(|t| t.id == tenant_id)
+        .cloned()
+        .ok_or_else(|| AppError::NotFound("Tenant tidak ditemukan".into()))?;
+
+    let payment_gateway = store
+        .payment_settings
+        .iter()
+        .find(|p| p.tenant_id == tenant_id)
+        .cloned()
+        .unwrap_or(PaymentGatewaySettings {
+            tenant_id,
+            provider: "midtrans".into(),
+            merchant_id: "G1026-DEMO".into(),
+            api_key_masked: "SB-Mid-server-••••••••0000".into(),
+            webhook_secret_configured: true,
+            environment: "sandbox".into(),
+            merchant_tier: tenant.merchant_tier.clone(),
+            qris_enabled: true,
+            cash_enabled: true,
+        });
+
+    let branches = store
+        .branches
+        .iter()
+        .filter(|b| b.tenant_id == tenant_id)
+        .cloned()
+        .collect();
+
+    Ok(Json(AdminSettingsResponse {
+        tenant,
+        payment_gateway,
+        branches,
+    }))
+}
+
+/// PATCH /admin/settings/payment-gateway — Configure Midtrans / Xendit / DOKU & BI MDR Tier
+pub async fn update_payment_gateway(
+    claims: Claims,
+    State(state): State<AppState>,
+    Json(payload): Json<UpdatePaymentGatewayRequest>,
+) -> AppResult<Json<PaymentGatewaySettings>> {
+    ensure_roles(&claims, &[RoleCode::Owner])?;
+    let tenant_id = claims
+        .tenant_id
+        .ok_or_else(|| AppError::Forbidden("Tenant tidak ditemukan".into()))?;
+
+    let mut store = state.store.write().await;
+
+    if let Some(t) = store.tenants.iter_mut().find(|t| t.id == tenant_id) {
+        t.merchant_tier = payload.merchant_tier.clone();
+    }
+
+    let masked_key = payload
+        .api_key
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|raw| {
+            let suffix: String = raw
+                .chars()
+                .rev()
+                .take(4)
+                .collect::<String>()
+                .chars()
+                .rev()
+                .collect();
+            format!("••••••••{}", suffix)
+        });
+
+    let updated = if let Some(pg) = store
+        .payment_settings
+        .iter_mut()
+        .find(|p| p.tenant_id == tenant_id)
+    {
+        pg.provider = payload.provider.clone();
+        pg.merchant_id = payload.merchant_id.trim().to_string();
+        if let Some(mk) = masked_key {
+            pg.api_key_masked = mk;
+        }
+        pg.environment = payload.environment.clone();
+        pg.merchant_tier = payload.merchant_tier.clone();
+        pg.qris_enabled = payload.qris_enabled;
+        pg.cash_enabled = payload.cash_enabled;
+        pg.clone()
+    } else {
+        let created = PaymentGatewaySettings {
+            tenant_id,
+            provider: payload.provider.clone(),
+            merchant_id: payload.merchant_id.trim().to_string(),
+            api_key_masked: masked_key.unwrap_or_else(|| "••••••••0000".into()),
+            webhook_secret_configured: true,
+            environment: payload.environment.clone(),
+            merchant_tier: payload.merchant_tier.clone(),
+            qris_enabled: payload.qris_enabled,
+            cash_enabled: payload.cash_enabled,
+        };
+        store.payment_settings.push(created.clone());
+        created
+    };
+
+    store.audit_logs.push(AuditLog {
+        id: Uuid::new_v4(),
+        tenant_id,
+        branch_id: None,
+        actor_name: claims.full_name,
+        action: "payment_gateway_updated".into(),
+        entity_type: "payment_gateway".into(),
+        entity_id: None,
+        details: format!(
+            "Payment gateway diatur ke {} ({}) • Merchant ID: {} • Tier: {:?}",
+            updated.provider.to_uppercase(),
+            updated.environment,
+            updated.merchant_id,
+            updated.merchant_tier
+        ),
+        created_at: Utc::now(),
+    });
+
+    Ok(Json(updated))
+}
+
+/// PATCH /admin/branches/{branch_id}/settings — Update PBJT, Service Charge, Hours & Policies
+pub async fn update_branch_settings(
+    claims: Claims,
+    Path(branch_id): Path<Uuid>,
+    State(state): State<AppState>,
+    Json(payload): Json<UpdateBranchSettingsRequest>,
+) -> AppResult<Json<Branch>> {
+    ensure_roles(&claims, &[RoleCode::Owner, RoleCode::BranchManager])?;
+    let mut store = state.store.write().await;
+
+    let idx = store
+        .branches
+        .iter()
+        .position(|b| b.id == branch_id)
+        .ok_or_else(|| AppError::NotFound("Cabang tidak ditemukan".into()))?;
+    ensure_tenant_access(&claims, store.branches[idx].tenant_id)?;
+
+    if let Some(v) = payload.name {
+        if !v.trim().is_empty() {
+            store.branches[idx].name = v.trim().to_string();
+        }
+    }
+    if let Some(v) = payload.opening_hours {
+        store.branches[idx].opening_hours = v.trim().to_string();
+    }
+    if let Some(v) = payload.pbjt_rate_bps {
+        store.branches[idx].pbjt_rate_bps = v.clamp(0, 2500);
+    }
+    if let Some(v) = payload.service_charge_bps {
+        store.branches[idx].service_charge_bps = v.clamp(0, 2000);
+    }
+    if let Some(v) = payload.late_policy_minutes {
+        store.branches[idx].late_policy_minutes = v.clamp(5, 120);
+    }
+    if let Some(v) = payload.dp_refund_policy {
+        store.branches[idx].dp_refund_policy = v.trim().to_string();
+    }
+    if let Some(v) = payload.is_open {
+        store.branches[idx].is_open = v;
+    }
+
+    let updated = store.branches[idx].clone();
+    store.audit_logs.push(AuditLog {
+        id: Uuid::new_v4(),
+        tenant_id: updated.tenant_id,
+        branch_id: Some(branch_id),
+        actor_name: claims.full_name,
+        action: "branch_settings_updated".into(),
+        entity_type: "branch".into(),
+        entity_id: Some(branch_id),
+        details: format!(
+            "Pengaturan cabang {} diperbarui: PBJT {:.1}%, Service {:.1}%, Status: {}",
+            updated.name,
+            updated.pbjt_rate_bps as f64 / 100.0,
+            updated.service_charge_bps as f64 / 100.0,
+            if updated.is_open { "BUKA" } else { "TUTUP" }
+        ),
+        created_at: Utc::now(),
+    });
+
+    Ok(Json(updated))
+}

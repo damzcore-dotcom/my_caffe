@@ -1,0 +1,904 @@
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use chrono::{Duration, Utc};
+use serde::Deserialize;
+use sqlx::PgPool;
+use tokio::sync::{broadcast, RwLock};
+use uuid::Uuid;
+
+use crate::config::Config;
+use crate::models::*;
+
+// Deterministic UUIDs for demos, frontend deep links, and reproducible tests
+pub const TENANT_KOPI_BOTANI: Uuid = Uuid::from_u128(0x11111111_1111_1111_1111_111111111111);
+pub const TENANT_SENJA: Uuid = Uuid::from_u128(0x22222222_2222_2222_2222_222222222222);
+
+pub const BRANCH_KEMANG: Uuid = Uuid::from_u128(0x11111111_0001_0001_0001_111111111111);
+pub const BRANCH_CANGGU: Uuid = Uuid::from_u128(0x11111111_0002_0002_0002_111111111111);
+pub const BRANCH_DAGO: Uuid = Uuid::from_u128(0x11111111_0003_0003_0003_111111111111);
+pub const BRANCH_SENJA_MENTENG: Uuid = Uuid::from_u128(0x22222222_0001_0001_0001_222222222222);
+
+const PENDOPO_MENUS_JSON: &str = include_str!("../data/pendopo_menus.json");
+
+#[derive(Deserialize)]
+struct RawPendopoMenu {
+    sku: String,
+    name: String,
+    category: String,
+    station: KitchenStation,
+    price: i64,
+    description: String,
+    is_best_seller: bool,
+    prep_minutes: i32,
+    image_url: String,
+    #[serde(default)]
+    allergens: Vec<String>,
+    #[serde(default)]
+    white_coffee_addons: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct DataStore {
+    pub tenants: Vec<Tenant>,
+    pub branches: Vec<Branch>,
+    pub users: Vec<User>,
+    pub tables: Vec<CafeTable>,
+    pub table_sessions: Vec<TableSession>,
+    pub bookings: Vec<Booking>,
+    pub menus: Vec<MenuItem>,
+    pub branch_menu_overrides: Vec<BranchMenuOverride>,
+    pub ingredients: Vec<Ingredient>,
+    pub stock_movements: Vec<StockMovement>,
+    pub promos: Vec<Promo>,
+    pub shifts: Vec<Shift>,
+    pub orders: Vec<Order>,
+    pub payments: Vec<Payment>,
+    pub payment_settings: Vec<PaymentGatewaySettings>,
+    pub landing_configs: Vec<LandingPageConfig>,
+    pub audit_logs: Vec<AuditLog>,
+    pub order_seq: u32,
+}
+
+#[derive(Clone)]
+pub struct AppState {
+    pub config: Config,
+    pub store: Arc<RwLock<DataStore>>,
+    pub pg_pool: Option<PgPool>,
+    pub ws_channels: Arc<RwLock<HashMap<Uuid, broadcast::Sender<WsEvent>>>>,
+}
+
+impl AppState {
+    pub fn new(config: Config, pg_pool: Option<PgPool>) -> Self {
+        Self {
+            config,
+            store: Arc::new(RwLock::new(DataStore::seeded())),
+            pg_pool,
+            ws_channels: Arc::new(RwLock::new(HashMap::new())),
+        }
+    }
+
+    pub async fn subscribe_branch(&self, branch_id: Uuid) -> broadcast::Receiver<WsEvent> {
+        let mut channels = self.ws_channels.write().await;
+        let tx = channels
+            .entry(branch_id)
+            .or_insert_with(|| broadcast::channel(128).0);
+        tx.subscribe()
+    }
+
+    pub async fn broadcast_branch(&self, branch_id: Uuid, event: WsEvent) {
+        let channels = self.ws_channels.read().await;
+        if let Some(tx) = channels.get(&branch_id) {
+            let _ = tx.send(event);
+        }
+    }
+}
+
+impl DataStore {
+    pub fn seeded() -> Self {
+        let now = Utc::now();
+
+        let tenants = vec![
+            Tenant {
+                id: TENANT_KOPI_BOTANI,
+                slug: "pendopo-coffee".to_string(),
+                name: "Pendopo Coffee".to_string(),
+                tagline: "#TimelessCoffee • Joglo Terbuka & Taman Hijau Purwakarta".to_string(),
+                primary_color: "#5D9668".to_string(),
+                accent_color: "#EE6C4D".to_string(),
+                subdomain: "pendopocoffee".to_string(),
+                merchant_tier: MerchantTier::Micro,
+                plan_code: "Bisnis".to_string(),
+                is_active: true,
+            },
+            Tenant {
+                id: TENANT_SENJA,
+                slug: "senja-roastery".to_string(),
+                name: "Senja Roastery".to_string(),
+                tagline: "Small-Batch Roasters Menteng".to_string(),
+                primary_color: "#1E293B".to_string(),
+                accent_color: "#D97706".to_string(),
+                subdomain: "senjaroastery".to_string(),
+                merchant_tier: MerchantTier::SmallMediumLarge,
+                plan_code: "Pro".to_string(),
+                is_active: true,
+            },
+        ];
+
+        let branches = vec![
+            Branch {
+                id: BRANCH_KEMANG,
+                tenant_id: TENANT_KOPI_BOTANI,
+                slug: "purwakarta".to_string(),
+                name: "Pendopo Coffee Purwakarta (Sadang)".to_string(),
+                city: "Purwakarta, Jawa Barat".to_string(),
+                address: "Jl. Veteran / Jl. Raya Sadang No.15 (Kawasan RS Asri), Mulyamekar, Kec. Babakancikao, Purwakarta 41151".to_string(),
+                phone: "0264-8304821".to_string(),
+                opening_hours: "10:00 - 22:00 WIB (Sabtu s/d 24:00)".to_string(),
+                pbjt_rate_bps: 1000,
+                service_charge_bps: 500,
+                late_policy_minutes: 15,
+                dp_refund_policy: "DP dikembalikan 100% jika batal minimal 3 jam sebelum jadwal kedatangan.".to_string(),
+                is_open: true,
+                active_cashier_name: Some("Rani Kartika".to_string()),
+            },
+            Branch {
+                id: BRANCH_CANGGU,
+                tenant_id: TENANT_KOPI_BOTANI,
+                slug: "situ-buleud".to_string(),
+                name: "Pendopo Coffee Situ Buleud".to_string(),
+                city: "Purwakarta Kota".to_string(),
+                address: "Jl. K.K. Singawinata No. 32, Nagri Kidul, Purwakarta".to_string(),
+                phone: "0264-8221904".to_string(),
+                opening_hours: "09:00 - 22:00 WIB".to_string(),
+                pbjt_rate_bps: 1000,
+                service_charge_bps: 500,
+                late_policy_minutes: 15,
+                dp_refund_policy: "DP dikembalikan penuh jika batal minimal 3 jam sebelum jadwal.".to_string(),
+                is_open: true,
+                active_cashier_name: Some("Nadia Putri".to_string()),
+            },
+            Branch {
+                id: BRANCH_DAGO,
+                tenant_id: TENANT_KOPI_BOTANI,
+                slug: "karawang".to_string(),
+                name: "Pendopo Coffee Karawang".to_string(),
+                city: "Karawang, Jawa Barat".to_string(),
+                address: "Jl. Galuh Mas Raya Kav. 18, Telukjambe Timur, Karawang".to_string(),
+                phone: "0267-8451200".to_string(),
+                opening_hours: "10:00 - 22:00 WIB".to_string(),
+                pbjt_rate_bps: 1000,
+                service_charge_bps: 500,
+                late_policy_minutes: 15,
+                dp_refund_policy: "DP dikembalikan penuh jika batal minimal 3 jam sebelum jadwal.".to_string(),
+                is_open: true,
+                active_cashier_name: Some("Dika Permana".to_string()),
+            },
+            Branch {
+                id: BRANCH_SENJA_MENTENG,
+                tenant_id: TENANT_SENJA,
+                slug: "menteng".to_string(),
+                name: "Senja Menteng".to_string(),
+                city: "Jakarta Pusat".to_string(),
+                address: "Jl. Cikini Raya No. 12, Menteng".to_string(),
+                phone: "021-3142001".to_string(),
+                opening_hours: "08:00 - 21:00".to_string(),
+                pbjt_rate_bps: 1000,
+                service_charge_bps: 500,
+                late_policy_minutes: 15,
+                dp_refund_policy: "DP tidak dapat dikembalikan jika batal di bawah 2 jam.".to_string(),
+                is_open: true,
+                active_cashier_name: Some("Budi Santoso".to_string()),
+            },
+        ];
+
+        let owner_id = Uuid::from_u128(0xaaaa0001_0000_0000_0000_000000000001);
+        let manager_id = Uuid::from_u128(0xaaaa0002_0000_0000_0000_000000000002);
+        let cashier_id = Uuid::from_u128(0xaaaa0003_0000_0000_0000_000000000003);
+        let kitchen_id = Uuid::from_u128(0xaaaa0004_0000_0000_0000_000000000004);
+        let senja_owner_id = Uuid::from_u128(0xbbbb0001_0000_0000_0000_000000000001);
+
+        let users = vec![
+            User {
+                id: owner_id,
+                tenant_id: Some(TENANT_KOPI_BOTANI),
+                branch_id: None,
+                role: RoleCode::Owner,
+                full_name: "Arif Wicaksono".to_string(),
+                email: "owner@kopibotani.id".to_string(),
+                password: "password123".to_string(),
+                cashier_pin: Some("9999".to_string()),
+                totp_enabled: true,
+            },
+            User {
+                id: manager_id,
+                tenant_id: Some(TENANT_KOPI_BOTANI),
+                branch_id: Some(BRANCH_KEMANG),
+                role: RoleCode::BranchManager,
+                full_name: "Dimas Pratama".to_string(),
+                email: "manajer@kopibotani.id".to_string(),
+                password: "password123".to_string(),
+                cashier_pin: Some("1122".to_string()),
+                totp_enabled: false,
+            },
+            User {
+                id: cashier_id,
+                tenant_id: Some(TENANT_KOPI_BOTANI),
+                branch_id: Some(BRANCH_KEMANG),
+                role: RoleCode::Cashier,
+                full_name: "Rani Kartika".to_string(),
+                email: "kasir@kopibotani.id".to_string(),
+                password: "password123".to_string(),
+                cashier_pin: Some("1234".to_string()),
+                totp_enabled: false,
+            },
+            User {
+                id: kitchen_id,
+                tenant_id: Some(TENANT_KOPI_BOTANI),
+                branch_id: Some(BRANCH_KEMANG),
+                role: RoleCode::Kitchen,
+                full_name: "Chef Bagas".to_string(),
+                email: "dapur@kopibotani.id".to_string(),
+                password: "password123".to_string(),
+                cashier_pin: Some("5678".to_string()),
+                totp_enabled: false,
+            },
+            User {
+                id: senja_owner_id,
+                tenant_id: Some(TENANT_SENJA),
+                branch_id: Some(BRANCH_SENJA_MENTENG),
+                role: RoleCode::Owner,
+                full_name: "Clara Wijaya".to_string(),
+                email: "owner@senjaroastery.id".to_string(),
+                password: "password123".to_string(),
+                cashier_pin: Some("7777".to_string()),
+                totp_enabled: true,
+            },
+        ];
+
+        // Tables for Pendopo Coffee Purwakarta (Area Joglo Utama & Taman Outdoor)
+        let t_m01 = Uuid::from_u128(0x33330001_0000_0000_0000_000000000001);
+        let t_m02 = Uuid::from_u128(0x33330002_0000_0000_0000_000000000002);
+        let t_m03 = Uuid::from_u128(0x33330003_0000_0000_0000_000000000003);
+        let t_m04 = Uuid::from_u128(0x33330004_0000_0000_0000_000000000004);
+        let t_m05 = Uuid::from_u128(0x33330005_0000_0000_0000_000000000005);
+        let t_m06 = Uuid::from_u128(0x33330006_0000_0000_0000_000000000006);
+        let t_m12 = Uuid::from_u128(0x33330012_0000_0000_0000_000000000012);
+        let t_v01 = Uuid::from_u128(0x33330021_0000_0000_0000_000000000021);
+        let t_v02 = Uuid::from_u128(0x33330022_0000_0000_0000_000000000022);
+        let t_cg1 = Uuid::from_u128(0x33330101_0000_0000_0000_000000000101);
+        let t_dg1 = Uuid::from_u128(0x33330201_0000_0000_0000_000000000201);
+        let t_sj1 = Uuid::from_u128(0x44440001_0000_0000_0000_000000000001);
+
+        let tables = vec![
+            CafeTable { id: t_m01, tenant_id: TENANT_KOPI_BOTANI, branch_id: BRANCH_KEMANG, code: "M01".into(), label: "Joglo 01".into(), floor: "Area Joglo Utama & Indoor".into(), capacity: 2, pos_x: 1, pos_y: 1, shape: "round".into(), status: TableStatus::Available, qr_token: "qr-pwk-m01".into() },
+            CafeTable { id: t_m02, tenant_id: TENANT_KOPI_BOTANI, branch_id: BRANCH_KEMANG, code: "M02".into(), label: "Joglo 02".into(), floor: "Area Joglo Utama & Indoor".into(), capacity: 4, pos_x: 2, pos_y: 1, shape: "rect".into(), status: TableStatus::Occupied, qr_token: "qr-pwk-m02".into() },
+            CafeTable { id: t_m03, tenant_id: TENANT_KOPI_BOTANI, branch_id: BRANCH_KEMANG, code: "M03".into(), label: "Joglo 03".into(), floor: "Area Joglo Utama & Indoor".into(), capacity: 4, pos_x: 3, pos_y: 1, shape: "rect".into(), status: TableStatus::Reserved, qr_token: "qr-pwk-m03".into() },
+            CafeTable { id: t_m04, tenant_id: TENANT_KOPI_BOTANI, branch_id: BRANCH_KEMANG, code: "M04".into(), label: "Taman 04".into(), floor: "Area Joglo Utama & Indoor".into(), capacity: 2, pos_x: 1, pos_y: 2, shape: "round".into(), status: TableStatus::PreorderReady, qr_token: "qr-pwk-m04".into() },
+            CafeTable { id: t_m05, tenant_id: TENANT_KOPI_BOTANI, branch_id: BRANCH_KEMANG, code: "M05".into(), label: "Taman 05".into(), floor: "Area Joglo Utama & Indoor".into(), capacity: 6, pos_x: 2, pos_y: 2, shape: "booth".into(), status: TableStatus::Available, qr_token: "qr-pwk-m05".into() },
+            CafeTable { id: t_m06, tenant_id: TENANT_KOPI_BOTANI, branch_id: BRANCH_KEMANG, code: "M06".into(), label: "Taman 06".into(), floor: "Area Joglo Utama & Indoor".into(), capacity: 4, pos_x: 3, pos_y: 2, shape: "rect".into(), status: TableStatus::Available, qr_token: "qr-pwk-m06".into() },
+            CafeTable { id: t_m12, tenant_id: TENANT_KOPI_BOTANI, branch_id: BRANCH_KEMANG, code: "M12".into(), label: "Meja 12 (Pendopo)".into(), floor: "Area Joglo Utama & Indoor".into(), capacity: 4, pos_x: 4, pos_y: 1, shape: "booth".into(), status: TableStatus::Occupied, qr_token: "qr-pwk-m12".into() },
+            CafeTable { id: t_v01, tenant_id: TENANT_KOPI_BOTANI, branch_id: BRANCH_KEMANG, code: "VIP1".into(), label: "Gazebo Taman A".into(), floor: "Taman Outdoor & Gazebo".into(), capacity: 8, pos_x: 1, pos_y: 1, shape: "booth".into(), status: TableStatus::Reserved, qr_token: "qr-pwk-vip1".into() },
+            CafeTable { id: t_v02, tenant_id: TENANT_KOPI_BOTANI, branch_id: BRANCH_KEMANG, code: "VIP2".into(), label: "Gazebo Taman B".into(), floor: "Taman Outdoor & Gazebo".into(), capacity: 10, pos_x: 2, pos_y: 1, shape: "booth".into(), status: TableStatus::Available, qr_token: "qr-pwk-vip2".into() },
+            CafeTable { id: t_cg1, tenant_id: TENANT_KOPI_BOTANI, branch_id: BRANCH_CANGGU, code: "SB01".into(), label: "Teras Situ 01".into(), floor: "Area Utama".into(), capacity: 4, pos_x: 1, pos_y: 1, shape: "rect".into(), status: TableStatus::Available, qr_token: "qr-stb-01".into() },
+            CafeTable { id: t_dg1, tenant_id: TENANT_KOPI_BOTANI, branch_id: BRANCH_DAGO, code: "KR01".into(), label: "Galuh Deck 01".into(), floor: "Area Utama".into(), capacity: 4, pos_x: 1, pos_y: 1, shape: "rect".into(), status: TableStatus::Available, qr_token: "qr-krw-01".into() },
+            CafeTable { id: t_sj1, tenant_id: TENANT_SENJA, branch_id: BRANCH_SENJA_MENTENG, code: "S01".into(), label: "Senja 01".into(), floor: "Main Hall".into(), capacity: 2, pos_x: 1, pos_y: 1, shape: "round".into(), status: TableStatus::Available, qr_token: "qr-snj-s01".into() },
+        ];
+
+        let session_m12_id = Uuid::from_u128(0x55550012_0000_0000_0000_000000000012);
+        let session_m02_id = Uuid::from_u128(0x55550002_0000_0000_0000_000000000002);
+
+        let table_sessions = vec![
+            TableSession {
+                id: session_m12_id,
+                tenant_id: TENANT_KOPI_BOTANI,
+                branch_id: BRANCH_KEMANG,
+                table_id: t_m12,
+                table_code: "M12".to_string(),
+                table_label: "Meja 12 (Pendopo)".to_string(),
+                session_pin: "4821".to_string(),
+                guest_count: 3,
+                status: "active".to_string(),
+                opened_at: now - Duration::minutes(24),
+                closed_at: None,
+            },
+            TableSession {
+                id: session_m02_id,
+                tenant_id: TENANT_KOPI_BOTANI,
+                branch_id: BRANCH_KEMANG,
+                table_id: t_m02,
+                table_code: "M02".to_string(),
+                table_label: "Joglo 02".to_string(),
+                session_pin: "7319".to_string(),
+                guest_count: 2,
+                status: "active".to_string(),
+                opened_at: now - Duration::minutes(14),
+                closed_at: None,
+            },
+        ];
+
+        // Ingredients for Pendopo Coffee Purwakarta
+        let ing_espresso = Uuid::from_u128(0x66660001_0000_0000_0000_000000000001);
+        let ing_freshmilk = Uuid::from_u128(0x66660002_0000_0000_0000_000000000002);
+        let ing_aren = Uuid::from_u128(0x66660003_0000_0000_0000_000000000003);
+        let ing_matcha = Uuid::from_u128(0x66660004_0000_0000_0000_000000000004);
+        let ing_maranggi = Uuid::from_u128(0x66660005_0000_0000_0000_000000000005);
+        let ing_butter = Uuid::from_u128(0x66660006_0000_0000_0000_000000000006);
+
+        let ingredients = vec![
+            Ingredient { id: ing_espresso, tenant_id: TENANT_KOPI_BOTANI, branch_id: BRANCH_KEMANG, name: "Biji Arabika Gayo & House Blend Pendopo".into(), unit: "gram".into(), current_stock: 4200.0, min_threshold: 1500.0, unit_cost: 380 },
+            Ingredient { id: ing_freshmilk, tenant_id: TENANT_KOPI_BOTANI, branch_id: BRANCH_KEMANG, name: "Fresh Milk & Oat Milk Barista".into(), unit: "ml".into(), current_stock: 2200.0, min_threshold: 3000.0, unit_cost: 28 },
+            Ingredient { id: ing_aren, tenant_id: TENANT_KOPI_BOTANI, branch_id: BRANCH_KEMANG, name: "Gula Aren & Rempah Signature Pendopo".into(), unit: "ml".into(), current_stock: 2400.0, min_threshold: 1000.0, unit_cost: 55 },
+            Ingredient { id: ing_matcha, tenant_id: TENANT_KOPI_BOTANI, branch_id: BRANCH_KEMANG, name: "Uji Matcha Powder".into(), unit: "gram".into(), current_stock: 160.0, min_threshold: 250.0, unit_cost: 2400 },
+            Ingredient { id: ing_maranggi, tenant_id: TENANT_KOPI_BOTANI, branch_id: BRANCH_KEMANG, name: "Daging Sapi Has Dalam (Sate Maranggi)".into(), unit: "gram".into(), current_stock: 3800.0, min_threshold: 1500.0, unit_cost: 190 },
+            Ingredient { id: ing_butter, tenant_id: TENANT_KOPI_BOTANI, branch_id: BRANCH_KEMANG, name: "French Cultured Butter (Pastry)".into(), unit: "gram".into(), current_stock: 950.0, min_threshold: 1200.0, unit_cost: 340 },
+        ];
+
+        // Load all 109 genuine Pendopo Coffee menu items from pendopo_menus.json
+        let raw_menus: Vec<RawPendopoMenu> =
+            serde_json::from_str(PENDOPO_MENUS_JSON).expect("Valid pendopo_menus.json");
+
+        let mut menus: Vec<MenuItem> = Vec::with_capacity(raw_menus.len() + 1);
+        let mut branch_menu_overrides: Vec<BranchMenuOverride> = Vec::new();
+
+        for (idx, raw) in raw_menus.into_iter().enumerate() {
+            let id = Uuid::from_u128(0x77770000_0000_0000_0000_000000000001 + (idx as u128));
+            let cogs = (raw.price * 35) / 100;
+            let sales_30d = if raw.is_best_seller {
+                460 - ((idx as i32) % 90)
+            } else {
+                180 - ((idx as i32) % 80)
+            };
+
+            let mut variants = Vec::new();
+            if raw.white_coffee_addons {
+                variants.push(MenuVariant { id: Uuid::new_v4(), group_name: "Add On Flavour".into(), option_name: "Caramel".into(), price_delta: 6000, is_default: false });
+                variants.push(MenuVariant { id: Uuid::new_v4(), group_name: "Add On Flavour".into(), option_name: "Hazelnut".into(), price_delta: 6000, is_default: false });
+                variants.push(MenuVariant { id: Uuid::new_v4(), group_name: "Add On Flavour".into(), option_name: "Vanilla".into(), price_delta: 6000, is_default: false });
+                variants.push(MenuVariant { id: Uuid::new_v4(), group_name: "Add On".into(), option_name: "Oat Milk".into(), price_delta: 8000, is_default: false });
+                variants.push(MenuVariant { id: Uuid::new_v4(), group_name: "Add On".into(), option_name: "Vanilla Ice Cream".into(), price_delta: 5000, is_default: false });
+            } else if raw.station == KitchenStation::Bar {
+                variants.push(MenuVariant { id: Uuid::new_v4(), group_name: "Suhu".into(), option_name: "Ice".into(), price_delta: 0, is_default: true });
+                variants.push(MenuVariant { id: Uuid::new_v4(), group_name: "Suhu".into(), option_name: "Hot".into(), price_delta: 0, is_default: false });
+                variants.push(MenuVariant { id: Uuid::new_v4(), group_name: "Gula".into(), option_name: "Normal Sugar".into(), price_delta: 0, is_default: true });
+                variants.push(MenuVariant { id: Uuid::new_v4(), group_name: "Gula".into(), option_name: "Less Sugar".into(), price_delta: 0, is_default: false });
+            }
+
+            let (recipe_steps, recipe_specs) = match raw.station {
+                KitchenStation::Bar => {
+                    if raw.sku == "PND-SIG-01" || raw.sku == "PND-SIG-02" || raw.category == "Coffee" || raw.category == "Barista's Choice" {
+                        (
+                            vec![
+                                "Pull double espresso 36ml (18g House Blend Pendopo)".into(),
+                                "Tuang gula/sirup signature & 140ml susu dingin".into(),
+                                "Sajikan segera dengan es kristal & garnish".into(),
+                            ],
+                            vec![
+                                RecipeIngredientSpec { ingredient_id: ing_espresso, ingredient_name: "Biji Arabika Gayo & House Blend Pendopo".into(), quantity: 18.0, unit: "gram".into() },
+                                RecipeIngredientSpec { ingredient_id: ing_freshmilk, ingredient_name: "Fresh Milk & Oat Milk Barista".into(), quantity: 140.0, unit: "ml".into() },
+                            ],
+                        )
+                    } else if raw.name.to_lowercase().contains("matcha") {
+                        (
+                            vec![
+                                "Whisk 4g Uji Matcha dengan 40ml air 78°C".into(),
+                                "Tuang di atas 150ml susu dingin & es batu".into(),
+                            ],
+                            vec![
+                                RecipeIngredientSpec { ingredient_id: ing_matcha, ingredient_name: "Uji Matcha Powder".into(), quantity: 4.0, unit: "gram".into() },
+                                RecipeIngredientSpec { ingredient_id: ing_freshmilk, ingredient_name: "Fresh Milk & Oat Milk Barista".into(), quantity: 150.0, unit: "ml".into() },
+                            ],
+                        )
+                    } else {
+                        (
+                            vec!["Racik sesuai standar bar Pendopo Coffee & sajikan dingin/hangat".into()],
+                            vec![],
+                        )
+                    }
+                }
+                KitchenStation::Pastry => (
+                    vec![
+                        "Hangatkan pastry di oven 170°C selama 2.5 menit".into(),
+                        "Sajikan di piring keramik putih hangat".into(),
+                    ],
+                    vec![RecipeIngredientSpec {
+                        ingredient_id: ing_butter,
+                        ingredient_name: "French Cultured Butter (Pastry)".into(),
+                        quantity: 25.0,
+                        unit: "gram".into(),
+                    }],
+                ),
+                KitchenStation::HotKitchen => {
+                    if raw.sku == "PND-NUS-01" {
+                        (
+                            vec![
+                                "Bakar 5 tusuk daging sapi marinasi Maranggi hingga harum karamel".into(),
+                                "Tata nasi hangat, salad segar, dan sambal kecap tomat".into(),
+                            ],
+                            vec![RecipeIngredientSpec {
+                                ingredient_id: ing_maranggi,
+                                ingredient_name: "Daging Sapi Has Dalam (Sate Maranggi)".into(),
+                                quantity: 150.0,
+                                unit: "gram".into(),
+                            }],
+                        )
+                    } else {
+                        (
+                            vec!["Masak fresh sesuai pesanan, cek catatan alergi, plating hangat".into()],
+                            vec![],
+                        )
+                    }
+                }
+            };
+
+            menus.push(MenuItem {
+                id,
+                tenant_id: TENANT_KOPI_BOTANI,
+                sku: raw.sku,
+                name: raw.name,
+                category: raw.category,
+                station: raw.station,
+                description: raw.description,
+                base_price: raw.price,
+                cost_of_goods: cogs,
+                prep_minutes: raw.prep_minutes,
+                image_url: raw.image_url,
+                allergens: raw.allergens,
+                recipe_steps,
+                recipe_specs,
+                variants,
+                is_best_seller_pinned: raw.is_best_seller,
+                sales_30d,
+            });
+
+            branch_menu_overrides.push(BranchMenuOverride {
+                branch_id: BRANCH_KEMANG,
+                menu_id: id,
+                price_override: None,
+                is_available: true,
+                stock_portion: Some(30),
+            });
+        }
+
+        // Tenant 2 exclusive menu (for multi-tenant isolation test)
+        let m_senja = Uuid::from_u128(0x88880001_0000_0000_0000_000000000001);
+        menus.push(MenuItem {
+            id: m_senja,
+            tenant_id: TENANT_SENJA,
+            sku: "SNJ-01".into(),
+            name: "Senja House Espresso".into(),
+            category: "Coffee".into(),
+            station: KitchenStation::Bar,
+            description: "Signature roast eksklusif milik Tenant Senja Roastery.".into(),
+            base_price: 32000,
+            cost_of_goods: 9000,
+            prep_minutes: 3,
+            image_url: "https://images.unsplash.com/photo-1510591509098-f4fdc6d0ff04?auto=format&fit=crop&w=600&q=80".into(),
+            allergens: vec![],
+            recipe_steps: vec!["Pull double espresso".into()],
+            recipe_specs: vec![],
+            variants: vec![],
+            is_best_seller_pinned: true,
+            sales_30d: 180,
+        });
+
+        let m_kopsu_warga = menus[0].clone();
+        let m_matcha_pastry = menus
+            .iter()
+            .find(|m| m.sku == "PND-PST-01")
+            .cloned()
+            .unwrap_or_else(|| menus[0].clone());
+        let m_maranggi = menus
+            .iter()
+            .find(|m| m.sku == "PND-NUS-01")
+            .cloned()
+            .unwrap_or_else(|| menus[0].clone());
+        let m_velvet = menus
+            .iter()
+            .find(|m| m.sku == "PND-SIG-03")
+            .cloned()
+            .unwrap_or_else(|| menus[0].clone());
+
+        let promos = vec![
+            Promo {
+                id: Uuid::from_u128(0x99990001_0000_0000_0000_000000000001),
+                tenant_id: TENANT_KOPI_BOTANI,
+                branch_id: None,
+                code: "BOTANI15".into(),
+                name: "Diskon 15% QR Order Pendopo".into(),
+                promo_type: PromoType::Percent,
+                discount_value: 15,
+                min_spend: 50000,
+                quota_total: Some(500),
+                quota_used: 128,
+                stackable: false,
+                is_active: true,
+            },
+            Promo {
+                id: Uuid::from_u128(0x99990002_0000_0000_0000_000000000002),
+                tenant_id: TENANT_KOPI_BOTANI,
+                branch_id: Some(BRANCH_KEMANG),
+                code: "PENDOPO20K".into(),
+                name: "Happy Hour Sore Purwakarta Rp20.000".into(),
+                promo_type: PromoType::Fixed,
+                discount_value: 20000,
+                min_spend: 100000,
+                quota_total: Some(150),
+                quota_used: 41,
+                stackable: false,
+                is_active: true,
+            },
+        ];
+
+        let shifts = vec![Shift {
+            id: Uuid::from_u128(0xaaaa1001_0000_0000_0000_000000000001),
+            tenant_id: TENANT_KOPI_BOTANI,
+            branch_id: BRANCH_KEMANG,
+            cashier_id,
+            cashier_name: "Rani Kartika".into(),
+            opening_cash: 1500000,
+            expected_cash: 2845000,
+            actual_cash: None,
+            status: "open".into(),
+            opened_at: now - Duration::hours(4),
+            closed_at: None,
+        }];
+
+        let bookings = vec![
+            Booking {
+                id: Uuid::from_u128(0xbbbb1001_0000_0000_0000_000000000001),
+                tenant_id: TENANT_KOPI_BOTANI,
+                branch_id: BRANCH_KEMANG,
+                table_id: t_m03,
+                table_label: "Joglo 03".into(),
+                booking_code: "BK-PWK-2041".into(),
+                customer_name: "Siti Rahmawati".into(),
+                customer_phone: "0812-8899-1122".into(),
+                guest_count: 4,
+                start_time: now + Duration::minutes(45),
+                end_time: now + Duration::minutes(165),
+                dp_amount: 100000,
+                dp_paid: true,
+                hold_expires_at: None,
+                status: BookingStatus::Confirmed,
+                preorder_summary: Some("2x Kopi Susu Warga, 1x Sate Maranggi Authentic".into()),
+                notes: Some("Minta kursi dekat taman lampu gantung".into()),
+                created_at: now - Duration::hours(3),
+            },
+            Booking {
+                id: Uuid::from_u128(0xbbbb1002_0000_0000_0000_000000000002),
+                tenant_id: TENANT_KOPI_BOTANI,
+                branch_id: BRANCH_KEMANG,
+                table_id: t_m04,
+                table_label: "Taman 04".into(),
+                booking_code: "BK-PWK-2042".into(),
+                customer_name: "Hendrawan Kusuma".into(),
+                customer_phone: "0811-7722-3344".into(),
+                guest_count: 2,
+                start_time: now + Duration::minutes(10),
+                end_time: now + Duration::minutes(130),
+                dp_amount: 150000,
+                dp_paid: true,
+                hold_expires_at: None,
+                status: BookingStatus::CheckedIn,
+                preorder_summary: Some("1x Buntut Goreng Sambal Matah, 2x Velvet Cream Latte".into()),
+                notes: Some("Sambal dipisah".into()),
+                created_at: now - Duration::hours(5),
+            },
+            Booking {
+                id: Uuid::from_u128(0xbbbb1003_0000_0000_0000_000000000003),
+                tenant_id: TENANT_KOPI_BOTANI,
+                branch_id: BRANCH_KEMANG,
+                table_id: t_v01,
+                table_label: "Gazebo Taman A".into(),
+                booking_code: "BK-PWK-2043".into(),
+                customer_name: "Komunitas WFC Purwakarta".into(),
+                customer_phone: "0813-4455-6677".into(),
+                guest_count: 8,
+                start_time: now + Duration::hours(2),
+                end_time: now + Duration::hours(4),
+                dp_amount: 300000,
+                dp_paid: true,
+                hold_expires_at: None,
+                status: BookingStatus::Confirmed,
+                preorder_summary: Some("4x Kopi Susu Happy-Happy, 2x Matcha Cheese Pistachio".into()),
+                notes: Some("Butuh colokan listrik untuk laptop".into()),
+                created_at: now - Duration::hours(12),
+            },
+        ];
+
+        let order_1_id = Uuid::from_u128(0xcccc1001_0000_0000_0000_000000000001);
+        let order_2_id = Uuid::from_u128(0xcccc1002_0000_0000_0000_000000000002);
+        let order_3_id = Uuid::from_u128(0xcccc1003_0000_0000_0000_000000000003);
+
+        let orders = vec![
+            Order {
+                id: order_1_id,
+                tenant_id: TENANT_KOPI_BOTANI,
+                branch_id: BRANCH_KEMANG,
+                table_session_id: Some(session_m12_id),
+                table_label: Some("Meja 12 (Pendopo)".into()),
+                booking_id: None,
+                order_number: "PWK-1041".into(),
+                order_type: OrderType::DineIn,
+                status: OrderStatus::Preparing,
+                items: vec![
+                    OrderItem {
+                        id: Uuid::new_v4(),
+                        menu_id: m_kopsu_warga.id,
+                        menu_name: m_kopsu_warga.name.clone(),
+                        station: KitchenStation::Bar,
+                        quantity: 2,
+                        unit_price: m_kopsu_warga.base_price,
+                        selected_variants: vec!["Ice".into(), "Less Sugar".into()],
+                        allergy_note: None,
+                        recipe_steps: m_kopsu_warga.recipe_steps.clone(),
+                        recipe_specs: m_kopsu_warga.recipe_specs.clone(),
+                        item_status: OrderStatus::Preparing,
+                    },
+                    OrderItem {
+                        id: Uuid::new_v4(),
+                        menu_id: m_matcha_pastry.id,
+                        menu_name: m_matcha_pastry.name.clone(),
+                        station: KitchenStation::Pastry,
+                        quantity: 1,
+                        unit_price: m_matcha_pastry.base_price,
+                        selected_variants: vec!["Hangatkan".into()],
+                        allergy_note: None,
+                        recipe_steps: m_matcha_pastry.recipe_steps.clone(),
+                        recipe_specs: m_matcha_pastry.recipe_specs.clone(),
+                        item_status: OrderStatus::Ready,
+                    },
+                ],
+                subtotal: 87000,
+                discount_amount: 0,
+                service_charge: 4350,
+                pbjt_tax: 9135,
+                grand_total: 100485,
+                estimated_minutes: 7,
+                promo_code: None,
+                customer_note: Some("Antar ke area pendopo samping taman".into()),
+                payment_status: PaymentStatus::Pending,
+                created_at: now - Duration::minutes(8),
+                updated_at: now - Duration::minutes(3),
+            },
+            Order {
+                id: order_2_id,
+                tenant_id: TENANT_KOPI_BOTANI,
+                branch_id: BRANCH_KEMANG,
+                table_session_id: Some(session_m02_id),
+                table_label: Some("Joglo 02".into()),
+                booking_id: None,
+                order_number: "PWK-1042".into(),
+                order_type: OrderType::DineIn,
+                status: OrderStatus::Received,
+                items: vec![
+                    OrderItem {
+                        id: Uuid::new_v4(),
+                        menu_id: m_maranggi.id,
+                        menu_name: m_maranggi.name.clone(),
+                        station: KitchenStation::HotKitchen,
+                        quantity: 1,
+                        unit_price: m_maranggi.base_price,
+                        selected_variants: vec![],
+                        allergy_note: Some("SAMBAL KECAP DIPISAH".into()),
+                        recipe_steps: m_maranggi.recipe_steps.clone(),
+                        recipe_specs: m_maranggi.recipe_specs.clone(),
+                        item_status: OrderStatus::Received,
+                    },
+                    OrderItem {
+                        id: Uuid::new_v4(),
+                        menu_id: m_velvet.id,
+                        menu_name: m_velvet.name.clone(),
+                        station: KitchenStation::Bar,
+                        quantity: 1,
+                        unit_price: m_velvet.base_price,
+                        selected_variants: vec!["Ice".into()],
+                        allergy_note: None,
+                        recipe_steps: m_velvet.recipe_steps.clone(),
+                        recipe_specs: m_velvet.recipe_specs.clone(),
+                        item_status: OrderStatus::Received,
+                    },
+                ],
+                subtotal: 105000,
+                discount_amount: 0,
+                service_charge: 5250,
+                pbjt_tax: 11025,
+                grand_total: 121275,
+                estimated_minutes: 14,
+                promo_code: None,
+                customer_note: None,
+                payment_status: PaymentStatus::Paid,
+                created_at: now - Duration::minutes(13),
+                updated_at: now - Duration::minutes(13),
+            },
+            Order {
+                id: order_3_id,
+                tenant_id: TENANT_KOPI_BOTANI,
+                branch_id: BRANCH_KEMANG,
+                table_session_id: None,
+                table_label: Some("Takeaway #09".into()),
+                booking_id: None,
+                order_number: "PWK-1043".into(),
+                order_type: OrderType::Takeaway,
+                status: OrderStatus::Ready,
+                items: vec![OrderItem {
+                    id: Uuid::new_v4(),
+                    menu_id: m_kopsu_warga.id,
+                    menu_name: m_kopsu_warga.name.clone(),
+                    station: KitchenStation::Bar,
+                    quantity: 2,
+                    unit_price: m_kopsu_warga.base_price,
+                    selected_variants: vec!["Ice".into(), "Normal Sugar".into()],
+                    allergy_note: None,
+                    recipe_steps: m_kopsu_warga.recipe_steps.clone(),
+                    recipe_specs: m_kopsu_warga.recipe_specs.clone(),
+                    item_status: OrderStatus::Ready,
+                }],
+                subtotal: 50000,
+                discount_amount: 0,
+                service_charge: 0,
+                pbjt_tax: 5000,
+                grand_total: 55000,
+                estimated_minutes: 5,
+                promo_code: None,
+                customer_note: Some("Cup carrier 2 gelas".into()),
+                payment_status: PaymentStatus::Paid,
+                created_at: now - Duration::minutes(16),
+                updated_at: now - Duration::minutes(2),
+            },
+        ];
+
+        let audit_logs = vec![
+            AuditLog {
+                id: Uuid::new_v4(),
+                tenant_id: TENANT_KOPI_BOTANI,
+                branch_id: Some(BRANCH_KEMANG),
+                actor_name: "Arif Wicaksono".into(),
+                action: "catalog_imported".into(),
+                entity_type: "menu".into(),
+                entity_id: None,
+                details: format!(
+                    "Impor katalog resmi pendopomenu.pdf berhasil ({} item menu Pendopo Coffee)",
+                    menus.len() - 1
+                ),
+                created_at: now - Duration::minutes(30),
+            },
+            AuditLog {
+                id: Uuid::new_v4(),
+                tenant_id: TENANT_KOPI_BOTANI,
+                branch_id: Some(BRANCH_KEMANG),
+                actor_name: "Dimas Pratama".into(),
+                action: "shift_opened".into(),
+                entity_type: "shift".into(),
+                entity_id: Some(shifts[0].id),
+                details: "Shift pagi Pendopo Purwakarta dibuka dengan kas awal Rp1.500.000".into(),
+                created_at: now - Duration::hours(4),
+            },
+        ];
+
+        let payment_settings = vec![
+            PaymentGatewaySettings {
+                tenant_id: TENANT_KOPI_BOTANI,
+                provider: "midtrans".to_string(),
+                merchant_id: "G1026-PENDOPO-PWK".to_string(),
+                api_key_masked: "SB-Mid-server-••••••••4821".to_string(),
+                webhook_secret_configured: true,
+                environment: "sandbox".to_string(),
+                merchant_tier: MerchantTier::Micro,
+                qris_enabled: true,
+                cash_enabled: true,
+            },
+            PaymentGatewaySettings {
+                tenant_id: TENANT_SENJA,
+                provider: "xendit".to_string(),
+                merchant_id: "XND-SENJA-882".to_string(),
+                api_key_masked: "xnd_development_••••••••9102".to_string(),
+                webhook_secret_configured: true,
+                environment: "sandbox".to_string(),
+                merchant_tier: MerchantTier::SmallMediumLarge,
+                qris_enabled: true,
+                cash_enabled: true,
+            },
+        ];
+
+        let landing_configs = vec![LandingPageConfig {
+            tenant_id: TENANT_KOPI_BOTANI,
+            promo_bar_enabled: true,
+            promo_bar_text: "PROMO PENDOPO COFFEE PURWAKARTA: Kode BOTANI15 Diskon 15% QR Order & PENDOPO20K Happy Hour Sore!".into(),
+            brand_name: "Pendopo Coffee".into(),
+            brand_subtitle: "Purwakarta • #TimelessCoffee".into(),
+            logo_url: "".into(),
+            navbar_cta_label: "Pesan Meja Sekarang!".into(),
+            hero_badge_text: "Pendopo Coffee Purwakarta".into(),
+            hero_rating_text: "4.8 Google Reviews".into(),
+            hero_title_line1: "Ruang Joglo Asri & Kopi Spesialti di".into(),
+            hero_title_highlight: "Purwakarta!".into(),
+            hero_description: "Terinspirasi warisan pendopo Jawa terbuka di tengah taman hijau asri kawasan Sadang. Nikmati lebih dari 100 pilihan menu mulai dari Kopi Susu Warga, Matcha, Sate Maranggi Authentic, hingga Pastry segar — pesan via QR tanpa antre!".into(),
+            hero_primary_cta_label: "Booking Meja Taman / Joglo".into(),
+            hero_secondary_cta_label: "Pesan Menu via QR".into(),
+            hero_image_url: "/images/pendopo/hero-pendopo.jpg".into(),
+            booking_widget_enabled: true,
+            booking_widget_title: "Booking Cepat".into(),
+            booking_widget_favorite_note: "Sore – Malam".into(),
+            booking_widget_cta_label: "Temukan Meja!".into(),
+            booking_widget_time_slots: vec![
+                "11:00 WIB".into(),
+                "16:00 WIB (Golden Hour)".into(),
+                "18:30 WIB".into(),
+                "20:00 WIB".into(),
+            ],
+            gallery_enabled: true,
+            gallery_badge: "Galeri Suasana Purwakarta".into(),
+            gallery_title: "Asri di Siang Hari, Estetik & Hangat Saat Senja".into(),
+            instagram_handle: "@pendopo.coffee".into(),
+            instagram_url: "https://www.instagram.com/pendopo.coffee/".into(),
+            gallery_items: vec![
+                GalleryPhotoItem {
+                    id: "gal-1".into(),
+                    src: "/images/pendopo/hero-pendopo.jpg".into(),
+                    title: "Pendopo Joglo & Taman Hijau".into(),
+                    tag: "Area Utama & Outdoor".into(),
+                    desc: "Perpaduan arsitektur Joglo Jawa terbuka di tengah taman tropis asri yang sejuk sepanjang hari.".into(),
+                    color_theme: "mint".into(),
+                },
+                GalleryPhotoItem {
+                    id: "gal-2".into(),
+                    src: "/images/pendopo/dusk-garden.jpg".into(),
+                    title: "Pesona Sore & Lampu Taman".into(),
+                    tag: "Golden Hour Favorit".into(),
+                    desc: "Waktu favorit pengunjung Purwakarta — lampu gantung temaram menghadirkan suasana hangat dan romantis.".into(),
+                    color_theme: "butter".into(),
+                },
+                GalleryPhotoItem {
+                    id: "gal-3".into(),
+                    src: "/images/pendopo/interior-joglo.jpg".into(),
+                    title: "Ruang Joglo Nyaman untuk WFC".into(),
+                    tag: "Indoor & Semi-Outdoor".into(),
+                    desc: "Ruang luas dengan ukiran kayu jati hangat, sirkulasi udara alami, nyaman untuk WFC maupun kumpul keluarga.".into(),
+                    color_theme: "sky".into(),
+                },
+                GalleryPhotoItem {
+                    id: "gal-4".into(),
+                    src: "/images/pendopo/signature-table.jpg".into(),
+                    title: "Racikan Signature & Pastry Harian".into(),
+                    tag: "109 Pilihan Menu".into(),
+                    desc: "Dari Kopi Susu Warga, Matcha, Sate Maranggi Authentic hingga Pastry & Bakery panggang segar.".into(),
+                    color_theme: "pink".into(),
+                },
+            ],
+            menu_section_title: "Buku Menu Resmi Pendopo Coffee".into(),
+            menu_section_subtitle: "Katalog lengkap langsung dari buku menu resmi — harga & stok sinkron real-time dengan POS dan QR Meja".into(),
+            menu_default_limit: 8,
+            story_enabled: true,
+            story_badge: "Kilas Pendopo Coffee".into(),
+            story_title: "Bukan Sekadar Bangunan, Tapi Tempat di Mana Hati Berkumpul".into(),
+            story_body: "Terinspirasi dari warisan arsitektur Jawa yang penuh makna, Pendopo Coffee merupakan ruang terbuka tak berbatas dinding tempat para tamu disambut dengan ketulusan. Kami percaya kopi bukan sekadar minuman, melainkan penghubung antara hati yang rindu berbincang, tawa yang ingin ditampung, dan waktu yang ingin diperlambat.".into(),
+            story_image_url: "/images/pendopo/joglo-ceiling-real.jpg".into(),
+            story_image_caption: "Detail ukiran kayu jati asli Joglo Pendopo Coffee • #TimelessCoffee".into(),
+            branches_section_enabled: true,
+            footer_copyright: "© 2026 Pendopo Coffee Purwakarta • #TimelessCoffee".into(),
+        }];
+
+        Self {
+            tenants,
+            branches,
+            users,
+            tables,
+            table_sessions,
+            bookings,
+            menus,
+            branch_menu_overrides,
+            ingredients,
+            stock_movements: vec![],
+            promos,
+            shifts,
+            orders,
+            payments: vec![],
+            payment_settings,
+            landing_configs,
+            audit_logs,
+            order_seq: 1044,
+        }
+    }
+}

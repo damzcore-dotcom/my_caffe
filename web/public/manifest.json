@@ -1,0 +1,9 @@
+{
+  "name": "Kopi Botani Nusantara — SaaS Kafe Multi-Cabang",
+  "short_name": "Kopi Botani",
+  "description": "Platform SaaS Kafe Multi-Cabang — Vibrant Matcha & Pastel Pop",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FDFCF6",
+  "theme_color": "#5D9668"
+}

@@ -1,0 +1,498 @@
+pub mod config;
+pub mod error;
+pub mod models;
+pub mod modules;
+pub mod state;
+
+use axum::{
+    http::{HeaderValue, Method},
+    routing::{get, patch, post},
+    Json, Router,
+};
+use tower_http::cors::{Any, CorsLayer};
+use tower_http::trace::TraceLayer;
+
+use crate::modules::{
+    auth, booking, landing, menu, order, payment, promo, report, stock, table_session, tenant, ws,
+};
+use crate::state::AppState;
+
+pub fn build_router(state: AppState) -> Router {
+    let cors = CorsLayer::new()
+        .allow_origin(Any)
+        .allow_methods([
+            Method::GET,
+            Method::POST,
+            Method::PATCH,
+            Method::PUT,
+            Method::DELETE,
+            Method::OPTIONS,
+        ])
+        .allow_headers(Any)
+        .expose_headers([axum::http::header::CONTENT_TYPE]);
+
+    let _ = HeaderValue::from_static("*");
+
+    Router::new()
+        .route("/health", get(health_check))
+        // Auth
+        .route("/auth/login", post(auth::login))
+        // Tenant & Public Website
+        .route("/tenants/me", get(tenant::get_my_tenant))
+        .route(
+            "/public/{cafe_slug}/landing",
+            get(landing::get_public_landing),
+        )
+        .route(
+            "/public/{cafe_slug}/branches",
+            get(tenant::get_public_cafe_branches),
+        )
+        // Admin Landing Page CMS & Direct Image Uploads
+        .route(
+            "/admin/landing",
+            get(landing::get_admin_landing).patch(landing::update_admin_landing),
+        )
+        .route(
+            "/admin/upload-image",
+            post(landing::upload_admin_image)
+                .layer(axum::extract::DefaultBodyLimit::max(12 * 1024 * 1024)),
+        )
+        .route("/uploads/{filename}", get(landing::serve_uploaded_image))
+        .route(
+            "/public/{cafe_slug}/{branch_slug}/menu",
+            get(menu::get_public_branch_menu),
+        )
+        .route(
+            "/public/{cafe_slug}/{branch_slug}/tables/{table_code}",
+            get(table_session::get_public_table_session),
+        )
+        // Menu management (Admin & Kitchen)
+        .route("/admin/menus", get(menu::list_admin_menus).post(menu::create_menu))
+        .route(
+            "/admin/menus/{menu_id}",
+            patch(menu::update_menu).delete(menu::delete_menu),
+        )
+        .route(
+            "/menus/{menu_id}/availability",
+            patch(menu::update_menu_availability),
+        )
+        // Admin System Settings (Payment Gateway QRIS, Branch PBJT/Service, Promos)
+        .route("/admin/settings", get(tenant::get_admin_settings))
+        .route(
+            "/admin/settings/payment-gateway",
+            patch(tenant::update_payment_gateway),
+        )
+        .route(
+            "/admin/branches/{branch_id}/settings",
+            patch(tenant::update_branch_settings),
+        )
+        .route(
+            "/admin/promos",
+            get(promo::list_admin_promos).post(promo::create_promo),
+        )
+        .route("/admin/promos/{promo_id}/toggle", patch(promo::toggle_promo))
+        // Table & Sessions
+        .route(
+            "/branches/{branch_id}/tables",
+            get(table_session::list_branch_tables),
+        )
+        .route("/table-sessions", post(table_session::open_table_session))
+        .route(
+            "/table-sessions/{session_id}/call-waiter",
+            post(table_session::call_waiter),
+        )
+        .route(
+            "/table-sessions/{session_id}/close",
+            post(table_session::close_table_session),
+        )
+        // Bookings & Anti-Overlap
+        .route(
+            "/branches/{branch_id}/bookings",
+            get(booking::list_branch_bookings),
+        )
+        .route("/bookings", post(booking::create_booking))
+        .route("/bookings/{booking_id}/check-in", post(booking::checkin_booking))
+        .route("/bookings/{booking_id}/cancel", post(booking::cancel_booking))
+        // Orders & KDS
+        .route("/branches/{branch_id}/orders", get(order::list_branch_orders))
+        .route("/orders", post(order::create_order))
+        .route("/orders/{order_id}/status", patch(order::update_order_status))
+        .route("/orders/{order_id}/void", post(order::void_order))
+        // Payments (QRIS Dinamis, Cash, Verified Webhook)
+        .route("/payments/qris", post(payment::create_qris_payment))
+        .route("/payments/cash", post(payment::create_cash_payment))
+        .route("/payments/qris/simulate-paid", post(payment::simulate_qris_paid))
+        .route("/webhooks/payment", post(payment::handle_payment_webhook))
+        // Promos, Inventory & Shifts
+        .route("/branches/{branch_id}/promos", get(promo::list_branch_promos))
+        .route(
+            "/branches/{branch_id}/inventory",
+            get(stock::get_branch_inventory),
+        )
+        .route(
+            "/branches/{branch_id}/ingredients",
+            post(stock::create_ingredient),
+        )
+        .route(
+            "/branches/{branch_id}/stock-movements",
+            post(stock::record_stock_movement),
+        )
+        .route(
+            "/branches/{branch_id}/shifts/current",
+            get(stock::get_current_shift),
+        )
+        .route(
+            "/branches/{branch_id}/shifts/close",
+            post(stock::close_current_shift),
+        )
+        // Owner Multi-Branch Dashboard
+        .route("/dashboard/summary", get(report::get_dashboard_summary))
+        // WebSocket real-time per branch
+        .route("/ws/branches/{branch_id}", get(ws::branch_ws_handler))
+        .layer(cors)
+        .layer(TraceLayer::new_for_http())
+        .with_state(state)
+}
+
+async fn health_check() -> Json<serde_json::Value> {
+    Json(serde_json::json!({
+        "status": "ok",
+        "service": "mycaffe-backend",
+        "architecture": "rust-axum-modular-monolith"
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode},
+    };
+    use chrono::{Duration, Utc};
+    use http_body_util::BodyExt;
+    use serde_json::{json, Value};
+    use tower::ServiceExt;
+
+    use crate::config::Config;
+    use crate::models::MerchantTier;
+    use crate::modules::payment::{compute_qris_mdr, sign_webhook_payload};
+    use crate::state::{BRANCH_KEMANG, TENANT_KOPI_BOTANI, TENANT_SENJA};
+
+    fn test_app() -> (Router, AppState) {
+        let state = AppState::new(Config::for_tests(), None);
+        let router = build_router(state.clone());
+        (router, state)
+    }
+
+    async fn read_json(res: axum::response::Response) -> Value {
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        serde_json::from_slice(&bytes).unwrap()
+    }
+
+    #[tokio::test]
+    async fn test_multi_tenant_isolation_between_cafes() {
+        let (app, _) = test_app();
+
+        // Login as Tenant 1 (Kopi Botani)
+        let login_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/auth/login")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({"email": "owner@kopibotani.id", "password": "password123"})
+                            .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(login_res.status(), StatusCode::OK);
+        let token1 = read_json(login_res).await["access_token"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        // Login as Tenant 2 (Senja Roastery)
+        let login_res2 = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/auth/login")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({"email": "owner@senjaroastery.id", "password": "password123"})
+                            .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(login_res2.status(), StatusCode::OK);
+        let token2 = read_json(login_res2).await["access_token"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        // Tenant 1 sees only Kopi Botani & its 3 branches
+        let me1 = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/tenants/me")
+                    .header("authorization", format!("Bearer {}", token1))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let body1 = read_json(me1).await;
+        assert_eq!(body1["tenant"]["id"], TENANT_KOPI_BOTANI.to_string());
+        assert_eq!(body1["branches"].as_array().unwrap().len(), 3);
+
+        // Tenant 2 sees only Senja Roastery & its 1 branch (zero leakage!)
+        let me2 = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/tenants/me")
+                    .header("authorization", format!("Bearer {}", token2))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let body2 = read_json(me2).await;
+        assert_eq!(body2["tenant"]["id"], TENANT_SENJA.to_string());
+        assert_eq!(body2["branches"].as_array().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn test_table_qr_pin_security_and_stock_deduction() {
+        let (app, state) = test_app();
+
+        // Grab active Meja 12 session and Kopi Susu Warga (PND-SIG-01, Rp25.000)
+        let (session_id, menu_id, initial_coffee_stock) = {
+            let store = state.store.read().await;
+            let sess = store
+                .table_sessions
+                .iter()
+                .find(|s| s.table_code == "M12")
+                .unwrap();
+            let menu = store.menus.iter().find(|m| m.sku == "PND-SIG-01").unwrap();
+            let ing = store
+                .ingredients
+                .iter()
+                .find(|i| i.name.contains("Arabika Gayo"))
+                .unwrap();
+            (sess.id, menu.id, ing.current_stock)
+        };
+
+        // 1. Order with WRONG PIN must be rejected (403 Forbidden)
+        let bad_pin_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/orders")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({
+                            "branch_id": BRANCH_KEMANG,
+                            "order_type": "dine_in",
+                            "table_session_id": session_id,
+                            "session_pin": "0000",
+                            "items": [{"menu_id": menu_id, "quantity": 2}]
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bad_pin_res.status(), StatusCode::FORBIDDEN);
+
+        // 2. Order with VALID PIN ("4821") and Promo BOTANI15 succeeds & deducts recipe stock (2 * 18g = 36g)
+        let ok_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/orders")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({
+                            "branch_id": BRANCH_KEMANG,
+                            "order_type": "dine_in",
+                            "table_session_id": session_id,
+                            "session_pin": "4821",
+                            "promo_code": "BOTANI15",
+                            "items": [{"menu_id": menu_id, "quantity": 2}]
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(ok_res.status(), StatusCode::OK);
+        let order_body = read_json(ok_res).await;
+        assert_eq!(order_body["subtotal"], 50000);
+        assert_eq!(order_body["discount_amount"], 7500); // 15% of 50.000
+
+        let after_stock = {
+            let store = state.store.read().await;
+            store
+                .ingredients
+                .iter()
+                .find(|i| i.name.contains("Arabika Gayo"))
+                .unwrap()
+                .current_stock
+        };
+        assert_eq!(after_stock, initial_coffee_stock - 36.0);
+    }
+
+    #[tokio::test]
+    async fn test_booking_overlap_rejected() {
+        let (app, state) = test_app();
+        let table_id = {
+            let store = state.store.read().await;
+            store.tables.iter().find(|t| t.code == "M01").unwrap().id
+        };
+        let slot = Utc::now() + Duration::hours(5);
+
+        let payload = json!({
+            "branch_id": BRANCH_KEMANG,
+            "table_id": table_id,
+            "customer_name": "Budi",
+            "customer_phone": "081200001111",
+            "guest_count": 2,
+            "start_time": slot,
+            "duration_minutes": 120
+        });
+
+        let first = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/bookings")
+                    .header("content-type", "application/json")
+                    .body(Body::from(payload.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(first.status(), StatusCode::OK);
+
+        // Second overlapping booking on same table must return 409 Conflict
+        let second = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/bookings")
+                    .header("content-type", "application/json")
+                    .body(Body::from(payload.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(second.status(), StatusCode::CONFLICT);
+    }
+
+    #[tokio::test]
+    async fn test_qris_mdr_rules_and_verified_idempotent_webhook() {
+        // Bank Indonesia Oct 1, 2026 MDR verification
+        assert_eq!(compute_qris_mdr(&MerchantTier::Micro, 500_000), 0);
+        assert_eq!(compute_qris_mdr(&MerchantTier::Micro, 600_000), 1_800); // 0.3%
+        assert_eq!(compute_qris_mdr(&MerchantTier::SmallMediumLarge, 100_000), 0);
+        assert_eq!(
+            compute_qris_mdr(&MerchantTier::SmallMediumLarge, 200_000),
+            1_400
+        ); // 0.7%
+
+        let (app, state) = test_app();
+        let order_id = state.store.read().await.orders[0].id;
+
+        // Create dynamic QRIS
+        let qris_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/payments/qris")
+                    .header("content-type", "application/json")
+                    .body(Body::from(json!({"order_id": order_id}).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(qris_res.status(), StatusCode::OK);
+        let qris_json = read_json(qris_res).await;
+        let ext_ref = qris_json["external_ref"].as_str().unwrap().to_string();
+        let amount = qris_json["amount"].as_i64().unwrap();
+
+        let webhook_body = json!({
+            "external_ref": ext_ref,
+            "status": "paid",
+            "amount": amount
+        })
+        .to_string();
+
+        // Invalid signature rejected
+        let bad_wh = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/webhooks/payment")
+                    .header("content-type", "application/json")
+                    .header("x-signature", "forged-signature")
+                    .body(Body::from(webhook_body.clone()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bad_wh.status(), StatusCode::UNAUTHORIZED);
+
+        // Valid HMAC-SHA256 signature succeeds
+        let sig = sign_webhook_payload(&state.config.qris_webhook_secret, &webhook_body);
+        let good_wh = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/webhooks/payment")
+                    .header("content-type", "application/json")
+                    .header("x-signature", sig.clone())
+                    .body(Body::from(webhook_body.clone()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(good_wh.status(), StatusCode::OK);
+        assert_eq!(read_json(good_wh).await["idempotent_duplicate"], false);
+
+        // Duplicate webhook is ignored idempotently
+        let dup_wh = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/webhooks/payment")
+                    .header("content-type", "application/json")
+                    .header("x-signature", sig)
+                    .body(Body::from(webhook_body))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(dup_wh.status(), StatusCode::OK);
+        assert_eq!(read_json(dup_wh).await["idempotent_duplicate"], true);
+    }
+}

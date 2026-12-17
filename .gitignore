@@ -1,0 +1,22 @@
+# Rust
+/backend/target/
+/backend/uploads/
+**/*.rs.bk
+
+# Next.js / Node
+/web/node_modules/
+/web/.next/
+/web/out/
+/web/npm-debug.log*
+/web/.pnpm-store/
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# OS & Editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

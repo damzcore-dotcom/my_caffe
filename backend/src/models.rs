@@ -1,0 +1,497 @@
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum MerchantTier {
+    Micro,
+    SmallMediumLarge,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum RoleCode {
+    SuperAdmin,
+    Owner,
+    BranchManager,
+    Cashier,
+    Kitchen,
+    Waiter,
+    Customer,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum KitchenStation {
+    Bar,
+    HotKitchen,
+    Pastry,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum TableStatus {
+    Available,
+    Occupied,
+    Reserved,
+    PreorderReady,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum OrderType {
+    DineIn,
+    Takeaway,
+    BookingPreorder,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum OrderStatus {
+    Received,
+    Preparing,
+    Ready,
+    Served,
+    Cancelled,
+    Refunded,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum BookingStatus {
+    PendingPayment,
+    Confirmed,
+    CheckedIn,
+    Completed,
+    Cancelled,
+    Expired,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PaymentMethod {
+    Qris,
+    Cash,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PaymentStatus {
+    Pending,
+    Paid,
+    Failed,
+    Expired,
+    Refunded,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PromoType {
+    Percent,
+    Fixed,
+    Bogo,
+    Bundle,
+    HappyHour,
+    Voucher,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct GalleryPhotoItem {
+    pub id: String,
+    pub src: String,
+    pub title: String,
+    pub tag: String,
+    pub desc: String,
+    pub color_theme: String, // "mint" | "butter" | "sky" | "pink"
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct LandingPageConfig {
+    pub tenant_id: Uuid,
+    // 1. Top Promo Bar
+    pub promo_bar_enabled: bool,
+    pub promo_bar_text: String,
+    // 2. Brand & Navbar
+    pub brand_name: String,
+    pub brand_subtitle: String,
+    pub logo_url: String,
+    pub navbar_cta_label: String,
+    // 3. Hero Section
+    pub hero_badge_text: String,
+    pub hero_rating_text: String,
+    pub hero_title_line1: String,
+    pub hero_title_highlight: String,
+    pub hero_description: String,
+    pub hero_primary_cta_label: String,
+    pub hero_secondary_cta_label: String,
+    pub hero_image_url: String,
+    // 4. Floating Booking Widget
+    pub booking_widget_enabled: bool,
+    pub booking_widget_title: String,
+    pub booking_widget_favorite_note: String,
+    pub booking_widget_cta_label: String,
+    pub booking_widget_time_slots: Vec<String>,
+    // 5. Ambience Gallery Section
+    pub gallery_enabled: bool,
+    pub gallery_badge: String,
+    pub gallery_title: String,
+    pub instagram_handle: String,
+    pub instagram_url: String,
+    pub gallery_items: Vec<GalleryPhotoItem>,
+    // 6. Menu Section
+    pub menu_section_title: String,
+    pub menu_section_subtitle: String,
+    pub menu_default_limit: usize,
+    // 7. Story / Kilas Section
+    pub story_enabled: bool,
+    pub story_badge: String,
+    pub story_title: String,
+    pub story_body: String,
+    pub story_image_url: String,
+    pub story_image_caption: String,
+    // 8. Branches & Footer
+    pub branches_section_enabled: bool,
+    pub footer_copyright: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PaymentGatewaySettings {
+    pub tenant_id: Uuid,
+    pub provider: String, // "midtrans" | "xendit" | "doku"
+    pub merchant_id: String,
+    pub api_key_masked: String,
+    pub webhook_secret_configured: bool,
+    pub environment: String, // "sandbox" | "production"
+    pub merchant_tier: MerchantTier,
+    pub qris_enabled: bool,
+    pub cash_enabled: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Tenant {
+    pub id: Uuid,
+    pub slug: String,
+    pub name: String,
+    pub tagline: String,
+    pub primary_color: String,
+    pub accent_color: String,
+    pub subdomain: String,
+    pub merchant_tier: MerchantTier,
+    pub plan_code: String,
+    pub is_active: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Branch {
+    pub id: Uuid,
+    pub tenant_id: Uuid,
+    pub slug: String,
+    pub name: String,
+    pub city: String,
+    pub address: String,
+    pub phone: String,
+    pub opening_hours: String,
+    pub pbjt_rate_bps: i32,
+    pub service_charge_bps: i32,
+    pub late_policy_minutes: i32,
+    pub dp_refund_policy: String,
+    pub is_open: bool,
+    pub active_cashier_name: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct User {
+    pub id: Uuid,
+    pub tenant_id: Option<Uuid>,
+    pub branch_id: Option<Uuid>,
+    pub role: RoleCode,
+    pub full_name: String,
+    pub email: String,
+    #[serde(skip_serializing)]
+    pub password: String,
+    #[serde(skip_serializing)]
+    pub cashier_pin: Option<String>,
+    pub totp_enabled: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CafeTable {
+    pub id: Uuid,
+    pub tenant_id: Uuid,
+    pub branch_id: Uuid,
+    pub code: String,
+    pub label: String,
+    pub floor: String,
+    pub capacity: i32,
+    pub pos_x: i32,
+    pub pos_y: i32,
+    pub shape: String,
+    pub status: TableStatus,
+    pub qr_token: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct TableSession {
+    pub id: Uuid,
+    pub tenant_id: Uuid,
+    pub branch_id: Uuid,
+    pub table_id: Uuid,
+    pub table_code: String,
+    pub table_label: String,
+    pub session_pin: String,
+    pub guest_count: i32,
+    pub status: String, // "active" | "closed"
+    pub opened_at: DateTime<Utc>,
+    pub closed_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Booking {
+    pub id: Uuid,
+    pub tenant_id: Uuid,
+    pub branch_id: Uuid,
+    pub table_id: Uuid,
+    pub table_label: String,
+    pub booking_code: String,
+    pub customer_name: String,
+    pub customer_phone: String,
+    pub guest_count: i32,
+    pub start_time: DateTime<Utc>,
+    pub end_time: DateTime<Utc>,
+    pub dp_amount: i64,
+    pub dp_paid: bool,
+    pub hold_expires_at: Option<DateTime<Utc>>,
+    pub status: BookingStatus,
+    pub preorder_summary: Option<String>,
+    pub notes: Option<String>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct MenuVariant {
+    pub id: Uuid,
+    pub group_name: String,
+    pub option_name: String,
+    pub price_delta: i64,
+    pub is_default: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct RecipeIngredientSpec {
+    pub ingredient_id: Uuid,
+    pub ingredient_name: String,
+    pub quantity: f64,
+    pub unit: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct MenuItem {
+    pub id: Uuid,
+    pub tenant_id: Uuid,
+    pub sku: String,
+    pub name: String,
+    pub category: String,
+    pub station: KitchenStation,
+    pub description: String,
+    pub base_price: i64,
+    pub cost_of_goods: i64,
+    pub prep_minutes: i32,
+    pub image_url: String,
+    pub allergens: Vec<String>,
+    pub recipe_steps: Vec<String>,
+    pub recipe_specs: Vec<RecipeIngredientSpec>,
+    pub variants: Vec<MenuVariant>,
+    pub is_best_seller_pinned: bool,
+    pub sales_30d: i32,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct BranchMenuOverride {
+    pub branch_id: Uuid,
+    pub menu_id: Uuid,
+    pub price_override: Option<i64>,
+    pub is_available: bool,
+    pub stock_portion: Option<i32>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PublicMenuItem {
+    pub id: Uuid,
+    pub sku: String,
+    pub name: String,
+    pub category: String,
+    pub station: KitchenStation,
+    pub description: String,
+    pub price: i64,
+    pub prep_minutes: i32,
+    pub image_url: String,
+    pub allergens: Vec<String>,
+    pub recipe_steps: Vec<String>,
+    pub recipe_specs: Vec<RecipeIngredientSpec>,
+    pub variants: Vec<MenuVariant>,
+    pub is_best_seller: bool,
+    pub is_available: bool,
+    pub stock_portion: Option<i32>,
+    pub sales_30d: i32,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Ingredient {
+    pub id: Uuid,
+    pub tenant_id: Uuid,
+    pub branch_id: Uuid,
+    pub name: String,
+    pub unit: String,
+    pub current_stock: f64,
+    pub min_threshold: f64,
+    pub unit_cost: i64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct StockMovement {
+    pub id: Uuid,
+    pub tenant_id: Uuid,
+    pub branch_id: Uuid,
+    pub ingredient_id: Uuid,
+    pub ingredient_name: String,
+    pub movement_type: String,
+    pub quantity_delta: f64,
+    pub notes: Option<String>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Promo {
+    pub id: Uuid,
+    pub tenant_id: Uuid,
+    pub branch_id: Option<Uuid>,
+    pub code: String,
+    pub name: String,
+    pub promo_type: PromoType,
+    pub discount_value: i64,
+    pub min_spend: i64,
+    pub quota_total: Option<i32>,
+    pub quota_used: i32,
+    pub stackable: bool,
+    pub is_active: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Shift {
+    pub id: Uuid,
+    pub tenant_id: Uuid,
+    pub branch_id: Uuid,
+    pub cashier_id: Uuid,
+    pub cashier_name: String,
+    pub opening_cash: i64,
+    pub expected_cash: i64,
+    pub actual_cash: Option<i64>,
+    pub status: String,
+    pub opened_at: DateTime<Utc>,
+    pub closed_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct OrderItem {
+    pub id: Uuid,
+    pub menu_id: Uuid,
+    pub menu_name: String,
+    pub station: KitchenStation,
+    pub quantity: i32,
+    pub unit_price: i64,
+    pub selected_variants: Vec<String>,
+    pub allergy_note: Option<String>,
+    pub recipe_steps: Vec<String>,
+    pub recipe_specs: Vec<RecipeIngredientSpec>,
+    pub item_status: OrderStatus,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Order {
+    pub id: Uuid,
+    pub tenant_id: Uuid,
+    pub branch_id: Uuid,
+    pub table_session_id: Option<Uuid>,
+    pub table_label: Option<String>,
+    pub booking_id: Option<Uuid>,
+    pub order_number: String,
+    pub order_type: OrderType,
+    pub status: OrderStatus,
+    pub items: Vec<OrderItem>,
+    pub subtotal: i64,
+    pub discount_amount: i64,
+    pub service_charge: i64,
+    pub pbjt_tax: i64,
+    pub grand_total: i64,
+    pub estimated_minutes: i32,
+    pub promo_code: Option<String>,
+    pub customer_note: Option<String>,
+    pub payment_status: PaymentStatus,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Payment {
+    pub id: Uuid,
+    pub tenant_id: Uuid,
+    pub branch_id: Uuid,
+    pub order_id: Uuid,
+    pub method: PaymentMethod,
+    pub provider: String,
+    pub external_ref: String,
+    pub qris_payload: Option<String>,
+    pub amount: i64,
+    pub mdr_fee: i64,
+    pub status: PaymentStatus,
+    pub paid_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct AuditLog {
+    pub id: Uuid,
+    pub tenant_id: Uuid,
+    pub branch_id: Option<Uuid>,
+    pub actor_name: String,
+    pub action: String,
+    pub entity_type: String,
+    pub entity_id: Option<Uuid>,
+    pub details: String,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(tag = "event", content = "data", rename_all = "snake_case")]
+pub enum WsEvent {
+    OrderCreated {
+        order_id: Uuid,
+        order_number: String,
+        table_label: Option<String>,
+        status: OrderStatus,
+        grand_total: i64,
+    },
+    OrderStatusUpdated {
+        order_id: Uuid,
+        order_number: String,
+        status: OrderStatus,
+    },
+    PaymentPaid {
+        order_id: Uuid,
+        payment_id: Uuid,
+        method: PaymentMethod,
+        amount: i64,
+    },
+    WaiterCalled {
+        table_code: String,
+        table_label: String,
+        message: String,
+        timestamp: DateTime<Utc>,
+    },
+    TableStatusUpdated {
+        table_id: Uuid,
+        table_code: String,
+        status: TableStatus,
+    },
+}

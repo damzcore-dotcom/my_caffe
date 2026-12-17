@@ -152,6 +152,32 @@ export interface PublicTableBootstrapResponse {
   unpaid_total: number;
 }
 
+export interface TableActiveBillResponse {
+  table: CafeTable;
+  active_session?: TableSession | null;
+  orders: Order[];
+  unpaid_orders_count: number;
+  unpaid_subtotal: number;
+  unpaid_discount: number;
+  unpaid_service_charge: number;
+  unpaid_tax: number;
+  unpaid_total: number;
+  paid_total: number;
+}
+
+export interface SettleTableSessionResponse {
+  session_id: string;
+  table_id: string;
+  table_label: string;
+  settled_order_ids: string[];
+  combined_order: Order;
+  total_paid: number;
+  cash_received: number;
+  change_amount: number;
+  table_closed: boolean;
+  qris_payment?: Payment | null;
+}
+
 export interface Booking {
   id: string;
   tenant_id: string;

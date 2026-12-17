@@ -104,10 +104,18 @@ pub fn build_router(state: AppState) -> Router {
             "/branches/{branch_id}/tables",
             get(table_session::list_branch_tables),
         )
+        .route(
+            "/branches/{branch_id}/tables/{table_id}/active-bill",
+            get(table_session::get_table_active_bill),
+        )
         .route("/table-sessions", post(table_session::open_table_session))
         .route(
             "/table-sessions/{session_id}/call-waiter",
             post(table_session::call_waiter),
+        )
+        .route(
+            "/table-sessions/{session_id}/settle",
+            post(table_session::settle_table_session),
         )
         .route(
             "/table-sessions/{session_id}/close",
@@ -502,5 +510,138 @@ mod tests {
             .unwrap();
         assert_eq!(dup_wh.status(), StatusCode::OK);
         assert_eq!(read_json(dup_wh).await["idempotent_duplicate"], true);
+    }
+
+    #[tokio::test]
+    async fn test_open_bill_add_order_and_combined_settle() {
+        let (app, state) = test_app();
+        let (table_id, menu_id) = {
+            let store = state.store.read().await;
+            let tbl = store
+                .tables
+                .iter()
+                .find(|t| t.branch_id == BRANCH_KEMANG && t.code == "M01")
+                .unwrap()
+                .id;
+            let menu = store
+                .menus
+                .iter()
+                .find(|m| m.tenant_id == TENANT_KOPI_BOTANI)
+                .unwrap()
+                .id;
+            (tbl, menu)
+        };
+
+        // 1. Open active session on available table M01
+        let open_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/table-sessions")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({
+                            "branch_id": BRANCH_KEMANG,
+                            "table_id": table_id,
+                            "guest_count": 2
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(open_res.status(), StatusCode::OK);
+        let sess_json = read_json(open_res).await;
+        let session_id = sess_json["id"].as_str().unwrap().to_string();
+
+        // 2. Send Order #1 & Order #2 (Tambah Order) to Open Bill
+        for qty in [1, 2] {
+            let ord_res = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri("/orders")
+                        .header("content-type", "application/json")
+                        .body(Body::from(
+                            json!({
+                                "branch_id": BRANCH_KEMANG,
+                                "order_type": "dine_in",
+                                "table_session_id": session_id,
+                                "table_label": "Joglo 01",
+                                "from_pos": true,
+                                "items": [{ "menu_id": menu_id, "quantity": qty }]
+                            })
+                            .to_string(),
+                        ))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(ord_res.status(), StatusCode::OK);
+        }
+
+        // 3. Inspect active bill -> should have 2 unpaid orders
+        let bill_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/branches/{}/tables/{}/active-bill", BRANCH_KEMANG, table_id))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bill_res.status(), StatusCode::OK);
+        let bill_json = read_json(bill_res).await;
+        assert_eq!(bill_json["unpaid_orders_count"], 2);
+        let unpaid_total = bill_json["unpaid_total"].as_i64().unwrap();
+        assert!(unpaid_total > 0);
+
+        // 4. Settle combined bill with Cash & auto-close table
+        let settle_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/table-sessions/{}/settle", session_id))
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({
+                            "method": "cash",
+                            "cash_received": unpaid_total + 10000,
+                            "close_table": true
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(settle_res.status(), StatusCode::OK);
+        let settle_json = read_json(settle_res).await;
+        assert_eq!(settle_json["table_closed"], true);
+        assert_eq!(settle_json["change_amount"], 10000);
+        assert_eq!(settle_json["settled_order_ids"].as_array().unwrap().len(), 2);
+
+        // 5. Verify table is now back to Available and has no active session
+        let after_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/branches/{}/tables/{}/active-bill", BRANCH_KEMANG, table_id))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(after_res.status(), StatusCode::OK);
+        let after_json = read_json(after_res).await;
+        assert_eq!(after_json["table"]["status"], "available");
+        assert!(after_json["active_session"].is_null());
     }
 }

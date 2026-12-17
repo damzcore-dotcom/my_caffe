@@ -262,7 +262,27 @@ pub async fn handle_payment_webhook(
     let payment = store.payments[pay_idx].clone();
 
     if new_status == PaymentStatus::Paid {
-        if let Some(order) = store.orders.iter_mut().find(|o| o.id == payment.order_id) {
+        if payment.external_ref.starts_with("QRIS-TAB-") {
+            // Combined Open Bill settlement: mark all unpaid non-void orders in the same table session as Paid
+            let target_session_id = store
+                .orders
+                .iter()
+                .find(|o| o.id == payment.order_id)
+                .and_then(|o| o.table_session_id);
+
+            if let Some(sess_id) = target_session_id {
+                for ord in store.orders.iter_mut() {
+                    if ord.table_session_id == Some(sess_id)
+                        && ord.status != crate::models::OrderStatus::Cancelled
+                        && ord.status != crate::models::OrderStatus::Refunded
+                        && ord.payment_status != PaymentStatus::Paid
+                    {
+                        ord.payment_status = PaymentStatus::Paid;
+                        ord.updated_at = now;
+                    }
+                }
+            }
+        } else if let Some(order) = store.orders.iter_mut().find(|o| o.id == payment.order_id) {
             order.payment_status = PaymentStatus::Paid;
             order.updated_at = now;
         }

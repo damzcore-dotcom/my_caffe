@@ -7,7 +7,10 @@ import {
   Banknote,
   CheckCircle2,
   ChefHat,
+  ChevronDown,
+  ChevronUp,
   Coffee,
+  DoorOpen,
   LayoutDashboard,
   LogOut,
   MapPin,
@@ -15,6 +18,7 @@ import {
   Plus,
   Printer,
   QrCode,
+  Receipt,
   Search,
   Send,
   Split,
@@ -35,7 +39,10 @@ import type {
   Order,
   Payment,
   PublicMenuItem,
+  SettleTableSessionResponse,
   Shift,
+  TableActiveBillResponse,
+  TableSession,
 } from "@/lib/types";
 import { QrisModal } from "@/components/QrisModal";
 import { StaffGuard } from "@/components/StaffGuard";
@@ -98,15 +105,26 @@ function CashierPosContent({
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
-  // Payment Confirmation Modal
+  // Payment Confirmation Modal (new cart order)
   const [confirmPayMode, setConfirmPayMode] = useState<"cash" | "qris" | null>(null);
   const [cashTendered, setCashTendered] = useState<number>(0);
   const [autoPrintReceipt, setAutoPrintReceipt] = useState<boolean>(true);
+
+  // Open Bill / Active Table Session state
+  const [tableBill, setTableBill] = useState<TableActiveBillResponse | null>(null);
+  const [loadingBill, setLoadingBill] = useState<boolean>(false);
+  const [billExpanded, setBillExpanded] = useState<boolean>(true);
+  const [settleBillMode, setSettleBillMode] = useState<"cash" | "qris" | null>(null);
+  const [settleCashTendered, setSettleCashTendered] = useState<number>(0);
+  const [closeTableAfterSettle, setCloseTableAfterSettle] = useState<boolean>(true);
+  const [confirmForceClose, setConfirmForceClose] = useState<boolean>(false);
 
   // Dynamic QRIS & Thermal 58mm Receipt states
   const [activeQris, setActiveQris] = useState<{
     payment: Payment;
     order: Order;
+    isCombinedSettle?: boolean;
+    sessionIdToClose?: string | null;
   } | null>(null);
   const [receiptData, setReceiptData] = useState<ThermalReceiptData | null>(null);
   const [lastReceipt, setLastReceipt] = useState<ThermalReceiptData | null>(null);
@@ -133,6 +151,32 @@ function CashierPosContent({
     }
   }, []);
 
+  const loadTableBill = useCallback(async (tableId: string) => {
+    if (!tableId) {
+      setTableBill(null);
+      return;
+    }
+    setLoadingBill(true);
+    try {
+      const bill = await apiFetch<TableActiveBillResponse>(
+        `/branches/${BRANCH_KEMANG_ID}/tables/${tableId}/active-bill`
+      );
+      setTableBill(bill);
+    } catch {
+      setTableBill(null);
+    } finally {
+      setLoadingBill(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (mode === "takeaway" || !selectedTableId) {
+      setTableBill(null);
+      return;
+    }
+    loadTableBill(selectedTableId);
+  }, [mode, selectedTableId, loadTableBill]);
+
   useEffect(() => {
     loadPosData();
     const ws = new WebSocket(`${WS_BASE}/ws/branches/${BRANCH_KEMANG_ID}`);
@@ -143,12 +187,15 @@ function CashierPosContent({
           setToast(`🔔 Panggilan Meja: ${msg.data.table_label} — ${msg.data.message}`);
         }
         loadPosData();
+        if (selectedTableId) {
+          loadTableBill(selectedTableId);
+        }
       } catch {
         // ignore
       }
     };
     return () => ws.close();
-  }, [loadPosData]);
+  }, [loadPosData, loadTableBill, selectedTableId]);
 
   const selectedTable = tables.find((t) => t.id === selectedTableId) || null;
   const needsTable = mode !== "takeaway";
@@ -232,12 +279,31 @@ function CashierPosContent({
             : "Take Away Counter"
           : selectedTable!.label;
 
+      // 0. For Dine-In / Booking, ensure an active TableSession exists so table becomes Occupied & all add-on orders link to the same bill!
+      let activeSessionId: string | null = null;
+      if (needsTable && selectedTable) {
+        if (tableBill?.active_session?.id) {
+          activeSessionId = tableBill.active_session.id;
+        } else {
+          const openedSession = await apiFetch<TableSession>("/table-sessions", {
+            method: "POST",
+            body: JSON.stringify({
+              branch_id: BRANCH_KEMANG_ID,
+              table_id: selectedTable.id,
+              guest_count: Math.max(1, selectedTable.capacity || 2),
+            }),
+          });
+          activeSessionId = openedSession.id;
+        }
+      }
+
       // 1. Create order -> Backend automatically broadcasts to KDS Dapur!
       const order = await apiFetch<Order>("/orders", {
         method: "POST",
         body: JSON.stringify({
           branch_id: BRANCH_KEMANG_ID,
           order_type: mode,
+          table_session_id: activeSessionId,
           table_label: resolvedLabel,
           promo_code: promoCode.trim() || null,
           from_pos: true,
@@ -287,20 +353,117 @@ function CashierPosContent({
         setActiveQris({ payment, order });
       } else {
         setToast(
-          `🍳 ${order.order_number} (${resolvedLabel}) dikirim langsung ke Layar Dapur (KDS)!`
+          `🍳 ${order.order_number} (${resolvedLabel}) masuk ke Open Bill & langsung dikirim ke Dapur (KDS)!`
         );
       }
 
-      // Reset cart & table selection so next customer requires fresh table selection
+      // Reset cart & promo; keep selected table open so cashier immediately sees updated Open Bill or can Kosongkan Meja
       setCart([]);
       setPromoCode("");
       setTakeawayCustomer("");
-      if (needsTable) {
-        setSelectedTableId("");
-      }
       await loadPosData();
+      if (needsTable && selectedTable) {
+        await loadTableBill(selectedTable.id);
+      }
     } catch (e) {
       setToast(`❌ ${e instanceof Error ? e.message : "Gagal memproses order"}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function openSettleCombinedModal(payMode: "cash" | "qris") {
+    if (!tableBill?.active_session || tableBill.unpaid_total <= 0) return;
+    setSettleCashTendered(tableBill.unpaid_total);
+    setCloseTableAfterSettle(true);
+    setSettleBillMode(payMode);
+  }
+
+  async function handleSettleCombinedBill() {
+    if (!tableBill?.active_session || !settleBillMode) return;
+    const unpaidTotal = tableBill.unpaid_total;
+    if (settleBillMode === "cash" && settleCashTendered < unpaidTotal) {
+      setToast(`❌ Uang tunai kurang! Total tagihan gabungan ${formatRp(unpaidTotal)}.`);
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const res = await apiFetch<SettleTableSessionResponse>(
+        `/table-sessions/${tableBill.active_session.id}/settle`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            method: settleBillMode,
+            cash_received: settleBillMode === "cash" ? settleCashTendered : unpaidTotal,
+            close_table: settleBillMode === "cash" ? closeTableAfterSettle : false,
+            provider: "midtrans",
+          }),
+        }
+      );
+
+      const cashierLabel = staffName || shift?.cashier_name || "Kasir";
+      setSettleBillMode(null);
+
+      if (settleBillMode === "cash") {
+        const nextReceipt: ThermalReceiptData = {
+          order: { ...res.combined_order, payment_status: "paid" },
+          cashierName: cashierLabel,
+          paymentMethod: "TUNAI",
+          cashReceived: res.cash_received,
+          changeAmount: res.change_amount,
+          autoPrint: autoPrintReceipt,
+        };
+        setReceiptData(nextReceipt);
+        setLastReceipt({ ...nextReceipt, autoPrint: false });
+        setToast(
+          res.table_closed
+            ? `✅ Tagihan gabungan ${res.table_label} (${res.settled_order_ids.length} order) LUNAS & meja otomatis dikosongkan!`
+            : `✅ Tagihan gabungan ${res.table_label} (${res.settled_order_ids.length} order) LUNAS! Struk 58mm dicetak.`
+        );
+        if (res.table_closed) {
+          setSelectedTableId("");
+          setTableBill(null);
+        } else if (selectedTable) {
+          await loadTableBill(selectedTable.id);
+        }
+        await loadPosData();
+      } else if (res.qris_payment) {
+        setActiveQris({
+          payment: res.qris_payment,
+          order: res.combined_order,
+          isCombinedSettle: true,
+          sessionIdToClose: closeTableAfterSettle ? res.session_id : null,
+        });
+      }
+    } catch (e) {
+      setToast(`❌ ${e instanceof Error ? e.message : "Gagal melunasi Open Bill"}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCloseTableSession(force = false) {
+    if (!tableBill?.active_session) return;
+    if (!force && tableBill.unpaid_total > 0) {
+      setConfirmForceClose(true);
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const closedLabel = tableBill.table.label;
+      await apiFetch(`/table-sessions/${tableBill.active_session.id}/close`, {
+        method: "POST",
+      });
+      setConfirmForceClose(false);
+      setSelectedTableId("");
+      setTableBill(null);
+      setCart([]);
+      setToast(`✅ Meja ${closedLabel} berhasil dikosongkan dan siap untuk tamu berikutnya.`);
+      await loadPosData();
+    } catch (e) {
+      setToast(`❌ ${e instanceof Error ? e.message : "Gagal mengosongkan meja"}`);
     } finally {
       setBusy(false);
     }
@@ -525,16 +688,23 @@ function CashierPosContent({
           </div>
         </section>
 
-        {/* Right Panel: Active Order Summary */}
+        {/* Right Panel: Active Table Open Bill + New Order Cart */}
         <aside
           id="pos-cart-panel"
           className="flex flex-col rounded-2xl border-2 border-[#B8DABF] bg-white p-4 shadow-sm lg:col-span-4"
         >
-          <div className="flex items-center justify-between gap-2 border-b border-[#DCE7DD] pb-3">
-            <div>
-              <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#5D9668]">
-                {mode === "takeaway" ? "Pesanan Take Away" : "Meja Terpilih"}
-              </p>
+          <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#DCE7DD] pb-3">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#5D9668]">
+                  {mode === "takeaway" ? "Pesanan Take Away" : "Meja Terpilih"}
+                </p>
+                {needsTable && tableBill?.active_session && (
+                  <span className="rounded-full bg-[#FCE4E4] px-2 py-0.5 text-[10px] font-extrabold text-[#DC2626]">
+                    Terisi • PIN {tableBill.active_session.session_pin}
+                  </span>
+                )}
+              </div>
               <h2 className="font-display text-lg font-extrabold">
                 {mode === "takeaway" ? (
                   "Take Away Counter"
@@ -547,17 +717,30 @@ function CashierPosContent({
             </div>
 
             {needsTable ? (
-              <button
-                onClick={() => setTablePickerOpen(true)}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold transition ${
-                  selectedTable
-                    ? "border border-[#B8DABF] bg-[#E5F3E7] text-[#1F3A2B] hover:bg-[#5D9668] hover:text-white"
-                    : "bg-[#EE6C4D] text-white animate-pulse"
-                }`}
-              >
-                <MapPin className="h-3.5 w-3.5" />
-                {selectedTable ? "Ganti Meja" : "Pilih Meja"}
-              </button>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {tableBill?.active_session && (
+                  <button
+                    disabled={busy}
+                    onClick={() => handleCloseTableSession(false)}
+                    title="Tutup sesi & kembalikan meja ke status Kosong"
+                    className="inline-flex items-center gap-1 rounded-xl border border-[#EE6C4D]/40 bg-[#FCE4E4] px-2.5 py-2 text-[11px] font-extrabold text-[#DC2626] transition hover:bg-[#EE6C4D] hover:text-white disabled:opacity-50"
+                  >
+                    <DoorOpen className="h-3.5 w-3.5" />
+                    Kosongkan
+                  </button>
+                )}
+                <button
+                  onClick={() => setTablePickerOpen(true)}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-extrabold transition ${
+                    selectedTable
+                      ? "border border-[#B8DABF] bg-[#E5F3E7] text-[#1F3A2B] hover:bg-[#5D9668] hover:text-white"
+                      : "bg-[#EE6C4D] text-white animate-pulse"
+                  }`}
+                >
+                  <MapPin className="h-3.5 w-3.5" />
+                  {selectedTable ? "Ganti" : "Pilih Meja"}
+                </button>
+              </div>
             ) : (
               <input
                 type="text"
@@ -569,13 +752,163 @@ function CashierPosContent({
             )}
           </div>
 
-          <div className="mt-3 min-h-[200px] flex-1 space-y-2 overflow-y-auto">
+          {/* OPEN BILL / ACTIVE TABLE SESSION PANEL */}
+          {needsTable && selectedTable && (loadingBill || tableBill?.active_session) && (
+            <div className="mt-3 rounded-2xl border-2 border-[#F5DF98] bg-[#FEF5D4]/65 p-3">
+              <button
+                type="button"
+                onClick={() => setBillExpanded((v) => !v)}
+                className="flex w-full items-center justify-between gap-2 text-left"
+              >
+                <div className="flex items-center gap-2">
+                  <Receipt className="h-4 w-4 text-[#B45309]" />
+                  <div>
+                    <p className="text-xs font-extrabold text-[#1F3A2B]">
+                      Open Bill Meja ({tableBill?.orders.length || 0} Order)
+                    </p>
+                    <p className="text-[10px] font-bold text-[#92400E]">
+                      {tableBill && tableBill.unpaid_total > 0
+                        ? `Belum bayar: ${formatRp(tableBill.unpaid_total)}`
+                        : tableBill && tableBill.paid_total > 0
+                        ? `Semua order sudah LUNAS (${formatRp(tableBill.paid_total)})`
+                        : "Sesi aktif — siap menerima order / tambah order"}
+                    </p>
+                  </div>
+                </div>
+                {billExpanded ? (
+                  <ChevronUp className="h-4 w-4 text-[#92400E]" />
+                ) : (
+                  <ChevronDown className="h-4 w-4 text-[#92400E]" />
+                )}
+              </button>
+
+              {billExpanded && (
+                <div className="mt-2.5 space-y-2">
+                  {loadingBill && !tableBill ? (
+                    <p className="text-[11px] text-[#92400E]">Memuat pesanan aktif...</p>
+                  ) : tableBill && tableBill.orders.length === 0 ? (
+                    <p className="rounded-xl bg-white/80 px-2.5 py-2 text-[11px] text-[#5C7265]">
+                      Belum ada order di sesi meja ini. Pilih menu di kiri untuk mulai.
+                    </p>
+                  ) : (
+                    <div className="max-h-44 space-y-1.5 overflow-y-auto pr-0.5">
+                      {tableBill?.orders.map((ord, idx) => {
+                        const isPaid = ord.payment_status === "paid";
+                        const kitchenBadge =
+                          ord.status === "served"
+                            ? "Disajikan"
+                            : ord.status === "ready"
+                            ? "Siap Antar"
+                            : ord.status === "preparing"
+                            ? "Dimasak"
+                            : "Antre Dapur";
+                        return (
+                          <div
+                            key={ord.id}
+                            className="rounded-xl border border-[#F5DF98] bg-white px-2.5 py-2 text-[11px]"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-extrabold text-[#1F3A2B]">
+                                #{idx + 1} • {ord.order_number}
+                              </span>
+                              <div className="flex items-center gap-1">
+                                <span className="rounded bg-[#E5F3E7] px-1.5 py-0.5 text-[9px] font-bold text-[#2F855A]">
+                                  {kitchenBadge}
+                                </span>
+                                <span
+                                  className={`rounded px-1.5 py-0.5 text-[9px] font-extrabold ${
+                                    isPaid
+                                      ? "bg-[#5D9668] text-white"
+                                      : "bg-[#FCE4E4] text-[#DC2626]"
+                                  }`}
+                                >
+                                  {isPaid ? "LUNAS" : "BELUM BAYAR"}
+                                </span>
+                              </div>
+                            </div>
+                            <div className="mt-1 space-y-0.5 text-[11px] text-[#5C7265]">
+                              {ord.items.map((it) => (
+                                <div key={it.id} className="flex justify-between gap-2">
+                                  <span className="truncate">
+                                    {it.quantity}× {it.menu_name}
+                                    {it.allergy_note ? ` (*${it.allergy_note})` : ""}
+                                  </span>
+                                  <span className="tabular-nums shrink-0 font-semibold text-[#1F3A2B]">
+                                    {formatRp(it.unit_price * it.quantity)}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                            <div className="mt-1 flex justify-between border-t border-dashed border-[#DCE7DD] pt-1 text-[10px] font-extrabold">
+                              <span className="text-[#5C7265]">Total Order (+Svc &amp; PBJT)</span>
+                              <span className="tabular-nums text-[#1F3A2B]">
+                                {formatRp(ord.grand_total)}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {tableBill && tableBill.unpaid_total > 0 && (
+                    <div className="rounded-xl border border-[#EE6C4D]/30 bg-white p-2.5">
+                      <div className="flex items-center justify-between text-xs font-extrabold">
+                        <span className="text-[#92400E]">
+                          Tagihan Gabungan ({tableBill.unpaid_orders_count} order)
+                        </span>
+                        <span className="tabular-nums text-sm text-[#EE6C4D]">
+                          {formatRp(tableBill.unpaid_total)}
+                        </span>
+                      </div>
+                      <div className="mt-2 grid grid-cols-2 gap-1.5">
+                        <button
+                          disabled={busy}
+                          onClick={() => openSettleCombinedModal("qris")}
+                          className="inline-flex items-center justify-center gap-1 rounded-lg bg-[#EE6C4D] px-2.5 py-2 text-[11px] font-extrabold text-white hover:bg-[#DC5A3B] disabled:opacity-50"
+                        >
+                          <QrCode className="h-3.5 w-3.5" />
+                          Bayar Bill QRIS
+                        </button>
+                        <button
+                          disabled={busy}
+                          onClick={() => openSettleCombinedModal("cash")}
+                          className="inline-flex items-center justify-center gap-1 rounded-lg bg-[#5D9668] px-2.5 py-2 text-[11px] font-extrabold text-white hover:bg-[#477A52] disabled:opacity-50"
+                        >
+                          <Banknote className="h-3.5 w-3.5" />
+                          Bayar Bill Tunai
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* NEW ORDER / ADD-ON ITEMS CART */}
+          {needsTable && tableBill?.active_session && (
+            <div className="mt-3 flex items-center justify-between">
+              <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#5D9668]">
+                + Tambah Order Baru
+              </p>
+              {cart.length > 0 && (
+                <span className="rounded-full bg-[#E5F3E7] px-2 py-0.5 text-[10px] font-extrabold text-[#2F855A]">
+                  {cart.reduce((s, c) => s + c.quantity, 0)} item baru
+                </span>
+              )}
+            </div>
+          )}
+
+          <div className="mt-2 min-h-[160px] flex-1 space-y-2 overflow-y-auto">
             {cart.length === 0 ? (
-              <div className="flex h-full flex-col items-center justify-center py-10 text-center text-xs text-[#5C7265]">
+              <div className="flex h-full flex-col items-center justify-center py-8 text-center text-xs text-[#5C7265]">
                 <Coffee className="h-8 w-8 text-[#B8DABF]" />
                 <p className="mt-2 font-bold">
                   {needsTable && !selectedTable
                     ? "Pilih meja terlebih dahulu, lalu ketuk menu"
+                    : tableBill?.active_session
+                    ? "Ketuk menu di kiri untuk tambah order ke meja ini"
                     : "Ketuk kartu menu di kiri untuk menambah order"}
                 </p>
               </div>
@@ -652,6 +985,19 @@ function CashierPosContent({
           </div>
 
           <div className="mt-4 space-y-2">
+            {needsTable && (
+              <button
+                disabled={busy || cart.length === 0}
+                onClick={() => finalizeOrder("kitchen_only")}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl border-2 border-[#5D9668] bg-[#E5F3E7] px-3 py-2.5 text-xs font-extrabold text-[#1F3A2B] transition hover:bg-[#5D9668] hover:text-white disabled:opacity-40"
+              >
+                <Send className="h-4 w-4" />
+                {tableBill?.active_session
+                  ? "+ Tambah ke Open Bill & Kirim Dapur"
+                  : "Simpan Open Bill & Kirim Dapur (Bayar Nanti)"}
+              </button>
+            )}
+
             <div className="grid grid-cols-2 gap-2">
               <button
                 disabled={busy || cart.length === 0}
@@ -671,15 +1017,7 @@ function CashierPosContent({
               </button>
             </div>
 
-            <div className="grid grid-cols-3 gap-2 text-[11px] font-bold">
-              <button
-                disabled={busy || cart.length === 0}
-                onClick={() => finalizeOrder("kitchen_only")}
-                className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#B8DABF] bg-[#E5F3E7]/60 py-2 text-[#1F3A2B] disabled:opacity-40"
-              >
-                <Send className="h-3.5 w-3.5" />
-                Kirim Dapur
-              </button>
+            <div className="grid grid-cols-2 gap-2 text-[11px] font-bold">
               <button
                 onClick={() => setToast("Mode Split Bill siap: pisah item ke transaksi berikutnya.")}
                 className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#F5DF98] bg-[#FEF5D4]/70 py-2 text-[#92400E]"
@@ -693,7 +1031,7 @@ function CashierPosContent({
                 className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] py-2 text-[#1F3A2B] disabled:opacity-40"
               >
                 <Printer className="h-3.5 w-3.5" />
-                Struk Akhir
+                Cetak Ulang Struk
               </button>
             </div>
           </div>
@@ -733,7 +1071,7 @@ function CashierPosContent({
                   t.status === "available"
                     ? { label: "Kosong", cls: "bg-[#E5F3E7] border-[#5D9668] text-[#2F855A]" }
                     : t.status === "occupied"
-                    ? { label: "Terisi (Tambah Order)", cls: "bg-[#FCE4E4] border-[#EE6C4D] text-[#DC2626]" }
+                    ? { label: "Terisi • Bill / Tambah", cls: "bg-[#FCE4E4] border-[#EE6C4D] text-[#DC2626]" }
                     : { label: "Reservasi", cls: "bg-[#FEF5D4] border-[#F59E0B] text-[#B45309]" };
 
                 return (
@@ -990,14 +1328,239 @@ function CashierPosContent({
         </div>
       )}
 
+      {/* MODAL 3B: COMBINED OPEN BILL SETTLEMENT CONFIRMATION */}
+      {settleBillMode && tableBill && tableBill.active_session && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F3A2B]/70 p-4 backdrop-blur-xs">
+          <div className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-3xl border-2 border-[#B8DABF] bg-[#FDFCF6] p-5 shadow-2xl sm:p-6">
+            <div className="flex items-start justify-between border-b border-[#DCE7DD] pb-3">
+              <div>
+                <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#5D9668]">
+                  Pelunasan Gabungan Open Bill ({settleBillMode === "cash" ? "Tunai" : "QRIS Dinamis"})
+                </p>
+                <h3 className="font-display text-xl font-extrabold text-[#1F3A2B]">
+                  {tableBill.table.label} • {tableBill.unpaid_orders_count} Order Belum Lunas
+                </h3>
+              </div>
+              <button
+                onClick={() => setSettleBillMode(null)}
+                className="rounded-lg p-1 text-[#5C7265] hover:bg-[#E5F3E7]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="mt-3 max-h-40 space-y-1.5 overflow-y-auto rounded-xl border border-[#DCE7DD] bg-white p-3 text-xs">
+              {tableBill.orders
+                .filter((o) => o.payment_status !== "paid")
+                .map((ord) => (
+                  <div key={ord.id} className="border-b border-dashed border-[#DCE7DD] pb-1.5 last:border-b-0 last:pb-0">
+                    <p className="text-[10px] font-extrabold text-[#5D9668]">{ord.order_number}</p>
+                    {ord.items.map((it) => (
+                      <div key={it.id} className="flex justify-between gap-2">
+                        <span className="truncate font-semibold">
+                          {it.quantity}× {it.menu_name}
+                        </span>
+                        <span className="tabular-nums shrink-0 font-extrabold">
+                          {formatRp(it.unit_price * it.quantity)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ))}
+            </div>
+
+            <div className="mt-3 space-y-1 rounded-xl bg-[#E5F3E7] px-4 py-3 text-xs">
+              <div className="flex justify-between text-[#5C7265]">
+                <span>Subtotal Item</span>
+                <span className="tabular-nums font-bold text-[#1F3A2B]">{formatRp(tableBill.unpaid_subtotal)}</span>
+              </div>
+              {tableBill.unpaid_discount > 0 && (
+                <div className="flex justify-between font-bold text-[#2F855A]">
+                  <span>Diskon Promo</span>
+                  <span className="tabular-nums">-{formatRp(tableBill.unpaid_discount)}</span>
+                </div>
+              )}
+              <div className="flex justify-between text-[#5C7265]">
+                <span>Service + PBJT</span>
+                <span className="tabular-nums font-bold text-[#1F3A2B]">
+                  {formatRp(tableBill.unpaid_service_charge + tableBill.unpaid_tax)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between border-t border-[#B8DABF] pt-2">
+                <span className="font-extrabold text-[#1F3A2B]">Total Gabungan</span>
+                <span className="tabular-nums text-2xl font-extrabold text-[#EE6C4D]">
+                  {formatRp(tableBill.unpaid_total)}
+                </span>
+              </div>
+            </div>
+
+            {settleBillMode === "cash" && (
+              <div className="mt-4 space-y-2.5 text-xs">
+                <label className="block font-bold">
+                  Uang Tunai Diterima (Rp)
+                  <input
+                    type="number"
+                    min={tableBill.unpaid_total}
+                    value={settleCashTendered}
+                    onChange={(e) => setSettleCashTendered(Number(e.target.value))}
+                    className="tabular-nums mt-1 w-full rounded-xl border border-[#DCE7DD] bg-white px-3.5 py-2.5 text-lg font-extrabold"
+                  />
+                </label>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {[
+                    { label: "Uang Pas", val: tableBill.unpaid_total },
+                    { label: "Rp100rb", val: 100000 },
+                    { label: "Rp200rb", val: 200000 },
+                    { label: "Rp500rb", val: 500000 },
+                  ].map((btn) => (
+                    <button
+                      key={btn.label}
+                      type="button"
+                      onClick={() => setSettleCashTendered(btn.val)}
+                      className="rounded-lg border border-[#B8DABF] bg-white py-1.5 text-[11px] font-bold hover:bg-[#E5F3E7]"
+                    >
+                      {btn.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex items-center justify-between rounded-xl border border-[#DCE7DD] bg-white px-3.5 py-2">
+                  <span className="font-bold text-[#5C7265]">Kembalian</span>
+                  <span
+                    className={`tabular-nums text-base font-extrabold ${
+                      settleCashTendered >= tableBill.unpaid_total ? "text-[#2F855A]" : "text-[#DC2626]"
+                    }`}
+                  >
+                    {settleCashTendered >= tableBill.unpaid_total
+                      ? formatRp(settleCashTendered - tableBill.unpaid_total)
+                      : "Kurang!"}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            <div className="mt-4 space-y-2">
+              <label className="flex items-center gap-2 rounded-xl border border-[#F5DF98] bg-[#FEF5D4]/60 px-3 py-2.5 text-xs font-bold text-[#1F3A2B]">
+                <input
+                  type="checkbox"
+                  checked={closeTableAfterSettle}
+                  onChange={(e) => setCloseTableAfterSettle(e.target.checked)}
+                  className="h-4 w-4 accent-[#5D9668]"
+                />
+                <span className="inline-flex items-center gap-1.5">
+                  <DoorOpen className="h-3.5 w-3.5 text-[#92400E]" />
+                  Otomatis kosongkan meja ({tableBill.table.label}) setelah lunas
+                </span>
+              </label>
+
+              <label className="flex items-center gap-2 rounded-xl border border-[#DCE7DD] bg-white px-3 py-2.5 text-xs font-bold text-[#1F3A2B]">
+                <input
+                  type="checkbox"
+                  checked={autoPrintReceipt}
+                  onChange={(e) => setAutoPrintReceipt(e.target.checked)}
+                  className="h-4 w-4 accent-[#5D9668]"
+                />
+                <span className="inline-flex items-center gap-1.5">
+                  <Printer className="h-3.5 w-3.5 text-[#5D9668]" />
+                  Otomatis cetak 1 struk thermal gabungan
+                </span>
+              </label>
+            </div>
+
+            <div className="mt-5 grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setSettleBillMode(null)}
+                className="rounded-xl border border-[#DCE7DD] bg-white py-3 text-xs font-bold"
+              >
+                Batal
+              </button>
+              <button
+                disabled={
+                  busy || (settleBillMode === "cash" && settleCashTendered < tableBill.unpaid_total)
+                }
+                onClick={handleSettleCombinedBill}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#EE6C4D] py-3 text-xs font-extrabold text-white shadow-sm hover:bg-[#DC5A3B] disabled:opacity-50"
+              >
+                <Receipt className="h-4 w-4" />
+                {busy
+                  ? "Memproses..."
+                  : settleBillMode === "cash"
+                  ? "Lunasi & Cetak Struk"
+                  : "Buat QRIS Gabungan"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 3C: CONFIRM CLOSE TABLE WITH UNPAID WARNING */}
+      {confirmForceClose && tableBill && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F3A2B]/70 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-3xl border-2 border-[#EE6C4D] bg-[#FDFCF6] p-6 shadow-2xl">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FCE4E4] text-[#DC2626]">
+                <AlertTriangle className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="font-display text-lg font-extrabold text-[#1F3A2B]">
+                  Masih Ada Tagihan Belum Lunas!
+                </h3>
+                <p className="mt-1 text-xs text-[#5C7265]">
+                  Meja <strong>{tableBill.table.label}</strong> masih memiliki{" "}
+                  <strong>{tableBill.unpaid_orders_count} order</strong> belum lunas senilai{" "}
+                  <strong className="text-[#DC2626]">{formatRp(tableBill.unpaid_total)}</strong>.
+                  Sebaiknya lunasi bill terlebih dahulu sebelum mengosongkan meja.
+                </p>
+              </div>
+            </div>
+            <div className="mt-5 flex flex-wrap justify-end gap-2">
+              <button
+                onClick={() => setConfirmForceClose(false)}
+                className="rounded-xl border border-[#DCE7DD] bg-white px-4 py-2 text-xs font-bold"
+              >
+                Batal
+              </button>
+              <button
+                onClick={() => {
+                  setConfirmForceClose(false);
+                  openSettleCombinedModal("cash");
+                }}
+                className="rounded-xl bg-[#5D9668] px-4 py-2 text-xs font-extrabold text-white"
+              >
+                Bayar Bill Dulu
+              </button>
+              <button
+                onClick={() => handleCloseTableSession(true)}
+                className="rounded-xl bg-[#DC2626] px-4 py-2 text-xs font-extrabold text-white"
+              >
+                Tetap Kosongkan
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* MODAL 4: DYNAMIC QRIS -> On Paid, auto-opens & prints 58mm Thermal Receipt */}
       {activeQris && (
         <QrisModal
           payment={activeQris.payment}
           orderNumber={activeQris.order.order_number}
           onClose={() => setActiveQris(null)}
-          onPaid={() => {
+          onPaid={async () => {
             const paidOrder = { ...activeQris.order, payment_status: "paid" as const };
+            const isCombined = Boolean(activeQris.isCombinedSettle);
+            const sessToClose = activeQris.sessionIdToClose;
+
+            let closedNow = false;
+            if (isCombined && sessToClose) {
+              try {
+                await apiFetch(`/table-sessions/${sessToClose}/close`, { method: "POST" });
+                closedNow = true;
+              } catch {
+                // ignore
+              }
+            }
+
             const nextReceipt: ThermalReceiptData = {
               order: paidOrder,
               cashierName: staffName || shift?.cashier_name || "Kasir",
@@ -1009,9 +1572,19 @@ function CashierPosContent({
             setReceiptData(nextReceipt);
             setLastReceipt({ ...nextReceipt, autoPrint: false });
             setToast(
-              `✅ QRIS ${paidOrder.order_number} LUNAS! Struk 58mm otomatis dicetak & masuk KDS.`
+              isCombined
+                ? closedNow
+                  ? `✅ QRIS Gabungan ${paidOrder.order_number} LUNAS, struk 58mm dicetak & meja otomatis dikosongkan!`
+                  : `✅ QRIS Gabungan ${paidOrder.order_number} LUNAS! Struk 58mm otomatis dicetak.`
+                : `✅ QRIS ${paidOrder.order_number} LUNAS! Struk 58mm otomatis dicetak & masuk KDS.`
             );
-            loadPosData();
+            if (closedNow) {
+              setSelectedTableId("");
+              setTableBill(null);
+            } else if (selectedTableId) {
+              await loadTableBill(selectedTableId);
+            }
+            await loadPosData();
           }}
         />
       )}
@@ -1024,17 +1597,28 @@ function CashierPosContent({
               {needsTable
                 ? selectedTable?.label || "Belum pilih meja"
                 : "Take Away"}{" "}
-              • {cart.reduce((s, c) => s + c.quantity, 0)} item
+              •{" "}
+              {cart.length > 0
+                ? `${cart.reduce((s, c) => s + c.quantity, 0)} item baru`
+                : tableBill && tableBill.unpaid_total > 0
+                ? `Open Bill (${tableBill.unpaid_orders_count} order)`
+                : "0 item"}
             </p>
             <p className="tabular-nums text-base font-extrabold">
-              {formatRp(grandTotal)}
+              {cart.length > 0
+                ? formatRp(grandTotal)
+                : tableBill && tableBill.unpaid_total > 0
+                ? formatRp(tableBill.unpaid_total)
+                : formatRp(0)}
             </p>
           </div>
           <a
             href="#pos-cart-panel"
             className="rounded-xl bg-[#EE6C4D] px-4 py-2.5 text-xs font-extrabold text-white shadow-xs"
           >
-            Lihat Keranjang &amp; Bayar
+            {cart.length === 0 && tableBill && tableBill.unpaid_total > 0
+              ? "Lihat & Bayar Bill"
+              : "Lihat Keranjang & Bayar"}
           </a>
         </div>
       </div>

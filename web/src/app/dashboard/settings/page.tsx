@@ -7,13 +7,15 @@ import {
   Building2,
   CheckCircle2,
   CreditCard,
+  GitBranch,
   PencilRuler,
   Plus,
   ShieldCheck,
+  Store,
   Tag,
 } from "lucide-react";
 import { authFetch, formatRp } from "@/lib/api";
-import type { Branch, Promo } from "@/lib/types";
+import type { Branch, Promo, Tenant } from "@/lib/types";
 import { StaffGuard } from "@/components/StaffGuard";
 import { DashboardShell } from "@/components/DashboardShell";
 
@@ -47,6 +49,10 @@ function AdminSettingsContent({
   session: import("@/lib/auth").StoredSession;
   onLogout: () => void;
 }) {
+  const [tenant, setTenant] = useState<Tenant | null>(null);
+  const [multiBranchEnabled, setMultiBranchEnabled] = useState<boolean>(true);
+  const [primaryBranchId, setPrimaryBranchId] = useState<string>("");
+  const [savingBranchMode, setSavingBranchMode] = useState<boolean>(false);
   const [pg, setPg] = useState<PaymentGatewaySettings | null>(null);
   const [newApiKey, setNewApiKey] = useState("");
   const [branches, setBranches] = useState<Branch[]>([]);
@@ -72,17 +78,26 @@ function AdminSettingsContent({
   const loadSettings = useCallback(async () => {
     try {
       const [setRes, promoRes] = await Promise.all([
-        authFetch<{ payment_gateway: PaymentGatewaySettings; branches: Branch[] }>(
-          "/admin/settings"
-        ),
+        authFetch<{
+          tenant: Tenant;
+          payment_gateway: PaymentGatewaySettings;
+          branches: Branch[];
+        }>("/admin/settings"),
         authFetch<Promo[]>("/admin/promos"),
       ]);
+      setTenant(setRes.tenant);
+      setMultiBranchEnabled(setRes.tenant.multi_branch_enabled ?? true);
+      setPrimaryBranchId(
+        setRes.tenant.primary_branch_id || setRes.branches[0]?.id || ""
+      );
       setPg(setRes.payment_gateway);
       setBranches(setRes.branches);
       setPromos(promoRes);
 
       if (setRes.branches.length > 0 && !selectedBranchId) {
-        const b = setRes.branches[0];
+        const b =
+          setRes.branches.find((x) => x.id === setRes.tenant.primary_branch_id) ||
+          setRes.branches[0];
         setSelectedBranchId(b.id);
         setPbjtPct(b.pbjt_rate_bps / 100);
         setServicePct(b.service_charge_bps / 100);
@@ -113,6 +128,37 @@ function AdminSettingsContent({
       setLateMins(b.late_policy_minutes);
       setDpPolicy(b.dp_refund_policy);
       setBranchOpen(b.is_open);
+    }
+  }
+
+  async function saveBranchMode(e: React.FormEvent) {
+    e.preventDefault();
+    setSavingBranchMode(true);
+    try {
+      const updated = await authFetch<Tenant>("/admin/settings/branch-mode", {
+        method: "PATCH",
+        body: JSON.stringify({
+          multi_branch_enabled: multiBranchEnabled,
+          primary_branch_id: primaryBranchId || branches[0]?.id || null,
+        }),
+      });
+      setTenant(updated);
+      if (!updated.multi_branch_enabled && updated.primary_branch_id) {
+        handleSelectBranch(updated.primary_branch_id);
+      }
+      setNotice({
+        type: "ok",
+        text: updated.multi_branch_enabled
+          ? "✅ Mode Multi-Cabang diaktifkan! Pilihan seluruh cabang kini tampil di website & booking."
+          : "✅ Mode 1 Cabang (Single Outlet) diaktifkan! Dropdown multi-cabang disembunyikan dari website & booking.",
+      });
+    } catch (err) {
+      setNotice({
+        type: "err",
+        text: err instanceof Error ? err.message : "Gagal menyimpan mode cabang",
+      });
+    } finally {
+      setSavingBranchMode(false);
     }
   }
 
@@ -257,6 +303,115 @@ function AdminSettingsContent({
         </Link>
       </div>
 
+      {/* Operational Mode Card: Single Outlet (1 Cabang) vs Multi-Branch */}
+      <form
+        onSubmit={saveBranchMode}
+        className="mb-6 rounded-2xl border-2 border-[#B7D5F0] bg-white p-5 shadow-2xs sm:p-6"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#DCE7DD] pb-4">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#E3F0FB] text-[#1D4ED8]">
+              {multiBranchEnabled ? (
+                <GitBranch className="h-5 w-5" />
+              ) : (
+                <Store className="h-5 w-5" />
+              )}
+            </div>
+            <div>
+              <h2 className="font-display text-lg font-extrabold">
+                Mode Operasional: 1 Cabang vs Multi-Cabang
+              </h2>
+              <p className="text-xs text-[#5C7265]">
+                Sesuaikan tampilan website, halaman booking, dan pengaturan cabang sesuai skala kafe Anda ({tenant?.name || "Pendopo Coffee"}).
+              </p>
+            </div>
+          </div>
+          <span
+            className={`rounded-full px-3 py-1 text-xs font-extrabold ${
+              multiBranchEnabled
+                ? "bg-[#E3F0FB] text-[#1D4ED8]"
+                : "bg-[#E5F3E7] text-[#2F855A]"
+            }`}
+          >
+            Aktif: {multiBranchEnabled ? `Multi-Cabang (${branches.length} Outlet)` : "1 Cabang Saja"}
+          </span>
+        </div>
+
+        <div className="mt-4 grid gap-3 md:grid-cols-2">
+          <button
+            type="button"
+            onClick={() => setMultiBranchEnabled(false)}
+            className={`flex items-start gap-3 rounded-2xl border-2 p-4 text-left transition ${
+              !multiBranchEnabled
+                ? "border-[#5D9668] bg-[#E5F3E7]/75 ring-2 ring-[#5D9668]/25"
+                : "border-[#DCE7DD] bg-[#FDFCF6] hover:border-[#B8DABF]"
+            }`}
+          >
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-[#477A52] shadow-2xs">
+              <Store className="h-5 w-5" />
+            </div>
+            <div>
+              <p className="font-display text-sm font-extrabold text-[#1F3A2B]">
+                1 Cabang Saja (Single Outlet)
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-[#5C7265]">
+                Cocok jika kafe hanya memiliki 1 lokasi. Dropdown pindah cabang otomatis disembunyikan dari Landing Page &amp; Booking.
+              </p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setMultiBranchEnabled(true)}
+            className={`flex items-start gap-3 rounded-2xl border-2 p-4 text-left transition ${
+              multiBranchEnabled
+                ? "border-[#2563EB] bg-[#E3F0FB]/75 ring-2 ring-[#2563EB]/25"
+                : "border-[#DCE7DD] bg-[#FDFCF6] hover:border-[#B7D5F0]"
+            }`}
+          >
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-[#1D4ED8] shadow-2xs">
+              <GitBranch className="h-5 w-5" />
+            </div>
+            <div>
+              <p className="font-display text-sm font-extrabold text-[#1F3A2B]">
+                Multi-Cabang ({branches.length} Outlet)
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-[#5C7265]">
+                Aktifkan pemilih cabang di header website, daftar seluruh outlet, serta pajak PBJT &amp; jam buka terpisah per cabang.
+              </p>
+            </div>
+          </button>
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-end justify-between gap-3 rounded-xl bg-[#FDFCF6] p-3.5 border border-[#DCE7DD]">
+          <label className="min-w-[240px] flex-1 text-xs font-bold">
+            {multiBranchEnabled
+              ? "Cabang Utama (Default saat pengunjung buka website)"
+              : "Pilih 1 Cabang Aktif yang Digunakan"}
+            <select
+              value={primaryBranchId}
+              onChange={(e) => setPrimaryBranchId(e.target.value)}
+              className="mt-1 w-full rounded-xl border border-[#B8DABF] bg-white px-3 py-2 text-xs font-bold text-[#1F3A2B]"
+            >
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name} — {b.city}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <button
+            disabled={savingBranchMode}
+            type="submit"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#5D9668] px-5 py-2.5 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#477A52] disabled:opacity-50"
+          >
+            <CheckCircle2 className="h-4 w-4" />
+            {savingBranchMode ? "Menyimpan..." : "Simpan Mode Cabang"}
+          </button>
+        </div>
+      </form>
+
       <div className="grid gap-6 lg:grid-cols-2">
         {/* 1. Payment Gateway QRIS Settings */}
         <form
@@ -399,17 +554,23 @@ function AdminSettingsContent({
                 </p>
               </div>
             </div>
-            <select
-              value={selectedBranchId}
-              onChange={(e) => handleSelectBranch(e.target.value)}
-              className="rounded-xl border border-[#F5DF98] bg-[#FEF5D4] px-3 py-2 text-xs font-bold"
-            >
-              {branches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
+            {multiBranchEnabled ? (
+              <select
+                value={selectedBranchId}
+                onChange={(e) => handleSelectBranch(e.target.value)}
+                className="rounded-xl border border-[#F5DF98] bg-[#FEF5D4] px-3 py-2 text-xs font-bold"
+              >
+                {branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <span className="rounded-full bg-[#E5F3E7] px-3 py-1 text-xs font-extrabold text-[#2F855A]">
+                Mode 1 Cabang: {branches.find((b) => b.id === selectedBranchId)?.name || "Outlet Utama"}
+              </span>
+            )}
           </div>
 
           <div className="mt-4 space-y-3.5 text-xs">

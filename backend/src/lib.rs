@@ -84,8 +84,12 @@ pub fn build_router(state: AppState) -> Router {
             "/menus/{menu_id}/availability",
             patch(menu::update_menu_availability),
         )
-        // Admin System Settings (Payment Gateway QRIS, Branch PBJT/Service, Promos)
+        // Admin System Settings (Payment Gateway QRIS, Single/Multi-Branch Mode, Branch PBJT/Service, Promos)
         .route("/admin/settings", get(tenant::get_admin_settings))
+        .route(
+            "/admin/settings/branch-mode",
+            patch(tenant::update_branch_mode),
+        )
         .route(
             "/admin/settings/payment-gateway",
             patch(tenant::update_payment_gateway),

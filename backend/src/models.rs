@@ -203,7 +203,15 @@ pub struct Tenant {
     pub subdomain: String,
     pub merchant_tier: MerchantTier,
     pub plan_code: String,
+    #[serde(default = "default_true")]
+    pub multi_branch_enabled: bool,
+    #[serde(default)]
+    pub primary_branch_id: Option<Uuid>,
     pub is_active: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

@@ -7,8 +7,6 @@ import {
   Banknote,
   CheckCircle2,
   ChefHat,
-  ChevronDown,
-  ChevronUp,
   Clock,
   Coffee,
   DoorOpen,
@@ -25,9 +23,11 @@ import {
   Receipt,
   Search,
   Send,
+  ShoppingBag,
   Sparkles,
   Split,
   Star,
+  Tag,
   Trash2,
   UserCheck,
   Users,
@@ -130,7 +130,8 @@ function CashierPosContent({
   // Open Bill / Active Table Session state
   const [tableBill, setTableBill] = useState<TableActiveBillResponse | null>(null);
   const [loadingBill, setLoadingBill] = useState<boolean>(false);
-  const [billExpanded, setBillExpanded] = useState<boolean>(true);
+  const [rightPanelTab, setRightPanelTab] = useState<"cart" | "bill">("cart");
+  const [showPromoInput, setShowPromoInput] = useState<boolean>(false);
   const [settleBillMode, setSettleBillMode] = useState<"cash" | "qris" | null>(null);
   const [settleCashTendered, setSettleCashTendered] = useState<number>(0);
   const [postSettleTableMode, setPostSettleTableMode] = useState<
@@ -183,9 +184,10 @@ function CashierPosContent({
     }
   }, []);
 
-  const loadTableBill = useCallback(async (tableId: string) => {
+  const loadTableBill = useCallback(async (tableId: string, autoSwitchTab = false) => {
     if (!tableId) {
       setTableBill(null);
+      setRightPanelTab("cart");
       return;
     }
     setLoadingBill(true);
@@ -194,6 +196,15 @@ function CashierPosContent({
         `/branches/${BRANCH_KEMANG_ID}/tables/${tableId}/active-bill`
       );
       setTableBill(bill);
+      if (autoSwitchTab) {
+        if (bill.active_session && bill.orders.length > 0) {
+          setRightPanelTab("bill");
+        } else {
+          setRightPanelTab("cart");
+        }
+      } else if (!bill.active_session) {
+        setRightPanelTab("cart");
+      }
     } catch {
       setTableBill(null);
     } finally {
@@ -204,10 +215,11 @@ function CashierPosContent({
   useEffect(() => {
     if (mode === "takeaway" || !selectedTableId) {
       setTableBill(null);
+      setRightPanelTab("cart");
       return;
     }
-    loadTableBill(selectedTableId);
-  }, [mode, selectedTableId, loadTableBill]);
+    loadTableBill(selectedTableId, cart.length === 0);
+  }, [mode, selectedTableId, loadTableBill]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     loadPosData();
@@ -256,6 +268,9 @@ function CashierPosContent({
       setTablePickerOpen(true);
       setToast("⚠️ Pilih meja terlebih dahulu sebelum memilih menu!");
       return;
+    }
+    if (delta > 0) {
+      setRightPanelTab("cart");
     }
 
     setCart((prev) => {
@@ -398,13 +413,14 @@ function CashierPosContent({
         );
       }
 
-      // Reset cart & promo; keep selected table open so cashier immediately sees updated Open Bill or can Kosongkan Meja
+      // Reset cart & promo; keep selected table open & switch to Open Bill tab so cashier sees updated bill cleanly
       setCart([]);
       setPromoCode("");
+      setShowPromoInput(false);
       setTakeawayCustomer("");
       await loadPosData();
       if (needsTable && selectedTable) {
-        await loadTableBill(selectedTable.id);
+        await loadTableBill(selectedTable.id, true);
       }
     } catch (e) {
       setToast(`❌ ${e instanceof Error ? e.message : "Gagal memproses order"}`);
@@ -858,55 +874,74 @@ function CashierPosContent({
           </div>
         </section>
 
-        {/* Right Panel: Fixed-Height Active Table Open Bill + New Order Cart (Buttons ALWAYS Visible!) */}
+        {/* Right Panel: Spacious Non-Overlapping 2-Tab POS Panel (Order Baru | Open Bill) */}
         <aside
           id="pos-cart-panel"
           className="flex flex-col rounded-2xl border-2 border-[#B8DABF] bg-white p-3.5 shadow-sm lg:col-span-4 lg:h-full lg:min-h-0 lg:overflow-hidden"
         >
-          <div className="flex shrink-0 flex-wrap items-start justify-between gap-2 border-b border-[#DCE7DD] pb-2.5">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#5D9668]">
-                  {mode === "takeaway" ? "Pesanan Take Away" : "Meja Terpilih"}
-                </p>
+          {/* Compact Single-Row Table Header */}
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#DCE7DD] pb-2.5">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5">
+                <h2 className="font-display truncate text-base font-extrabold">
+                  {mode === "takeaway" ? (
+                    "Take Away"
+                  ) : selectedTable ? (
+                    <span className="text-[#1F3A2B]">{selectedTable.label}</span>
+                  ) : (
+                    <span className="text-[#DC2626]">Pilih Meja!</span>
+                  )}
+                </h2>
                 {needsTable && tableBill?.active_session && (
                   <span
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                    className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
                       tableBill.net_unpaid_total > 0
                         ? "bg-[#FCE4E4] text-[#DC2626]"
                         : "bg-[#CCFBF1] text-[#0F766E]"
                     }`}
                   >
-                    {tableBill.net_unpaid_total > 0 ? "Belum Bayar" : "Terisi • Lunas"} • PIN{" "}
-                    {tableBill.active_session.session_pin}
-                  </span>
-                )}
-                {needsTable && selectedTable?.status === "cleaning" && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-[#FFEDD5] px-2 py-0.5 text-[10px] font-extrabold text-[#C2410C]">
-                    <Sparkles className="h-3 w-3" />
-                    Perlu Dibersihkan
+                    PIN {tableBill.active_session.session_pin}
                   </span>
                 )}
               </div>
-              <h2 className="font-display text-lg font-extrabold">
+              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] font-bold text-[#5C7265]">
                 {mode === "takeaway" ? (
-                  "Take Away Counter"
-                ) : selectedTable ? (
-                  <span className="text-[#1F3A2B]">{selectedTable.label}</span>
+                  <span>Bawa Pulang • Service 0%</span>
+                ) : selectedTable?.status === "cleaning" ? (
+                  <span className="text-[#C2410C]">✨ Perlu Dibersihkan</span>
+                ) : tableBill?.active_session ? (
+                  <>
+                    <span
+                      className={
+                        tableBill.net_unpaid_total > 0 ? "text-[#DC2626]" : "text-[#0F766E]"
+                      }
+                    >
+                      {tableBill.net_unpaid_total > 0 ? "Belum Bayar" : "Terisi • Lunas"}
+                    </span>
+                    <span>•</span>
+                    <span
+                      className={`inline-flex items-center gap-0.5 ${
+                        tableBill.overstay_warning ? "font-extrabold text-[#DC2626]" : ""
+                      }`}
+                    >
+                      <Clock className="h-2.5 w-2.5" />
+                      {tableBill.elapsed_minutes} mnt
+                    </span>
+                  </>
                 ) : (
-                  <span className="text-[#DC2626]">Belum Pilih Meja!</span>
+                  <span>{selectedTable ? `${selectedTable.floor} • Kosong` : "Belum ada meja dipilih"}</span>
                 )}
-              </h2>
+              </div>
             </div>
 
             {needsTable ? (
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex shrink-0 items-center gap-1.5">
                 {tableBill?.active_session && (
                   <button
                     disabled={busy}
                     onClick={() => handleCloseTableSession(false)}
-                    title="Tutup sesi & kembalikan meja ke status Kosong"
-                    className="inline-flex items-center gap-1 rounded-xl border border-[#EE6C4D]/40 bg-[#FCE4E4] px-2.5 py-2 text-[11px] font-extrabold text-[#DC2626] transition hover:bg-[#EE6C4D] hover:text-white disabled:opacity-50"
+                    title="Tutup sesi & kosongkan meja"
+                    className="inline-flex items-center gap-1 rounded-xl border border-[#EE6C4D]/40 bg-[#FCE4E4] px-2.5 py-1.5 text-[11px] font-extrabold text-[#DC2626] transition hover:bg-[#EE6C4D] hover:text-white disabled:opacity-50"
                   >
                     <DoorOpen className="h-3.5 w-3.5" />
                     Kosongkan
@@ -914,371 +949,426 @@ function CashierPosContent({
                 )}
                 <button
                   onClick={() => setTablePickerOpen(true)}
-                  className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-extrabold transition ${
+                  className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-extrabold transition ${
                     selectedTable
                       ? "border border-[#B8DABF] bg-[#E5F3E7] text-[#1F3A2B] hover:bg-[#5D9668] hover:text-white"
                       : "bg-[#EE6C4D] text-white animate-pulse"
                   }`}
                 >
                   <MapPin className="h-3.5 w-3.5" />
-                  {selectedTable ? "Ganti" : "Pilih Meja"}
+                  {selectedTable ? "Ganti" : "Pilih"}
                 </button>
               </div>
             ) : (
               <input
                 type="text"
-                placeholder="Nama tamu (opsional)"
+                placeholder="Nama tamu..."
                 value={takeawayCustomer}
                 onChange={(e) => setTakeawayCustomer(e.target.value)}
-                className="w-40 rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] px-2.5 py-1.5 text-xs font-bold"
+                className="w-36 rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] px-2.5 py-1.5 text-xs font-bold"
               />
             )}
           </div>
 
-          {/* Scrollable Middle Area: Cleaning Prompt + Open Bill + New Cart Items */}
-          <div className="mt-2.5 flex-1 min-h-0 space-y-2.5 overflow-y-auto pr-0.5">
-          {/* CLEANING TABLE QUICK ACTION BANNER */}
+          {/* Cleaning Table Quick Banner */}
           {needsTable && selectedTable?.status === "cleaning" && (
-            <div className="rounded-2xl border-2 border-[#EA580C]/40 bg-[#FFEDD5] p-3 text-xs">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <p className="font-extrabold text-[#9A3412]">
-                    ✨ Meja {selectedTable.label} berstatus &ldquo;Perlu Dibersihkan&rdquo;
-                  </p>
-                  <p className="mt-0.5 text-[11px] text-[#C2410C]">
-                    Pastikan meja sudah dilap sebelum ditempati tamu baru.
-                  </p>
-                </div>
-              </div>
+            <div className="mt-2.5 shrink-0 flex items-center justify-between gap-2 rounded-xl border border-[#EA580C]/40 bg-[#FFEDD5] px-3 py-2 text-[11px]">
+              <span className="font-extrabold text-[#9A3412]">✨ Meja perlu dibersihkan</span>
               <button
                 disabled={busy}
                 onClick={() => handleMarkTableClean(selectedTable.id, selectedTable.label)}
-                className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#EA580C] py-2 text-xs font-extrabold text-white hover:bg-[#C2410C] disabled:opacity-50"
+                className="shrink-0 rounded-lg bg-[#EA580C] px-2.5 py-1 font-extrabold text-white hover:bg-[#C2410C]"
               >
-                <Sparkles className="h-3.5 w-3.5" />
-                Tandai Sudah Bersih → Kosong (Hijau)
+                Sudah Bersih
               </button>
             </div>
           )}
 
-          {/* OPEN BILL / ACTIVE TABLE SESSION PANEL */}
+          {/* Clean 2-Tab Switcher (Separates Open Bill vs New Cart so NOTHING ever stacks/clips!) */}
           {needsTable && selectedTable && (loadingBill || tableBill?.active_session) && (
-            <div
-              className={`rounded-2xl border-2 p-3 ${
-                tableBill?.overstay_warning
-                  ? "border-[#EE6C4D] bg-[#FCE4E4]/65"
-                  : tableBill && tableBill.net_unpaid_total === 0 && tableBill.orders.length > 0
-                  ? "border-[#0D9488]/40 bg-[#CCFBF1]/45"
-                  : "border-[#F5DF98] bg-[#FEF5D4]/65"
-              }`}
-            >
+            <div className="mt-2.5 grid shrink-0 grid-cols-2 gap-1 rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] p-1 text-xs font-extrabold">
               <button
                 type="button"
-                onClick={() => setBillExpanded((v) => !v)}
-                className="flex w-full items-center justify-between gap-2 text-left"
+                onClick={() => setRightPanelTab("cart")}
+                className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 transition ${
+                  rightPanelTab === "cart"
+                    ? "bg-[#5D9668] text-white shadow-2xs"
+                    : "text-[#5C7265] hover:bg-[#E5F3E7]/60"
+                }`}
               >
-                <div className="flex items-center gap-2">
-                  <Receipt className="h-4 w-4 text-[#B45309]" />
-                  <div>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <p className="text-xs font-extrabold text-[#1F3A2B]">
-                        Open Bill Meja ({tableBill?.orders.length || 0} Order)
-                      </p>
-                      {tableBill?.active_session && (
-                        <span
-                          className={`inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[9px] font-extrabold ${
-                            tableBill.overstay_warning
-                              ? "bg-[#DC2626] text-white"
-                              : "bg-white/90 text-[#1F3A2B]"
-                          }`}
-                        >
-                          <Clock className="h-2.5 w-2.5" />
-                          {tableBill.elapsed_minutes} mnt
-                          {tableBill.overstay_warning ? " • Cek Pulang!" : ""}
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-[10px] font-bold text-[#92400E]">
-                      {tableBill && tableBill.net_unpaid_total > 0
-                        ? `Sisa tagihan: ${formatRp(tableBill.net_unpaid_total)}${
-                            tableBill.dp_credit > 0
-                              ? ` (sudah potong DP ${formatRp(tableBill.dp_credit)})`
-                              : ""
-                          }`
-                        : tableBill && tableBill.paid_total > 0
-                        ? `Semua order LUNAS (${formatRp(tableBill.paid_total)}) — tunggu tamu pulang`
-                        : tableBill && tableBill.dp_credit > 0
-                        ? `Kredit DP Booking aktif: ${formatRp(tableBill.dp_credit)}`
-                        : "Sesi aktif — siap menerima order / tambah order"}
-                    </p>
-                  </div>
-                </div>
-                {billExpanded ? (
-                  <ChevronUp className="h-4 w-4 text-[#92400E]" />
-                ) : (
-                  <ChevronDown className="h-4 w-4 text-[#92400E]" />
+                <ShoppingBag className="h-3.5 w-3.5" />
+                <span>Order Baru</span>
+                {cart.length > 0 && (
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[10px] ${
+                      rightPanelTab === "cart"
+                        ? "bg-white text-[#1F3A2B]"
+                        : "bg-[#EE6C4D] text-white"
+                    }`}
+                  >
+                    {cart.reduce((s, c) => s + c.quantity, 0)}
+                  </span>
                 )}
               </button>
-
-              {billExpanded && (
-                <div className="mt-2.5 space-y-2">
-                  {loadingBill && !tableBill ? (
-                    <p className="text-[11px] text-[#92400E]">Memuat pesanan aktif...</p>
-                  ) : tableBill && tableBill.orders.length === 0 ? (
-                    <p className="rounded-xl bg-white/80 px-2.5 py-2 text-[11px] text-[#5C7265]">
-                      Belum ada order di sesi meja ini. Pilih menu di kiri untuk mulai.
-                    </p>
-                  ) : (
-                    <div className="max-h-44 space-y-1.5 overflow-y-auto pr-0.5">
-                      {tableBill?.orders.map((ord, idx) => {
-                        const isPaid = ord.payment_status === "paid";
-                        const kitchenBadge =
-                          ord.status === "served"
-                            ? "Disajikan"
-                            : ord.status === "ready"
-                            ? "Siap Antar"
-                            : ord.status === "preparing"
-                            ? "Dimasak"
-                            : "Antre Dapur";
-                        return (
-                          <div
-                            key={ord.id}
-                            className="rounded-xl border border-[#F5DF98] bg-white px-2.5 py-2 text-[11px]"
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="font-extrabold text-[#1F3A2B]">
-                                #{idx + 1} • {ord.order_number}
-                              </span>
-                              <div className="flex items-center gap-1">
-                                <span className="rounded bg-[#E5F3E7] px-1.5 py-0.5 text-[9px] font-bold text-[#2F855A]">
-                                  {kitchenBadge}
-                                </span>
-                                <span
-                                  className={`rounded px-1.5 py-0.5 text-[9px] font-extrabold ${
-                                    isPaid
-                                      ? "bg-[#5D9668] text-white"
-                                      : "bg-[#FCE4E4] text-[#DC2626]"
-                                  }`}
-                                >
-                                  {isPaid ? "LUNAS" : "BELUM BAYAR"}
-                                </span>
-                              </div>
-                            </div>
-                            <div className="mt-1 space-y-0.5 text-[11px] text-[#5C7265]">
-                              {ord.items.map((it) => (
-                                <div key={it.id} className="flex justify-between gap-2">
-                                  <span className="truncate">
-                                    {it.quantity}× {it.menu_name}
-                                    {it.allergy_note ? ` (*${it.allergy_note})` : ""}
-                                  </span>
-                                  <span className="tabular-nums shrink-0 font-semibold text-[#1F3A2B]">
-                                    {formatRp(it.unit_price * it.quantity)}
-                                  </span>
-                                </div>
-                              ))}
-                            </div>
-                            <div className="mt-1 flex justify-between border-t border-dashed border-[#DCE7DD] pt-1 text-[10px] font-extrabold">
-                              <span className="text-[#5C7265]">Total Order (+Svc &amp; PBJT)</span>
-                              <span className="tabular-nums text-[#1F3A2B]">
-                                {formatRp(ord.grand_total)}
-                              </span>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  {tableBill && tableBill.unpaid_orders_count > 0 && (
-                    <div className="rounded-xl border border-[#EE6C4D]/30 bg-white p-2.5">
-                      {tableBill.dp_credit > 0 && (
-                        <div className="mb-1 flex items-center justify-between text-[11px] font-bold text-[#0F766E]">
-                          <span>Kredit DP Booking Web</span>
-                          <span className="tabular-nums">-{formatRp(tableBill.dp_credit)}</span>
-                        </div>
-                      )}
-                      <div className="flex items-center justify-between text-xs font-extrabold">
-                        <span className="text-[#92400E]">
-                          Sisa Tagihan ({tableBill.unpaid_orders_count} order)
-                        </span>
-                        <span className="tabular-nums text-sm text-[#EE6C4D]">
-                          {formatRp(tableBill.net_unpaid_total)}
-                        </span>
-                      </div>
-                      <div className="mt-2 grid grid-cols-2 gap-1.5">
-                        <button
-                          disabled={busy}
-                          onClick={() => openSettleCombinedModal("qris")}
-                          className="inline-flex items-center justify-center gap-1 rounded-lg bg-[#EE6C4D] px-2.5 py-2 text-[11px] font-extrabold text-white hover:bg-[#DC5A3B] disabled:opacity-50"
-                        >
-                          <QrCode className="h-3.5 w-3.5" />
-                          Bayar Bill QRIS
-                        </button>
-                        <button
-                          disabled={busy}
-                          onClick={() => openSettleCombinedModal("cash")}
-                          className="inline-flex items-center justify-center gap-1 rounded-lg bg-[#5D9668] px-2.5 py-2 text-[11px] font-extrabold text-white hover:bg-[#477A52] disabled:opacity-50"
-                        >
-                          <Banknote className="h-3.5 w-3.5" />
-                          Bayar Bill Tunai
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
+              <button
+                type="button"
+                onClick={() => setRightPanelTab("bill")}
+                className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 transition ${
+                  rightPanelTab === "bill"
+                    ? "bg-[#EE6C4D] text-white shadow-2xs"
+                    : "text-[#92400E] hover:bg-[#FEF5D4]"
+                }`}
+              >
+                <Receipt className="h-3.5 w-3.5" />
+                <span>Open Bill ({tableBill?.orders.length || 0})</span>
+                {tableBill && tableBill.net_unpaid_total > 0 && (
+                  <span
+                    className={`tabular-nums rounded-full px-1.5 py-0.5 text-[10px] ${
+                      rightPanelTab === "bill"
+                        ? "bg-white text-[#EE6C4D]"
+                        : "bg-[#FCE4E4] text-[#DC2626]"
+                    }`}
+                  >
+                    {Math.round(tableBill.net_unpaid_total / 1000)}rb
+                  </span>
+                )}
+              </button>
             </div>
           )}
 
-          {/* NEW ORDER / ADD-ON ITEMS CART */}
-          {needsTable && tableBill?.active_session && (
-            <div className="mt-3 flex items-center justify-between">
-              <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#5D9668]">
-                + Tambah Order Baru
-              </p>
-              {cart.length > 0 && (
-                <span className="rounded-full bg-[#E5F3E7] px-2 py-0.5 text-[10px] font-extrabold text-[#2F855A]">
-                  {cart.reduce((s, c) => s + c.quantity, 0)} item baru
-                </span>
-              )}
-            </div>
-          )}
+          {/* ==================== TAB A: OPEN BILL MEJA (SPACIOUS FULL-PANEL VIEW) ==================== */}
+          {rightPanelTab === "bill" && needsTable && tableBill?.active_session ? (
+            <>
+              <div className="mt-2.5 flex-1 min-h-0 space-y-2 overflow-y-auto pr-0.5">
+                {tableBill.overstay_warning && (
+                  <div className="flex items-center gap-2 rounded-xl border border-[#EE6C4D] bg-[#FCE4E4] px-3 py-2 text-[11px] font-bold text-[#DC2626]">
+                    <AlertTriangle className="h-4 w-4 shrink-0" />
+                    <span>
+                      Tamu sudah duduk {tableBill.elapsed_minutes} menit — silakan cek apakah sudah selesai.
+                    </span>
+                  </div>
+                )}
 
-          <div className="space-y-2">
-            {cart.length === 0 ? (
-              <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[#DCE7DD] py-6 text-center text-xs text-[#5C7265]">
-                <Coffee className="h-7 w-7 text-[#B8DABF]" />
-                <p className="mt-1.5 font-bold">
-                  {needsTable && !selectedTable
-                    ? "Pilih meja terlebih dahulu, lalu ketuk menu"
-                    : tableBill?.active_session
-                    ? "Ketuk menu di kiri untuk tambah order ke meja ini"
-                    : "Ketuk kartu menu di kiri untuk menambah order"}
-                </p>
-              </div>
-            ) : (
-              cart.map((line) => (
-                <div
-                  key={line.menu.id}
-                  className="rounded-xl bg-[#E5F3E7]/50 px-3 py-2 text-xs"
-                >
-                  <div className="flex items-center justify-between">
-                    <div className="min-w-0 pr-2">
-                      <p className="truncate font-extrabold">{line.menu.name}</p>
-                      <p className="tabular-nums text-[11px] text-[#5C7265]">
-                        {formatRp(line.menu.price)} × {line.quantity}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="tabular-nums font-extrabold">
-                        {formatRp(line.menu.price * line.quantity)}
-                      </span>
-                      <button
-                        onClick={() => addOrStep(line.menu, -line.quantity)}
-                        className="text-[#DC2626]"
+                {loadingBill && tableBill.orders.length === 0 ? (
+                  <p className="py-8 text-center text-xs text-[#5C7265]">Memuat Open Bill...</p>
+                ) : tableBill.orders.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#B8DABF] py-10 text-center text-xs text-[#5C7265]">
+                    <Receipt className="h-8 w-8 text-[#B8DABF]" />
+                    <p className="mt-2 font-bold">Belum ada order pada sesi meja ini.</p>
+                    <button
+                      onClick={() => setRightPanelTab("cart")}
+                      className="mt-3 rounded-xl bg-[#5D9668] px-4 py-2 font-extrabold text-white"
+                    >
+                      + Tambah Order Pertama
+                    </button>
+                  </div>
+                ) : (
+                  tableBill.orders.map((ord, idx) => {
+                    const isPaid = ord.payment_status === "paid";
+                    const kitchenBadge =
+                      ord.status === "served"
+                        ? "Disajikan"
+                        : ord.status === "ready"
+                        ? "Siap Antar"
+                        : ord.status === "preparing"
+                        ? "Dimasak"
+                        : "Antre Dapur";
+                    return (
+                      <div
+                        key={ord.id}
+                        className="rounded-2xl border border-[#F5DF98] bg-[#FEF5D4]/35 p-3 text-xs"
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-extrabold text-[#1F3A2B]">
+                            Order #{idx + 1} • {ord.order_number}
+                          </span>
+                          <div className="flex items-center gap-1">
+                            <span className="rounded-md bg-[#E5F3E7] px-1.5 py-0.5 text-[10px] font-bold text-[#2F855A]">
+                              {kitchenBadge}
+                            </span>
+                            <span
+                              className={`rounded-md px-1.5 py-0.5 text-[10px] font-extrabold ${
+                                isPaid
+                                  ? "bg-[#5D9668] text-white"
+                                  : "bg-[#FCE4E4] text-[#DC2626]"
+                              }`}
+                            >
+                              {isPaid ? "LUNAS" : "BELUM BAYAR"}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="mt-2 space-y-1 text-[11px] text-[#5C7265]">
+                          {ord.items.map((it) => (
+                            <div key={it.id} className="flex justify-between gap-2">
+                              <span className="truncate font-semibold text-[#1F3A2B]">
+                                {it.quantity}× {it.menu_name}
+                                {it.allergy_note && (
+                                  <span className="ml-1 font-normal text-[#B45309]">
+                                    (*{it.allergy_note})
+                                  </span>
+                                )}
+                              </span>
+                              <span className="tabular-nums shrink-0 font-bold text-[#1F3A2B]">
+                                {formatRp(it.unit_price * it.quantity)}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                        <div className="mt-2 flex justify-between border-t border-dashed border-[#DCE7DD] pt-1.5 text-[11px] font-extrabold">
+                          <span className="text-[#5C7265]">Total (+Service &amp; PBJT)</span>
+                          <span className="tabular-nums text-[#1F3A2B]">
+                            {formatRp(ord.grand_total)}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              {/* Clean Sticky Footer for Open Bill Settlement */}
+              <div className="mt-2.5 shrink-0 space-y-2 border-t border-[#DCE7DD] pt-2.5">
+                {tableBill.dp_credit > 0 && (
+                  <div className="flex justify-between text-xs font-extrabold text-[#0F766E]">
+                    <span>Potongan Kredit DP Web</span>
+                    <span className="tabular-nums">-{formatRp(tableBill.dp_credit)}</span>
+                  </div>
+                )}
+                {tableBill.paid_total > 0 && (
+                  <div className="flex justify-between text-[11px] font-bold text-[#2F855A]">
+                    <span>Sudah Dibayar</span>
+                    <span className="tabular-nums">{formatRp(tableBill.paid_total)}</span>
+                  </div>
+                )}
+                <div className="flex items-center justify-between text-sm font-extrabold">
+                  <span>Sisa Tagihan Meja</span>
+                  <span className="tabular-nums text-lg text-[#EE6C4D]">
+                    {formatRp(tableBill.net_unpaid_total)}
+                  </span>
+                </div>
+
+                {tableBill.unpaid_orders_count > 0 ? (
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      disabled={busy}
+                      onClick={() => openSettleCombinedModal("qris")}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#EE6C4D] py-3 text-xs font-extrabold text-white shadow-xs hover:bg-[#DC5A3B] disabled:opacity-50"
+                    >
+                      <QrCode className="h-4 w-4" />
+                      Bayar Bill QRIS
+                    </button>
+                    <button
+                      disabled={busy}
+                      onClick={() => openSettleCombinedModal("cash")}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#5D9668] py-3 text-xs font-extrabold text-white hover:bg-[#477A52] disabled:opacity-50"
+                    >
+                      <Banknote className="h-4 w-4" />
+                      Bayar Bill Tunai
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      disabled={busy}
+                      onClick={() => handleCloseTableSession(false, true)}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#EA580C] py-2.5 text-xs font-extrabold text-white hover:bg-[#C2410C]"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" />
+                      Tamu Pulang (Bersih)
+                    </button>
+                    <button
+                      disabled={busy}
+                      onClick={() => handleCloseTableSession(false, false)}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#5D9668] py-2.5 text-xs font-extrabold text-white hover:bg-[#477A52]"
+                    >
+                      <DoorOpen className="h-3.5 w-3.5" />
+                      Kosongkan Langsung
+                    </button>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setRightPanelTab("cart")}
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border-2 border-[#B8DABF] bg-[#E5F3E7]/60 py-2 text-xs font-extrabold text-[#1F3A2B] hover:bg-[#E5F3E7]"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Tambah Pesanan Baru ke Meja Ini
+                </button>
+              </div>
+            </>
+          ) : (
+            /* ==================== TAB B: NEW ORDER / ADD-ON CART (SPACIOUS!) ==================== */
+            <>
+              <div className="mt-2.5 flex-1 min-h-0 space-y-2 overflow-y-auto pr-0.5">
+                {cart.length === 0 ? (
+                  <div className="flex h-full min-h-[160px] flex-col items-center justify-center rounded-2xl border border-dashed border-[#DCE7DD] py-8 text-center text-xs text-[#5C7265]">
+                    <Coffee className="h-8 w-8 text-[#B8DABF]" />
+                    <p className="mt-2 font-bold text-[#1F3A2B]">
+                      {needsTable && !selectedTable
+                        ? "Pilih meja terlebih dahulu"
+                        : tableBill?.active_session
+                        ? "Siap Tambah Order Baru"
+                        : "Keranjang Masih Kosong"}
+                    </p>
+                    <p className="mt-0.5 max-w-[210px] text-[11px]">
+                      Ketuk kartu menu di sebelah kiri untuk memasukkan pesanan.
+                    </p>
+                  </div>
+                ) : (
+                  cart.map((line) => (
+                    <div
+                      key={line.menu.id}
+                      className="rounded-xl border border-[#DCE7DD] bg-[#E5F3E7]/45 px-3 py-2 text-xs"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate font-extrabold text-[#1F3A2B]">
+                            {line.menu.name}
+                          </p>
+                          <p className="tabular-nums text-[11px] text-[#5C7265]">
+                            {formatRp(line.menu.price)} × {line.quantity}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="tabular-nums font-extrabold">
+                            {formatRp(line.menu.price * line.quantity)}
+                          </span>
+                          <button
+                            onClick={() => addOrStep(line.menu, -line.quantity)}
+                            className="rounded-md p-1 text-[#DC2626] hover:bg-[#FCE4E4]"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                      <input
+                        type="text"
+                        placeholder="Catatan item (es pisah, pedas, alergi...)"
+                        value={line.note}
+                        onChange={(e) => updatePosItemNote(line.menu.id, e.target.value)}
+                        className="mt-1.5 w-full rounded-lg border border-[#DCE7DD] bg-white px-2.5 py-1 text-[11px] focus:border-[#5D9668] focus:outline-none"
+                      />
+                    </div>
+                  ))
+                )}
+              </div>
+
+              {/* Ultra-Compact Sticky Checkout Footer for New Order */}
+              <div className="mt-2.5 shrink-0 space-y-2 border-t border-[#DCE7DD] pt-2.5">
+                {showPromoInput || promoCode ? (
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      placeholder="Kode promo (BOTANI15 / PENDOPO20K)"
+                      value={promoCode}
+                      onChange={(e) => setPromoCode(e.target.value)}
+                      className="flex-1 rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] px-3 py-1.5 text-xs font-bold uppercase focus:border-[#5D9668] focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPromoCode("");
+                        setShowPromoInput(false);
+                      }}
+                      className="rounded-lg p-1.5 text-[#5C7265] hover:bg-[#E5F3E7]"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ) : null}
+
+                <div className="space-y-0.5 text-xs">
+                  <div className="flex items-center justify-between text-[11px] text-[#5C7265]">
+                    <span>
+                      Subtotal ({cart.reduce((s, c) => s + c.quantity, 0)} item) + Svc &amp; PBJT
+                    </span>
+                    <div className="flex items-center gap-2">
+                      {!showPromoInput && !promoCode && (
+                        <button
+                          type="button"
+                          onClick={() => setShowPromoInput(true)}
+                          className="inline-flex items-center gap-0.5 font-bold text-[#5D9668] hover:underline"
+                        >
+                          <Tag className="h-3 w-3" />
+                          Promo
+                        </button>
+                      )}
+                      <span className="tabular-nums font-bold text-[#1F3A2B]">
+                        {formatRp(subtotal + serviceCharge + pbjtTax)}
+                      </span>
                     </div>
                   </div>
-                  <input
-                    type="text"
-                    placeholder="Catatan item (es pisah, pedas, alergi...)"
-                    value={line.note}
-                    onChange={(e) => updatePosItemNote(line.menu.id, e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-[#DCE7DD] bg-white px-2.5 py-1 text-[11px] focus:border-[#5D9668] focus:outline-none"
-                  />
+                  {estDiscount > 0 && (
+                    <div className="flex justify-between text-[11px] font-bold text-[#2F855A]">
+                      <span>Diskon ({promoCode.toUpperCase()})</span>
+                      <span className="tabular-nums">-{formatRp(estDiscount)}</span>
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between pt-0.5 text-sm font-extrabold">
+                    <span>Total Order Baru</span>
+                    <span className="tabular-nums text-lg text-[#EE6C4D]">
+                      {formatRp(grandTotal)}
+                    </span>
+                  </div>
                 </div>
-              ))
-            )}
-          </div>
-          </div>
 
-          {/* Sticky Bottom Checkout Footer — ALWAYS visible without scrolling */}
-          <div className="mt-2.5 shrink-0 border-t border-[#DCE7DD] pt-2.5">
-            <input
-              type="text"
-              placeholder="Kode promo (BOTANI15 / PENDOPO20K)"
-              value={promoCode}
-              onChange={(e) => setPromoCode(e.target.value)}
-              className="w-full rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] px-3 py-1.5 text-xs font-bold uppercase"
-            />
-          </div>
+                {needsTable && (
+                  <button
+                    disabled={busy || cart.length === 0}
+                    onClick={() => finalizeOrder("kitchen_only")}
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border-2 border-[#5D9668] bg-[#E5F3E7] px-3 py-2 text-xs font-extrabold text-[#1F3A2B] transition hover:bg-[#5D9668] hover:text-white disabled:opacity-40"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    {tableBill?.active_session
+                      ? "+ Tambah ke Open Bill & Dapur"
+                      : "Simpan Open Bill & Kirim Dapur"}
+                  </button>
+                )}
 
-          <div className="mt-2 shrink-0 space-y-1 text-xs">
-            <div className="flex justify-between text-[#5C7265]">
-              <span>Subtotal</span>
-              <span className="tabular-nums font-bold text-[#1F3A2B]">{formatRp(subtotal)}</span>
-            </div>
-            {estDiscount > 0 && (
-              <div className="flex justify-between font-bold text-[#2F855A]">
-                <span>Diskon ({promoCode.toUpperCase()})</span>
-                <span className="tabular-nums">-{formatRp(estDiscount)}</span>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    disabled={busy || cart.length === 0}
+                    onClick={() => openPaymentConfirmation("qris")}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#EE6C4D] px-3 py-2.5 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#DC5A3B] disabled:opacity-40"
+                  >
+                    <QrCode className="h-4 w-4" />
+                    Bayar QRIS
+                  </button>
+                  <button
+                    disabled={busy || cart.length === 0}
+                    onClick={() => openPaymentConfirmation("cash")}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#5D9668] px-3 py-2.5 text-xs font-extrabold text-white transition hover:bg-[#477A52] disabled:opacity-40"
+                  >
+                    <Banknote className="h-4 w-4" />
+                    Bayar Tunai
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5 text-[11px] font-bold">
+                  <button
+                    onClick={() =>
+                      setToast("Mode Split Bill siap: pisah item ke transaksi berikutnya.")
+                    }
+                    className="inline-flex items-center justify-center gap-1 rounded-lg border border-[#F5DF98] bg-[#FEF5D4]/60 py-1.5 text-[#92400E]"
+                  >
+                    <Split className="h-3 w-3" />
+                    Split Bill
+                  </button>
+                  <button
+                    disabled={!lastReceipt}
+                    onClick={() =>
+                      lastReceipt && setReceiptData({ ...lastReceipt, autoPrint: true })
+                    }
+                    className="inline-flex items-center justify-center gap-1 rounded-lg border border-[#DCE7DD] bg-[#FDFCF6] py-1.5 text-[#1F3A2B] disabled:opacity-40"
+                  >
+                    <Printer className="h-3 w-3" />
+                    Struk Akhir
+                  </button>
+                </div>
               </div>
-            )}
-            <div className="flex justify-between text-[#5C7265]">
-              <span>Service ({mode === "takeaway" ? "0%" : "5%"}) + PBJT (10%)</span>
-              <span className="tabular-nums font-bold text-[#1F3A2B]">
-                {formatRp(serviceCharge + pbjtTax)}
-              </span>
-            </div>
-            <div className="flex justify-between border-t border-[#DCE7DD] pt-1.5 text-sm font-extrabold">
-              <span>Total Order Baru</span>
-              <span className="tabular-nums text-base text-[#EE6C4D]">{formatRp(grandTotal)}</span>
-            </div>
-          </div>
-
-          <div className="mt-2.5 shrink-0 space-y-1.5">
-            {needsTable && (
-              <button
-                disabled={busy || cart.length === 0}
-                onClick={() => finalizeOrder("kitchen_only")}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl border-2 border-[#5D9668] bg-[#E5F3E7] px-3 py-2.5 text-xs font-extrabold text-[#1F3A2B] transition hover:bg-[#5D9668] hover:text-white disabled:opacity-40"
-              >
-                <Send className="h-4 w-4" />
-                {tableBill?.active_session
-                  ? "+ Tambah ke Open Bill & Kirim Dapur"
-                  : "Simpan Open Bill & Kirim Dapur (Bayar Nanti)"}
-              </button>
-            )}
-
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                disabled={busy || cart.length === 0}
-                onClick={() => openPaymentConfirmation("qris")}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#EE6C4D] px-3 py-3 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#DC5A3B] disabled:opacity-40"
-              >
-                <QrCode className="h-4 w-4" />
-                Bayar QRIS
-              </button>
-              <button
-                disabled={busy || cart.length === 0}
-                onClick={() => openPaymentConfirmation("cash")}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#5D9668] px-3 py-3 text-xs font-extrabold text-white transition hover:bg-[#477A52] disabled:opacity-40"
-              >
-                <Banknote className="h-4 w-4" />
-                Bayar Tunai
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2 text-[11px] font-bold">
-              <button
-                onClick={() => setToast("Mode Split Bill siap: pisah item ke transaksi berikutnya.")}
-                className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#F5DF98] bg-[#FEF5D4]/70 py-2 text-[#92400E]"
-              >
-                <Split className="h-3.5 w-3.5" />
-                Split Bill
-              </button>
-              <button
-                disabled={!lastReceipt}
-                onClick={() => lastReceipt && setReceiptData({ ...lastReceipt, autoPrint: true })}
-                className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] py-2 text-[#1F3A2B] disabled:opacity-40"
-              >
-                <Printer className="h-3.5 w-3.5" />
-                Cetak Ulang Struk
-              </button>
-            </div>
-          </div>
+            </>
+          )}
         </aside>
       </div>
 

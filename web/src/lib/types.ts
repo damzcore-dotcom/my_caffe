@@ -14,6 +14,8 @@ export interface Tenant {
   subdomain: string;
   merchant_tier: "micro" | "small_medium_large";
   plan_code: string;
+  multi_branch_enabled?: boolean;
+  primary_branch_id?: string | null;
   is_active: boolean;
 }
 

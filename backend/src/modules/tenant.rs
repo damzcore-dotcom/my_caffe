@@ -36,6 +36,12 @@ pub struct UpdatePaymentGatewayRequest {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct UpdateBranchModeRequest {
+    pub multi_branch_enabled: bool,
+    pub primary_branch_id: Option<Uuid>,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct UpdateBranchSettingsRequest {
     pub name: Option<String>,
     pub opening_hours: Option<String>,
@@ -91,12 +97,22 @@ pub async fn get_public_cafe_branches(
         .cloned()
         .ok_or_else(|| AppError::NotFound(format!("Kafe '{}' tidak ditemukan", cafe_slug)))?;
 
-    let branches = store
+    let all_branches: Vec<Branch> = store
         .branches
         .iter()
         .filter(|b| b.tenant_id == tenant.id)
         .cloned()
         .collect();
+
+    let branches = if tenant.multi_branch_enabled {
+        all_branches
+    } else {
+        let primary = tenant
+            .primary_branch_id
+            .and_then(|pid| all_branches.iter().find(|b| b.id == pid).cloned())
+            .or_else(|| all_branches.first().cloned());
+        primary.into_iter().collect()
+    };
 
     Ok(Json(TenantOverviewResponse { tenant, branches }))
 }
@@ -292,6 +308,71 @@ pub async fn update_branch_settings(
             updated.pbjt_rate_bps as f64 / 100.0,
             updated.service_charge_bps as f64 / 100.0,
             if updated.is_open { "BUKA" } else { "TUTUP" }
+        ),
+        created_at: Utc::now(),
+    });
+
+    Ok(Json(updated))
+}
+
+/// PATCH /admin/settings/branch-mode — Switch cafe between Single Outlet (1 Cabang) & Multi-Branch mode
+pub async fn update_branch_mode(
+    claims: Claims,
+    State(state): State<AppState>,
+    Json(payload): Json<UpdateBranchModeRequest>,
+) -> AppResult<Json<Tenant>> {
+    ensure_roles(&claims, &[RoleCode::Owner, RoleCode::BranchManager])?;
+    let tenant_id = claims
+        .tenant_id
+        .ok_or_else(|| AppError::Forbidden("Tenant tidak ditemukan".into()))?;
+
+    let mut store = state.store.write().await;
+
+    if let Some(pid) = payload.primary_branch_id {
+        let belongs = store
+            .branches
+            .iter()
+            .any(|b| b.id == pid && b.tenant_id == tenant_id);
+        if !belongs {
+            return Err(AppError::BadRequest(
+                "Cabang utama yang dipilih tidak ditemukan pada kafe ini".into(),
+            ));
+        }
+    }
+
+    let idx = store
+        .tenants
+        .iter()
+        .position(|t| t.id == tenant_id)
+        .ok_or_else(|| AppError::NotFound("Tenant tidak ditemukan".into()))?;
+
+    store.tenants[idx].multi_branch_enabled = payload.multi_branch_enabled;
+    if payload.primary_branch_id.is_some() {
+        store.tenants[idx].primary_branch_id = payload.primary_branch_id;
+    } else if store.tenants[idx].primary_branch_id.is_none() {
+        store.tenants[idx].primary_branch_id = store
+            .branches
+            .iter()
+            .find(|b| b.tenant_id == tenant_id)
+            .map(|b| b.id);
+    }
+
+    let updated = store.tenants[idx].clone();
+    store.audit_logs.push(AuditLog {
+        id: Uuid::new_v4(),
+        tenant_id,
+        branch_id: updated.primary_branch_id,
+        actor_name: claims.full_name,
+        action: "branch_mode_updated".into(),
+        entity_type: "tenant".into(),
+        entity_id: Some(tenant_id),
+        details: format!(
+            "Mode operasional diubah menjadi {}",
+            if updated.multi_branch_enabled {
+                "Multi-Cabang"
+            } else {
+                "1 Cabang (Single Outlet)"
+            }
         ),
         created_at: Utc::now(),
     });

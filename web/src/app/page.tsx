@@ -143,6 +143,7 @@ function shortBranchLabel(branchName: string, brandName: string): string {
 export default function PublicLandingPage() {
   const [landing, setLanding] = useState<LandingPageConfig>(FALLBACK_LANDING);
   const [branches, setBranches] = useState<Branch[]>([]);
+  const [isMultiBranch, setIsMultiBranch] = useState<boolean>(true);
   const [selectedSlug, setSelectedSlug] = useState<string>(DEFAULT_BRANCH_SLUG);
   const [categories, setCategories] = useState<string[]>([]);
   const [menuItems, setMenuItems] = useState<PublicMenuItem[]>([]);
@@ -167,7 +168,9 @@ export default function PublicLandingPage() {
   useEffect(() => {
     Promise.all([
       apiFetch<LandingPageConfig>(`/public/${DEFAULT_CAFE_SLUG}/landing`),
-      apiFetch<{ branches: Branch[] }>(`/public/${DEFAULT_CAFE_SLUG}/branches`),
+      apiFetch<{ tenant?: { multi_branch_enabled?: boolean }; branches: Branch[] }>(
+        `/public/${DEFAULT_CAFE_SLUG}/branches`
+      ),
     ])
       .then(([landingRes, branchRes]) => {
         setLanding(landingRes);
@@ -175,6 +178,17 @@ export default function PublicLandingPage() {
           setBookingTime(landingRes.booking_widget_time_slots[0]);
         }
         setBranches(branchRes.branches);
+        const multi =
+          (branchRes.tenant?.multi_branch_enabled ?? true) &&
+          branchRes.branches.length > 1;
+        setIsMultiBranch(multi);
+        if (branchRes.branches.length > 0) {
+          setSelectedSlug((prev) =>
+            branchRes.branches.some((b) => b.slug === prev)
+              ? prev
+              : branchRes.branches[0].slug
+          );
+        }
       })
       .catch(() => {});
   }, []);
@@ -300,33 +314,35 @@ export default function PublicLandingPage() {
                 href="#cabang"
                 className="whitespace-nowrap rounded-full px-3.5 py-1.5 transition hover:bg-[#E5F3E7] hover:text-[#1F3A2B]"
               >
-                Cabang &amp; Cerita
+                {isMultiBranch ? "Cabang & Cerita" : "Lokasi & Cerita"}
               </a>
             )}
           </nav>
 
-          {/* Right: Desktop Branch Picker + Coral CTA */}
+          {/* Right: Desktop Branch Picker (only when Multi-Branch enabled) + Coral CTA */}
           <div className="hidden shrink-0 items-center gap-2.5 lg:flex">
-            <div className="relative flex items-center">
-              <MapPin className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[#5D9668]" />
-              <select
-                aria-label="Pilih Cabang"
-                value={selectedSlug}
-                onChange={(e) => setSelectedSlug(e.target.value)}
-                className="max-w-[175px] appearance-none truncate rounded-full border border-[#B8DABF] bg-white py-2 pl-8 pr-8 text-xs font-bold text-[#1F3A2B] shadow-2xs transition hover:border-[#5D9668] focus:border-[#5D9668] focus:outline-none"
-              >
-                {branches.length > 0 ? (
-                  branches.map((b) => (
-                    <option key={b.id} value={b.slug}>
-                      {shortBranchLabel(b.name, landing.brand_name)}
-                    </option>
-                  ))
-                ) : (
-                  <option value="purwakarta">Purwakarta (Sadang)</option>
-                )}
-              </select>
-              <ChevronDown className="pointer-events-none absolute right-2.5 h-3.5 w-3.5 text-[#5C7265]" />
-            </div>
+            {isMultiBranch && (
+              <div className="relative flex items-center">
+                <MapPin className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[#5D9668]" />
+                <select
+                  aria-label="Pilih Cabang"
+                  value={selectedSlug}
+                  onChange={(e) => setSelectedSlug(e.target.value)}
+                  className="max-w-[175px] appearance-none truncate rounded-full border border-[#B8DABF] bg-white py-2 pl-8 pr-8 text-xs font-bold text-[#1F3A2B] shadow-2xs transition hover:border-[#5D9668] focus:border-[#5D9668] focus:outline-none"
+                >
+                  {branches.length > 0 ? (
+                    branches.map((b) => (
+                      <option key={b.id} value={b.slug}>
+                        {shortBranchLabel(b.name, landing.brand_name)}
+                      </option>
+                    ))
+                  ) : (
+                    <option value="purwakarta">Purwakarta (Sadang)</option>
+                  )}
+                </select>
+                <ChevronDown className="pointer-events-none absolute right-2.5 h-3.5 w-3.5 text-[#5C7265]" />
+              </div>
+            )}
 
             <Link
               href={`/booking?branch=${selectedSlug}`}
@@ -363,31 +379,33 @@ export default function PublicLandingPage() {
         {/* Mobile Slide-Down Drawer */}
         {mobileNavOpen && (
           <div className="border-t border-[#DCE7DD] bg-[#FDFCF6] px-4 pb-5 pt-4 shadow-xl lg:hidden">
-            <div className="mb-4">
-              <label className="mb-1.5 block text-[11px] font-extrabold uppercase tracking-wider text-[#5D9668]">
-                Pilih Lokasi Cabang
-              </label>
-              <div className="relative flex items-center">
-                <MapPin className="pointer-events-none absolute left-3 h-4 w-4 text-[#5D9668]" />
-                <select
-                  aria-label="Pilih Cabang Mobile"
-                  value={selectedSlug}
-                  onChange={(e) => setSelectedSlug(e.target.value)}
-                  className="w-full appearance-none rounded-xl border border-[#B8DABF] bg-white py-2.5 pl-9 pr-9 text-xs font-bold text-[#1F3A2B] focus:border-[#5D9668] focus:outline-none"
-                >
-                  {branches.length > 0 ? (
-                    branches.map((b) => (
-                      <option key={b.id} value={b.slug}>
-                        {b.name}
-                      </option>
-                    ))
-                  ) : (
-                    <option value="purwakarta">Pendopo Coffee Purwakarta (Sadang)</option>
-                  )}
-                </select>
-                <ChevronDown className="pointer-events-none absolute right-3 h-4 w-4 text-[#5C7265]" />
+            {isMultiBranch && (
+              <div className="mb-4">
+                <label className="mb-1.5 block text-[11px] font-extrabold uppercase tracking-wider text-[#5D9668]">
+                  Pilih Lokasi Cabang
+                </label>
+                <div className="relative flex items-center">
+                  <MapPin className="pointer-events-none absolute left-3 h-4 w-4 text-[#5D9668]" />
+                  <select
+                    aria-label="Pilih Cabang Mobile"
+                    value={selectedSlug}
+                    onChange={(e) => setSelectedSlug(e.target.value)}
+                    className="w-full appearance-none rounded-xl border border-[#B8DABF] bg-white py-2.5 pl-9 pr-9 text-xs font-bold text-[#1F3A2B] focus:border-[#5D9668] focus:outline-none"
+                  >
+                    {branches.length > 0 ? (
+                      branches.map((b) => (
+                        <option key={b.id} value={b.slug}>
+                          {b.name}
+                        </option>
+                      ))
+                    ) : (
+                      <option value="purwakarta">Pendopo Coffee Purwakarta (Sadang)</option>
+                    )}
+                  </select>
+                  <ChevronDown className="pointer-events-none absolute right-3 h-4 w-4 text-[#5C7265]" />
+                </div>
               </div>
-            </div>
+            )}
 
             <nav className="grid grid-cols-2 gap-2 text-xs font-bold">
               <a
@@ -961,15 +979,21 @@ export default function PublicLandingPage() {
                   <div>
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1 text-[11px] font-extrabold text-[#477A52] shadow-2xs">
                       <MapPin className="h-3.5 w-3.5" />
-                      Lokasi Cabang Kami
+                      {isMultiBranch ? "Lokasi Cabang Kami" : "Lokasi Kafe Kami"}
                     </span>
                     <h3 className="font-display mt-2 text-xl font-extrabold text-[#1F3A2B] sm:text-2xl">
-                      Kunjungi {landing.brand_name} Terdekat
+                      {isMultiBranch
+                        ? `Kunjungi ${landing.brand_name} Terdekat`
+                        : `Kunjungi ${landing.brand_name}`}
                     </h3>
                   </div>
                 </div>
 
-                <div className="grid gap-4 md:grid-cols-3 sm:gap-5">
+                <div
+                  className={`grid gap-4 sm:gap-5 ${
+                    isMultiBranch ? "md:grid-cols-3" : "grid-cols-1"
+                  }`}
+                >
                   {branches.map((b, i) => (
                     <div
                       key={b.id}

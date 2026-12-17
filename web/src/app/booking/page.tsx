@@ -74,8 +74,17 @@ function PublicBookingContent() {
   } | null>(null);
 
   useEffect(() => {
-    apiFetch<{ branches: Branch[] }>(`/public/${DEFAULT_CAFE_SLUG}/branches`)
-      .then((res) => setBranches(res.branches))
+    apiFetch<{ tenant?: { multi_branch_enabled?: boolean }; branches: Branch[] }>(
+      `/public/${DEFAULT_CAFE_SLUG}/branches`
+    )
+      .then((res) => {
+        setBranches(res.branches);
+        if (res.branches.length > 0) {
+          setSelectedSlug((prev) =>
+            res.branches.some((b) => b.slug === prev) ? prev : res.branches[0].slug
+          );
+        }
+      })
       .catch(() => {});
   }, []);
 
@@ -356,25 +365,29 @@ function PublicBookingContent() {
                   Pilih Meja Favoritmu
                 </h1>
                 <p className="mt-1 text-sm text-[#5C7265]">
-                  Pilih cabang dan meja yang sesuai kapasitas rombonganmu.
+                  {branches.length > 1
+                    ? "Pilih cabang dan meja yang sesuai kapasitas rombonganmu."
+                    : `Pilih meja di ${activeBranch?.name || "Pendopo Coffee"} yang sesuai kapasitas rombonganmu.`}
                 </p>
 
-                <div className="mt-4 flex flex-wrap gap-2">
-                  {branches.map((b) => (
-                    <button
-                      key={b.id}
-                      type="button"
-                      onClick={() => setSelectedSlug(b.slug)}
-                      className={`rounded-full border-2 px-4 py-2 text-xs font-bold transition ${
-                        selectedSlug === b.slug
-                          ? "border-[#5D9668] bg-[#5D9668] text-white"
-                          : "border-[#B8DABF] bg-[#E5F3E7] text-[#1F3A2B] hover:border-[#5D9668]"
-                      }`}
-                    >
-                      {b.name}
-                    </button>
-                  ))}
-                </div>
+                {branches.length > 1 && (
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    {branches.map((b) => (
+                      <button
+                        key={b.id}
+                        type="button"
+                        onClick={() => setSelectedSlug(b.slug)}
+                        className={`rounded-full border-2 px-4 py-2 text-xs font-bold transition ${
+                          selectedSlug === b.slug
+                            ? "border-[#5D9668] bg-[#5D9668] text-white"
+                            : "border-[#B8DABF] bg-[#E5F3E7] text-[#1F3A2B] hover:border-[#5D9668]"
+                        }`}
+                      >
+                        {b.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
 
                 <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3">
                   {tables.map((t) => {

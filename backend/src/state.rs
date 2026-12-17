@@ -111,6 +111,8 @@ impl DataStore {
                 subdomain: "pendopocoffee".to_string(),
                 merchant_tier: MerchantTier::Micro,
                 plan_code: "Bisnis".to_string(),
+                multi_branch_enabled: true,
+                primary_branch_id: Some(BRANCH_KEMANG),
                 is_active: true,
             },
             Tenant {
@@ -123,6 +125,8 @@ impl DataStore {
                 subdomain: "senjaroastery".to_string(),
                 merchant_tier: MerchantTier::SmallMediumLarge,
                 plan_code: "Pro".to_string(),
+                multi_branch_enabled: false,
+                primary_branch_id: Some(BRANCH_SENJA_MENTENG),
                 is_active: true,
             },
         ];

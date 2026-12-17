@@ -19,7 +19,7 @@ import {
   TrendingUp,
   UtensilsCrossed,
 } from "lucide-react";
-import { apiFetch, formatRp, formatTimeWib } from "@/lib/api";
+import { authFetch, formatRp, formatTimeWib } from "@/lib/api";
 import type { DashboardSummary } from "@/lib/types";
 import { StaffGuard } from "@/components/StaffGuard";
 import { DashboardShell } from "@/components/DashboardShell";
@@ -50,7 +50,7 @@ function OwnerDashboardContent({
   const loadDashboard = useCallback(async () => {
     const query = selectedBranchId === "all" ? "" : `?branch_id=${selectedBranchId}`;
     try {
-      const sumRes = await apiFetch<DashboardSummary>(`/dashboard/summary${query}`);
+      const sumRes = await authFetch<DashboardSummary>(`/dashboard/summary${query}`);
       setSummary(sumRes);
     } catch {
       // ignore

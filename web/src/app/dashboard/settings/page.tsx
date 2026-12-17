@@ -9,6 +9,8 @@ import {
   CheckCircle2,
   CreditCard,
   GitBranch,
+  KeyRound,
+  Lock,
   PencilRuler,
   Plus,
   ShieldCheck,
@@ -63,8 +65,12 @@ function AdminSettingsContent({
   const [savingPg, setSavingPg] = useState(false);
   const [savingBranch, setSavingBranch] = useState(false);
   const [savingPromo, setSavingPromo] = useState(false);
+  const [savingSecurity, setSavingSecurity] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [newPin, setNewPin] = useState("");
   const [savedSection, setSavedSection] = useState<
-    "branchMode" | "pg" | "branch" | "promo" | null
+    "branchMode" | "pg" | "branch" | "promo" | "security" | null
   >(null);
 
   useEffect(() => {
@@ -297,6 +303,40 @@ function AdminSettingsContent({
       await loadSettings();
     } catch {
       setNotice({ type: "err", text: "Gagal mengubah status promo" });
+    }
+  }
+
+  async function handleChangeCredentials(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newPassword.trim() && !newPin.trim()) {
+      setNotice({
+        type: "err",
+        text: "Isi kata sandi baru atau PIN baru terlebih dahulu.",
+      });
+      return;
+    }
+    setSavingSecurity(true);
+    try {
+      const res = await authFetch<{ message: string }>("/auth/change-credentials", {
+        method: "POST",
+        body: JSON.stringify({
+          current_password: currentPassword,
+          new_password: newPassword.trim() || null,
+          new_pin: newPin.trim() || null,
+        }),
+      });
+      setCurrentPassword("");
+      setNewPassword("");
+      setNewPin("");
+      setSavedSection("security");
+      setNotice({ type: "ok", text: `🔐 ${res.message}` });
+    } catch (err) {
+      setNotice({
+        type: "err",
+        text: err instanceof Error ? err.message : "Gagal memperbarui kredensial",
+      });
+    } finally {
+      setSavingSecurity(false);
     }
   }
 
@@ -954,6 +994,91 @@ function AdminSettingsContent({
             </form>
           </div>
         </section>
+
+        {/* 4. Keamanan Akun: Ganti Kata Sandi & PIN Otorisasi */}
+        <form
+          onSubmit={handleChangeCredentials}
+          className="rounded-2xl border-2 border-[#B8DABF] bg-white p-6 shadow-2xs lg:col-span-2"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#DCE7DD] pb-4">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#1F3A2B] text-[#FEF5D4]">
+                <Lock className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="font-display text-lg font-extrabold">
+                  Keamanan Akun &amp; Ganti Kata Sandi / PIN
+                </h2>
+                <p className="text-xs text-[#5C7265]">
+                  Ganti kata sandi default &amp; PIN 4–6 digit akun Anda ({session.user.email}) sebelum kafe mulai beroperasi online.
+                </p>
+              </div>
+            </div>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E5F3E7] px-3 py-1 text-[11px] font-extrabold text-[#2F855A]">
+              <ShieldCheck className="h-3.5 w-3.5" />
+              Enkripsi Salted Hash + Anti Brute-Force Aktif
+            </span>
+          </div>
+
+          <div className="mt-4 grid gap-3 text-xs md:grid-cols-3">
+            <label className="font-bold">
+              Kata Sandi Saat Ini *
+              <input
+                required
+                type="password"
+                placeholder="Masukkan sandi saat ini"
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] px-3 py-2.5"
+              />
+            </label>
+            <label className="font-bold">
+              Kata Sandi Baru (Min. 8 karakter)
+              <input
+                type="password"
+                minLength={8}
+                placeholder="Kosongkan jika tidak diganti"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] px-3 py-2.5"
+              />
+            </label>
+            <label className="font-bold">
+              PIN Otorisasi Baru (4–6 digit angka)
+              <input
+                type="password"
+                inputMode="numeric"
+                maxLength={6}
+                placeholder="Kosongkan jika tidak diganti"
+                value={newPin}
+                onChange={(e) => setNewPin(e.target.value.replace(/\D/g, ""))}
+                className="tabular-nums mt-1 w-full rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] px-3 py-2.5 font-mono"
+              />
+            </label>
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+            <p className="text-[11px] text-[#5C7265]">
+              Semua perubahan kata sandi &amp; PIN dicatat di Audit Log Owner. Percobaan login salah lebih dari 5× akan diblokir otomatis selama 5 menit.
+            </p>
+            <button
+              type="submit"
+              disabled={savingSecurity}
+              className={`inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-xs font-extrabold text-white transition disabled:opacity-60 ${
+                savedSection === "security"
+                  ? "bg-[#2F855A]"
+                  : "bg-[#1F3A2B] hover:bg-[#2C523D]"
+              }`}
+            >
+              <KeyRound className="h-4 w-4" />
+              {savingSecurity
+                ? "Memperbarui..."
+                : savedSection === "security"
+                ? "Sandi & PIN Diperbarui!"
+                : "Perbarui Sandi / PIN"}
+            </button>
+          </div>
+        </form>
       </div>
     </DashboardShell>
   );

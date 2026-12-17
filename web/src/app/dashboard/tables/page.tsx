@@ -23,7 +23,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import { apiFetch, BRANCH_KEMANG_ID, formatRp, formatTimeWib } from "@/lib/api";
+import { apiFetch, authFetch, BRANCH_KEMANG_ID, formatRp, formatTimeWib } from "@/lib/api";
 import type {
   Booking,
   BranchFloorLayoutResponse,
@@ -130,7 +130,7 @@ function TablesAndBookingsContent({
     try {
       const [layoutRes, bRes] = await Promise.all([
         apiFetch<BranchFloorLayoutResponse>(`/branches/${BRANCH_KEMANG_ID}/floor-layout`),
-        apiFetch<Booking[]>(`/branches/${BRANCH_KEMANG_ID}/bookings`),
+        authFetch<Booking[]>(`/branches/${BRANCH_KEMANG_ID}/bookings`),
       ]);
       setTables(layoutRes.tables);
       setLandmarks(layoutRes.landmarks);
@@ -188,7 +188,7 @@ function TablesAndBookingsContent({
   // --- LIVE OPERATIONS HANDLERS ---
   async function handleCheckIn(bookingId: string) {
     try {
-      const res = await apiFetch<{ table_session: { session_pin: string; table_label: string } }>(
+      const res = await authFetch<{ table_session: { session_pin: string; table_label: string } }>(
         `/bookings/${bookingId}/check-in`,
         { method: "POST" }
       );
@@ -205,7 +205,7 @@ function TablesAndBookingsContent({
 
   async function handleCancelBooking(bookingId: string) {
     try {
-      await apiFetch(`/bookings/${bookingId}/cancel`, { method: "POST" });
+      await authFetch(`/bookings/${bookingId}/cancel`, { method: "POST" });
       setNotice({ type: "ok", text: "Booking dibatalkan & meja dilepaskan." });
       setSelectedTableId(null);
       await loadData();
@@ -216,7 +216,7 @@ function TablesAndBookingsContent({
 
   async function handleOpenQuickSession(table: CafeTable) {
     try {
-      const sess = await apiFetch<{ session_pin: string }>("/table-sessions", {
+      const sess = await authFetch<{ session_pin: string }>("/table-sessions", {
         method: "POST",
         body: JSON.stringify({
           branch_id: table.branch_id,
@@ -236,7 +236,7 @@ function TablesAndBookingsContent({
 
   async function handleMarkTableClean(table: CafeTable) {
     try {
-      await apiFetch(`/branches/${table.branch_id}/tables/${table.id}/mark-clean`, {
+      await authFetch(`/branches/${table.branch_id}/tables/${table.id}/mark-clean`, {
         method: "POST",
       });
       setNotice({
@@ -260,7 +260,7 @@ function TablesAndBookingsContent({
     let reason: string | null = null;
     if (summary.net_unpaid_total > 0) {
       const pin = window.prompt(
-        `Meja ${table.label} masih memiliki tagihan belum lunas Rp${summary.net_unpaid_total.toLocaleString("id-ID")}.\nMasukkan PIN Manager (1122) atau Owner (9999) untuk otorisasi:`
+        `Meja ${table.label} masih memiliki tagihan belum lunas Rp${summary.net_unpaid_total.toLocaleString("id-ID")}.\nMasukkan PIN otorisasi Manager atau Owner:`
       );
       if (!pin) return;
       managerPin = pin.trim();
@@ -269,7 +269,7 @@ function TablesAndBookingsContent({
         "Ditutup dari Denah Live";
     }
     try {
-      await apiFetch(`/table-sessions/${summary.session_id}/close`, {
+      await authFetch(`/table-sessions/${summary.session_id}/close`, {
         method: "POST",
         body: JSON.stringify({
           mark_cleaning: markCleaning,

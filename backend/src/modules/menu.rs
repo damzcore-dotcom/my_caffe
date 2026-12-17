@@ -12,7 +12,51 @@ use crate::models::{
     Tenant, WsEvent,
 };
 use crate::modules::auth::{ensure_roles, ensure_tenant_access, Claims};
-use crate::state::AppState;
+use crate::state::{AppState, DataStore};
+
+/// Computes live effective availability & remaining portions by combining:
+/// 1) Manual branch override (`is_available` & optional daily `stock_portion`)
+/// 2) Live ingredient BOM stock (`min floor(current_stock / spec.quantity)` across all recipe ingredients in this branch)
+/// So if an ingredient runs out (e.g. Fresh Milk = 0 ml), all dependent menus automatically flip to Sold Out (0 portions)!
+pub fn compute_effective_stock(
+    store: &DataStore,
+    branch_id: Uuid,
+    menu: &MenuItem,
+    ov: Option<&BranchMenuOverride>,
+) -> (bool, Option<i32>) {
+    let manual_available = ov.map(|o| o.is_available).unwrap_or(true);
+    let manual_portion = ov.and_then(|o| o.stock_portion);
+
+    let mut bom_min: Option<i32> = None;
+    for spec in &menu.recipe_specs {
+        if spec.quantity <= 0.0 {
+            continue;
+        }
+        if let Some(ing) = store
+            .ingredients
+            .iter()
+            .find(|i| i.id == spec.ingredient_id && i.branch_id == branch_id)
+        {
+            let possible = (ing.current_stock / spec.quantity).floor().max(0.0) as i32;
+            bom_min = Some(match bom_min {
+                Some(prev) => prev.min(possible),
+                None => possible,
+            });
+        }
+    }
+
+    let effective_portion = match (manual_portion, bom_min) {
+        (Some(m), Some(b)) => Some(m.min(b)),
+        (Some(m), None) => Some(m),
+        (None, Some(b)) => Some(b),
+        (None, None) => None,
+    };
+
+    let effective_available =
+        manual_available && effective_portion.map(|p| p > 0).unwrap_or(true);
+
+    (effective_available, effective_portion)
+}
 
 #[derive(Debug, Serialize)]
 pub struct PublicMenuResponse {
@@ -140,8 +184,7 @@ pub async fn get_public_branch_menu(
             .find(|o| o.branch_id == branch.id && o.menu_id == m.id);
 
         let price = ov.and_then(|o| o.price_override).unwrap_or(m.base_price);
-        let is_available = ov.map(|o| o.is_available).unwrap_or(true);
-        let stock_portion = ov.and_then(|o| o.stock_portion);
+        let (is_available, stock_portion) = compute_effective_stock(&store, branch.id, m, ov);
         let is_best_seller = m.is_best_seller_pinned || m.sales_30d >= 350;
 
         items.push(PublicMenuItem {
@@ -270,6 +313,13 @@ pub async fn list_admin_menus(
                     .find(|o| o.branch_id == bid && o.menu_id == m.id)
             });
             let price_override = ov.and_then(|o| o.price_override);
+            let (eff_avail, eff_portion) = match target_branch_id {
+                Some(bid) => compute_effective_stock(&store, bid, m, ov),
+                None => (
+                    ov.map(|o| o.is_available).unwrap_or(true),
+                    ov.and_then(|o| o.stock_portion),
+                ),
+            };
             AdminMenuItemView {
                 id: m.id,
                 sku: m.sku.clone(),
@@ -285,8 +335,8 @@ pub async fn list_admin_menus(
                 image_url: m.image_url.clone(),
                 allergens: m.allergens.clone(),
                 is_best_seller_pinned: m.is_best_seller_pinned,
-                is_available: ov.map(|o| o.is_available).unwrap_or(true),
-                stock_portion: ov.and_then(|o| o.stock_portion),
+                is_available: eff_avail,
+                stock_portion: eff_portion,
                 sales_30d: m.sales_30d,
             }
         })

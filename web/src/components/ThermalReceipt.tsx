@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { CheckCircle2, ChefHat, Eye, Printer, X } from "lucide-react";
-import { apiFetch, DEFAULT_CAFE_SLUG, formatRp } from "@/lib/api";
+import { apiFetch, authFetch, DEFAULT_CAFE_SLUG, formatRp } from "@/lib/api";
 import type { Order, PrintReceiptResponse, ReceiptConfig } from "@/lib/types";
 
 export const DEFAULT_RECEIPT_CONFIG: ReceiptConfig = {
@@ -45,7 +45,7 @@ export async function printThermalReceiptDirect(
     receiptConfigOverride?: ReceiptConfig;
   }
 ): Promise<PrintReceiptResponse> {
-  return apiFetch<PrintReceiptResponse>("/pos/print-receipt", {
+  return authFetch<PrintReceiptResponse>("/pos/print-receipt", {
     method: "POST",
     body: JSON.stringify({
       order: data.order,

@@ -8,6 +8,8 @@ pub struct Config {
     pub database_url: Option<String>,
     pub jwt_secret: String,
     pub qris_webhook_secret: String,
+    pub allowed_origins: Vec<String>,
+    pub using_default_secrets: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -34,10 +36,32 @@ impl Config {
         };
 
         let database_url = env::var("DATABASE_URL").ok().filter(|v| !v.is_empty());
-        let jwt_secret = env::var("JWT_SECRET")
-            .unwrap_or_else(|_| "dev-secret-change-in-production-min-32-chars".to_string());
-        let qris_webhook_secret = env::var("QRIS_WEBHOOK_SECRET")
-            .unwrap_or_else(|_| "dev-qris-webhook-hmac-secret".to_string());
+        let env_jwt = env::var("JWT_SECRET").ok().filter(|v| v.len() >= 32);
+        let env_webhook = env::var("QRIS_WEBHOOK_SECRET")
+            .ok()
+            .filter(|v| v.len() >= 16);
+        let using_default_secrets = env_jwt.is_none() || env_webhook.is_none();
+
+        let jwt_secret = env_jwt
+            .unwrap_or_else(|| "dev-secret-change-in-production-min-32-chars".to_string());
+        let qris_webhook_secret = env_webhook
+            .unwrap_or_else(|| "dev-qris-webhook-hmac-secret".to_string());
+
+        let allowed_origins = env::var("ALLOWED_ORIGINS")
+            .ok()
+            .map(|raw| {
+                raw.split(',')
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+            })
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| {
+                vec![
+                    "http://127.0.0.1:3000".to_string(),
+                    "http://localhost:3000".to_string(),
+                ]
+            });
 
         Self {
             host,
@@ -46,6 +70,8 @@ impl Config {
             database_url,
             jwt_secret,
             qris_webhook_secret,
+            allowed_origins,
+            using_default_secrets,
         }
     }
 
@@ -57,6 +83,11 @@ impl Config {
             database_url: None,
             jwt_secret: "test-jwt-secret-key-for-mycaffe-2026".to_string(),
             qris_webhook_secret: "test-qris-webhook-hmac-secret".to_string(),
+            allowed_origins: vec![
+                "http://127.0.0.1:3000".to_string(),
+                "http://localhost:3000".to_string(),
+            ],
+            using_default_secrets: false,
         }
     }
 }

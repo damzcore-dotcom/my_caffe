@@ -169,22 +169,11 @@ function StaffLoginForm() {
         <div className="mt-6 rounded-2xl border border-[#B8DABF] bg-[#E5F3E7]/60 p-4 text-[11px] text-[#1F3A2B]">
           <p className="flex items-center gap-1.5 font-extrabold text-[#477A52]">
             <ShieldCheck className="h-3.5 w-3.5" />
-            Akun Demo (Peran Terpisah)
+            Keamanan Portal Internal Aktif
           </p>
-          <ul className="mt-2 space-y-1 text-[#5C7265]">
-            <li>
-              • <strong className="text-[#1F3A2B]">Owner &amp; Pengaturan:</strong> <code>owner@kopibotani.id</code> / <code>password123</code> (PIN <code>9999</code>)
-            </li>
-            <li>
-              • <strong className="text-[#1F3A2B]">Manajer Cabang:</strong> <code>manajer@kopibotani.id</code> (PIN <code>1122</code>)
-            </li>
-            <li>
-              • <strong className="text-[#1F3A2B]">Kasir POS:</strong> <code>kasir@kopibotani.id</code> (PIN <code>1234</code>)
-            </li>
-            <li>
-              • <strong className="text-[#1F3A2B]">Dapur KDS:</strong> <code>dapur@kopibotani.id</code> (PIN <code>5678</code>)
-            </li>
-          </ul>
+          <p className="mt-1.5 leading-relaxed text-[#5C7265]">
+            Akses dilindungi enkripsi kata sandi, token JWT (HS256), pembatasan percobaan login (anti brute-force), dan pemisahan hak peran (Owner, Manajer, Kasir, Dapur). Hubungi Owner / Manajer Cabang jika lupa kredensial.
+          </p>
         </div>
       </div>
     </div>

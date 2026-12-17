@@ -11,7 +11,8 @@ use crate::models::{
     AuditLog, KitchenStation, Order, OrderItem, OrderStatus, OrderType, PaymentStatus, RoleCode,
     StockMovement, WsEvent,
 };
-use crate::modules::auth::{ensure_roles, ensure_tenant_access, Claims};
+use crate::modules::auth::{ensure_roles, ensure_tenant_access, Claims, OptionalClaims};
+use crate::modules::menu::compute_effective_stock;
 use crate::modules::promo::calculate_promo_discount;
 use crate::state::AppState;
 
@@ -54,13 +55,30 @@ pub struct VoidOrderRequest {
     pub reason: String,
 }
 
-/// GET /branches/{branch_id}/orders
+/// GET /branches/{branch_id}/orders (Staff JWT required for KDS & POS)
 pub async fn list_branch_orders(
+    claims: Claims,
     Path(branch_id): Path<Uuid>,
     Query(filter): Query<OrderFilterQuery>,
     State(state): State<AppState>,
 ) -> AppResult<Json<Vec<Order>>> {
+    ensure_roles(
+        &claims,
+        &[
+            RoleCode::Kitchen,
+            RoleCode::Cashier,
+            RoleCode::BranchManager,
+            RoleCode::Owner,
+            RoleCode::Waiter,
+        ],
+    )?;
     let store = state.store.read().await;
+    let branch = store
+        .branches
+        .iter()
+        .find(|b| b.id == branch_id)
+        .ok_or_else(|| AppError::NotFound("Cabang tidak ditemukan".into()))?;
+    ensure_tenant_access(&claims, branch.tenant_id)?;
     let mut orders: Vec<Order> = store
         .orders
         .iter()
@@ -86,8 +104,9 @@ pub async fn list_branch_orders(
     Ok(Json(orders))
 }
 
-/// POST /orders — Validates QR session PIN, computes server-side pricing/promo/PBJT, deducts recipe stock, broadcasts WS event
+/// POST /orders — Validates staff JWT for POS or QR session PIN for guests, enforces live BOM & portion stock, computes server-side pricing
 pub async fn create_order(
+    OptionalClaims(maybe_claims): OptionalClaims,
     State(state): State<AppState>,
     Json(payload): Json<CreateOrderRequest>,
 ) -> AppResult<Json<Order>> {
@@ -106,9 +125,26 @@ pub async fn create_order(
         .cloned()
         .ok_or_else(|| AppError::NotFound("Cabang tidak ditemukan".into()))?;
 
+    let is_from_pos = payload.from_pos.unwrap_or(false);
+    if is_from_pos {
+        let claims = maybe_claims.as_ref().ok_or_else(|| {
+            AppError::Unauthorized("Otorisasi staf kasir diperlukan untuk membuat pesanan POS".into())
+        })?;
+        ensure_roles(
+            claims,
+            &[
+                RoleCode::Cashier,
+                RoleCode::BranchManager,
+                RoleCode::Owner,
+                RoleCode::Waiter,
+            ],
+        )?;
+        ensure_tenant_access(claims, branch.tenant_id)?;
+    }
+
     // Anti-abuse check for customer QR Dine-In orders: require active table session + matching PIN
     let mut resolved_table_label = payload.table_label.clone();
-    if payload.order_type == OrderType::DineIn && !payload.from_pos.unwrap_or(false) {
+    if payload.order_type == OrderType::DineIn && !is_from_pos {
         let session_id = payload.table_session_id.ok_or_else(|| {
             AppError::BadRequest("Sesi meja aktif wajib dipilih untuk order QR meja".into())
         })?;
@@ -147,9 +183,9 @@ pub async fn create_order(
     let mut portion_deductions: Vec<(Uuid, i32)> = Vec::new();
 
     for input in &payload.items {
-        if input.quantity <= 0 {
+        if input.quantity <= 0 || input.quantity > 100 {
             return Err(AppError::BadRequest(
-                "Jumlah item harus minimal 1".into(),
+                "Jumlah item per menu harus antara 1 hingga 100 porsi".into(),
             ));
         }
 
@@ -165,11 +201,18 @@ pub async fn create_order(
             .iter()
             .find(|o| o.branch_id == branch.id && o.menu_id == menu.id);
 
-        if let Some(o) = ov {
-            if !o.is_available {
+        let (eff_avail, eff_portions) = compute_effective_stock(&store, branch.id, &menu, ov);
+        if !eff_avail {
+            return Err(AppError::BadRequest(format!(
+                "Menu '{}' sedang HABIS (stok/bahan baku tidak mencukupi) di cabang {}",
+                menu.name, branch.name
+            )));
+        }
+        if let Some(rem) = eff_portions {
+            if input.quantity > rem {
                 return Err(AppError::BadRequest(format!(
-                    "Menu '{}' sedang habis di cabang {}",
-                    menu.name, branch.name
+                    "Stok '{}' hanya tersisa {} porsi lagi di cabang {}",
+                    menu.name, rem, branch.name
                 )));
             }
         }
@@ -360,15 +403,35 @@ pub async fn create_order(
         )
         .await;
 
+    // Also notify POS / Display TV / QR Meja so live portion counts & auto-86 badges update instantly
+    state
+        .broadcast_branch(
+            branch.id,
+            WsEvent::CatalogUpdated {
+                kind: "menu".into(),
+            },
+        )
+        .await;
+
     Ok(Json(order))
 }
 
-/// PATCH /orders/{order_id}/status — Kitchen KDS status transition
+/// PATCH /orders/{order_id}/status — Kitchen KDS status transition (Staff JWT required)
 pub async fn update_order_status(
+    claims: Claims,
     Path(order_id): Path<Uuid>,
     State(state): State<AppState>,
     Json(payload): Json<UpdateOrderStatusRequest>,
 ) -> AppResult<Json<Order>> {
+    ensure_roles(
+        &claims,
+        &[
+            RoleCode::Kitchen,
+            RoleCode::Cashier,
+            RoleCode::BranchManager,
+            RoleCode::Owner,
+        ],
+    )?;
     let mut store = state.store.write().await;
 
     let idx = store
@@ -376,6 +439,7 @@ pub async fn update_order_status(
         .iter()
         .position(|o| o.id == order_id)
         .ok_or_else(|| AppError::NotFound("Pesanan tidak ditemukan".into()))?;
+    ensure_tenant_access(&claims, store.orders[idx].tenant_id)?;
 
     store.orders[idx].status = payload.status.clone();
     store.orders[idx].updated_at = Utc::now();

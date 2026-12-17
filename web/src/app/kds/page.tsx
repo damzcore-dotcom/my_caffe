@@ -16,14 +16,30 @@ import {
   Flame,
   LayoutDashboard,
   LogOut,
+  PackageX,
   Printer,
+  Search,
   Sparkles,
   Utensils,
   Wifi,
   WifiOff,
+  X,
 } from "lucide-react";
-import { apiFetch, BRANCH_KEMANG_ID, formatElapsed, WS_BASE } from "@/lib/api";
-import type { KitchenStation, Order, OrderItem, OrderStatus } from "@/lib/types";
+import {
+  apiFetch,
+  authFetch,
+  BRANCH_KEMANG_ID,
+  DEFAULT_CAFE_SLUG,
+  formatElapsed,
+  WS_BASE,
+} from "@/lib/api";
+import type {
+  KitchenStation,
+  Order,
+  OrderItem,
+  OrderStatus,
+  PublicMenuItem,
+} from "@/lib/types";
 import { StaffGuard } from "@/components/StaffGuard";
 
 export default function KitchenDisplaySystemPage() {
@@ -82,6 +98,10 @@ function KitchenDisplayContent({
   onLogout: () => void;
 }) {
   const [orders, setOrders] = useState<Order[]>([]);
+  const [menuItems, setMenuItems] = useState<PublicMenuItem[]>([]);
+  const [stockDrawerOpen, setStockDrawerOpen] = useState(false);
+  const [stockSearch, setStockSearch] = useState("");
+  const [togglingMenuId, setTogglingMenuId] = useState<string | null>(null);
   const [station, setStation] = useState<"all" | KitchenStation>("all");
   const [statusFilter, setStatusFilter] = useState<"all" | OrderStatus>("all");
   const [selectedRecipeItem, setSelectedRecipeItem] = useState<OrderItem | null>(null);
@@ -91,8 +111,14 @@ function KitchenDisplayContent({
 
   const loadOrders = useCallback(async () => {
     try {
-      const data = await apiFetch<Order[]>(`/branches/${BRANCH_KEMANG_ID}/orders`);
+      const [data, menuRes] = await Promise.all([
+        authFetch<Order[]>(`/branches/${BRANCH_KEMANG_ID}/orders`),
+        apiFetch<{ items: PublicMenuItem[] }>(
+          `/public/${DEFAULT_CAFE_SLUG}/purwakarta/menu`
+        ).catch(() => ({ items: [] })),
+      ]);
       setOrders(data);
+      if (menuRes.items.length > 0) setMenuItems(menuRes.items);
       setSelectedRecipeItem((prev) => {
         if (prev) return prev;
         const firstActive = data.find(
@@ -104,6 +130,47 @@ function KitchenDisplayContent({
       // ignore
     }
   }, []);
+
+  async function toggleMenu86(item: PublicMenuItem) {
+    setTogglingMenuId(item.id);
+    try {
+      await authFetch(`/menus/${item.id}/availability`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          branch_id: BRANCH_KEMANG_ID,
+          is_available: !item.is_available,
+        }),
+      });
+      await loadOrders();
+    } catch {
+      // ignore
+    } finally {
+      setTogglingMenuId(null);
+    }
+  }
+
+  const outOfStockCount = useMemo(
+    () => menuItems.filter((m) => !m.is_available).length,
+    [menuItems]
+  );
+  const lowStockCount = useMemo(
+    () =>
+      menuItems.filter(
+        (m) =>
+          m.is_available &&
+          m.stock_portion !== null &&
+          m.stock_portion !== undefined &&
+          m.stock_portion <= 5
+      ).length,
+    [menuItems]
+  );
+  const filteredStockMenus = useMemo(() => {
+    const q = stockSearch.trim().toLowerCase();
+    return menuItems
+      .filter((m) => (station === "all" ? true : m.station === station))
+      .filter((m) => !q || m.name.toLowerCase().includes(q) || m.category.toLowerCase().includes(q))
+      .sort((a, b) => Number(a.is_available) - Number(b.is_available));
+  }, [menuItems, station, stockSearch]);
 
   useEffect(() => {
     loadOrders();
@@ -155,7 +222,7 @@ function KitchenDisplayContent({
       refunded: "refunded",
     };
     try {
-      await apiFetch(`/orders/${order.id}/status`, {
+      await authFetch(`/orders/${order.id}/status`, {
         method: "PATCH",
         body: JSON.stringify({ status: nextMap[order.status] }),
       });
@@ -214,8 +281,21 @@ function KitchenDisplayContent({
             </div>
           </div>
 
-          {/* Right: Live Clock, Staff & Controls */}
+          {/* Right: Quick 86 Stock Toggle, Live Clock, Staff & Controls */}
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setStockDrawerOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#F5DF98]/40 bg-[#FEF5D4]/15 px-2.5 py-1.5 text-xs font-extrabold text-[#FEF5D4] transition hover:bg-[#FEF5D4] hover:text-[#1F3A2B]"
+            >
+              <PackageX className="h-3.5 w-3.5" />
+              Stok Menu (86)
+              {(outOfStockCount > 0 || lowStockCount > 0) && (
+                <span className="rounded-full bg-[#EE6C4D] px-1.5 py-0.5 text-[10px] font-extrabold text-white">
+                  {outOfStockCount + lowStockCount}
+                </span>
+              )}
+            </button>
             {canOpenDashboard && (
               <Link
                 href="/dashboard"
@@ -559,6 +639,99 @@ function KitchenDisplayContent({
           )}
         </div>
       </footer>
+
+      {/* Quick 1-Click 86 / Out-of-Stock Kitchen Drawer (syncs instantly to POS, QR Meja & Display TV!) */}
+      {stockDrawerOpen && (
+        <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-xs">
+          <div className="flex h-full w-full max-w-md flex-col border-l border-[#2F5740] bg-[#13261C] text-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#2F5740] bg-[#1D3B2B] px-5 py-4">
+              <div>
+                <h2 className="font-display text-base font-extrabold text-[#FEF5D4]">
+                  Kontrol Cepat Stok Menu (86)
+                </h2>
+                <p className="text-[11px] text-[#B8DABF]">
+                  Matikan menu habis dari dapur → langsung terkunci di POS Kasir, QR Meja &amp; TV!
+                </p>
+              </div>
+              <button
+                onClick={() => setStockDrawerOpen(false)}
+                className="rounded-xl p-1.5 text-[#B8DABF] hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="border-b border-[#2F5740] p-3.5">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[#B8DABF]" />
+                <input
+                  value={stockSearch}
+                  onChange={(e) => setStockSearch(e.target.value)}
+                  placeholder="Cari menu yang habis / menipis..."
+                  className="w-full rounded-xl border border-[#3B6B4F] bg-[#1B3527] py-2 pl-9 pr-3 text-xs font-semibold text-white placeholder:text-[#86A894] focus:border-[#FEF5D4] focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="flex-1 space-y-2 overflow-y-auto p-3.5">
+              {filteredStockMenus.map((m) => {
+                const isLow =
+                  m.is_available &&
+                  m.stock_portion !== null &&
+                  m.stock_portion !== undefined &&
+                  m.stock_portion <= 5;
+                return (
+                  <div
+                    key={m.id}
+                    className={`flex items-center justify-between gap-3 rounded-2xl border p-3 ${
+                      !m.is_available
+                        ? "border-[#EE6C4D]/50 bg-[#2C1A18]"
+                        : isLow
+                        ? "border-[#F5DF98]/60 bg-[#2A281A]"
+                        : "border-[#2F5740] bg-[#1B3527]"
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-extrabold text-white">
+                        {m.name}
+                      </p>
+                      <p className="mt-0.5 text-[10px] font-bold text-[#B8DABF]">
+                        {m.category} •{" "}
+                        {!m.is_available ? (
+                          <span className="text-[#FCA5A5]">HABIS (86)</span>
+                        ) : isLow ? (
+                          <span className="text-[#FEF5D4]">
+                            ⚠️ Menipis (Sisa {m.stock_portion} porsi)
+                          </span>
+                        ) : (
+                          <span>
+                            Tersedia ({m.stock_portion ?? "∞"} porsi)
+                          </span>
+                        )}
+                      </p>
+                    </div>
+                    <button
+                      disabled={togglingMenuId === m.id}
+                      onClick={() => toggleMenu86(m)}
+                      className={`shrink-0 rounded-xl px-3 py-1.5 text-[11px] font-extrabold transition disabled:opacity-50 ${
+                        m.is_available
+                          ? "bg-[#EE6C4D] text-white hover:bg-[#DC5A3B]"
+                          : "bg-[#5D9668] text-white hover:bg-[#477A52]"
+                      }`}
+                    >
+                      {togglingMenuId === m.id
+                        ? "..."
+                        : m.is_available
+                        ? "Tandai Habis"
+                        : "Aktifkan Lagi"}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

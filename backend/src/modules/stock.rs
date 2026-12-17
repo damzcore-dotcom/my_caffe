@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::error::{AppError, AppResult};
-use crate::models::{AuditLog, Ingredient, Shift, StockMovement};
+use crate::models::{AuditLog, Ingredient, RoleCode, Shift, StockMovement, WsEvent};
+use crate::modules::auth::{ensure_roles, ensure_tenant_access, Claims};
 use crate::state::AppState;
 
 #[derive(Debug, Serialize)]
@@ -47,10 +48,26 @@ pub struct CloseShiftResponse {
 
 /// GET /branches/{branch_id}/inventory
 pub async fn get_branch_inventory(
+    claims: Claims,
     Path(branch_id): Path<Uuid>,
     State(state): State<AppState>,
 ) -> AppResult<Json<BranchInventoryResponse>> {
+    ensure_roles(
+        &claims,
+        &[
+            RoleCode::Owner,
+            RoleCode::BranchManager,
+            RoleCode::Kitchen,
+            RoleCode::Cashier,
+        ],
+    )?;
     let store = state.store.read().await;
+    let branch = store
+        .branches
+        .iter()
+        .find(|b| b.id == branch_id)
+        .ok_or_else(|| AppError::NotFound("Cabang tidak ditemukan".into()))?;
+    ensure_tenant_access(&claims, branch.tenant_id)?;
     let ingredients: Vec<Ingredient> = store
         .ingredients
         .iter()
@@ -81,10 +98,12 @@ pub async fn get_branch_inventory(
 
 /// POST /branches/{branch_id}/ingredients — Add a new tracked ingredient
 pub async fn create_ingredient(
+    claims: Claims,
     Path(branch_id): Path<Uuid>,
     State(state): State<AppState>,
     Json(payload): Json<CreateIngredientRequest>,
 ) -> AppResult<Json<Ingredient>> {
+    ensure_roles(&claims, &[RoleCode::Owner, RoleCode::BranchManager])?;
     if payload.name.trim().is_empty() {
         return Err(AppError::BadRequest("Nama bahan baku wajib diisi".into()));
     }
@@ -95,6 +114,7 @@ pub async fn create_ingredient(
         .find(|b| b.id == branch_id)
         .cloned()
         .ok_or_else(|| AppError::NotFound("Cabang tidak ditemukan".into()))?;
+    ensure_tenant_access(&claims, branch.tenant_id)?;
 
     let ing = Ingredient {
         id: Uuid::new_v4(),
@@ -111,7 +131,7 @@ pub async fn create_ingredient(
         id: Uuid::new_v4(),
         tenant_id: branch.tenant_id,
         branch_id: Some(branch_id),
-        actor_name: "Admin / Owner".into(),
+        actor_name: claims.full_name,
         action: "ingredient_created".into(),
         entity_type: "ingredient".into(),
         entity_id: Some(ing.id),
@@ -124,12 +144,17 @@ pub async fn create_ingredient(
     Ok(Json(ing))
 }
 
-/// POST /branches/{branch_id}/stock-movements
+/// POST /branches/{branch_id}/stock-movements — Adjust ingredient stock & broadcast real-time menu availability update
 pub async fn record_stock_movement(
+    claims: Claims,
     Path(branch_id): Path<Uuid>,
     State(state): State<AppState>,
     Json(payload): Json<RecordStockMovementRequest>,
 ) -> AppResult<Json<Ingredient>> {
+    ensure_roles(
+        &claims,
+        &[RoleCode::Owner, RoleCode::BranchManager, RoleCode::Kitchen],
+    )?;
     let mut store = state.store.write().await;
 
     let idx = store
@@ -137,6 +162,7 @@ pub async fn record_stock_movement(
         .iter()
         .position(|i| i.id == payload.ingredient_id && i.branch_id == branch_id)
         .ok_or_else(|| AppError::NotFound("Bahan baku tidak ditemukan".into()))?;
+    ensure_tenant_access(&claims, store.ingredients[idx].tenant_id)?;
 
     let new_stock = (store.ingredients[idx].current_stock + payload.quantity_delta).max(0.0);
     store.ingredients[idx].current_stock = new_stock;
@@ -159,7 +185,7 @@ pub async fn record_stock_movement(
         id: Uuid::new_v4(),
         tenant_id: updated.tenant_id,
         branch_id: Some(branch_id),
-        actor_name: "Manajer Cabang".into(),
+        actor_name: claims.full_name,
         action: format!("stock_{}", payload.movement_type),
         entity_type: "ingredient".into(),
         entity_id: Some(updated.id),
@@ -169,16 +195,38 @@ pub async fn record_stock_movement(
         ),
         created_at: now,
     });
+    drop(store);
+
+    // Notify POS, KDS, QR Meja, and Display TV immediately when ingredient stock changes!
+    state
+        .broadcast_branch(
+            branch_id,
+            WsEvent::CatalogUpdated {
+                kind: "menu".into(),
+            },
+        )
+        .await;
 
     Ok(Json(updated))
 }
 
 /// GET /branches/{branch_id}/shifts/current
 pub async fn get_current_shift(
+    claims: Claims,
     Path(branch_id): Path<Uuid>,
     State(state): State<AppState>,
 ) -> AppResult<Json<Option<Shift>>> {
+    ensure_roles(
+        &claims,
+        &[RoleCode::Cashier, RoleCode::BranchManager, RoleCode::Owner],
+    )?;
     let store = state.store.read().await;
+    let branch = store
+        .branches
+        .iter()
+        .find(|b| b.id == branch_id)
+        .ok_or_else(|| AppError::NotFound("Cabang tidak ditemukan".into()))?;
+    ensure_tenant_access(&claims, branch.tenant_id)?;
     let shift = store
         .shifts
         .iter()
@@ -189,10 +237,15 @@ pub async fn get_current_shift(
 
 /// POST /branches/{branch_id}/shifts/close
 pub async fn close_current_shift(
+    claims: Claims,
     Path(branch_id): Path<Uuid>,
     State(state): State<AppState>,
     Json(payload): Json<CloseShiftRequest>,
 ) -> AppResult<Json<CloseShiftResponse>> {
+    ensure_roles(
+        &claims,
+        &[RoleCode::Cashier, RoleCode::BranchManager, RoleCode::Owner],
+    )?;
     let mut store = state.store.write().await;
 
     let idx = store
@@ -200,6 +253,7 @@ pub async fn close_current_shift(
         .iter()
         .position(|s| s.branch_id == branch_id && s.status == "open")
         .ok_or_else(|| AppError::NotFound("Tidak ada shift kasir yang sedang buka".into()))?;
+    ensure_tenant_access(&claims, store.shifts[idx].tenant_id)?;
 
     let expected = store.shifts[idx].expected_cash;
     let variance = payload.actual_cash - expected;

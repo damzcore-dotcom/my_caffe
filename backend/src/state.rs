@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use chrono::{Duration, Utc};
+use chrono::{DateTime, Duration, Utc};
 use serde::Deserialize;
 use sqlx::PgPool;
 use tokio::sync::{broadcast, RwLock};
@@ -9,6 +9,7 @@ use uuid::Uuid;
 
 use crate::config::Config;
 use crate::models::*;
+use crate::modules::auth::hash_secret;
 
 // Deterministic UUIDs for demos, frontend deep links, and reproducible tests
 pub const TENANT_KOPI_BOTANI: Uuid = Uuid::from_u128(0x11111111_1111_1111_1111_111111111111);
@@ -69,6 +70,7 @@ pub struct AppState {
     pub store: Arc<RwLock<DataStore>>,
     pub pg_pool: Option<PgPool>,
     pub ws_channels: Arc<RwLock<HashMap<Uuid, broadcast::Sender<WsEvent>>>>,
+    pub login_attempts: Arc<RwLock<HashMap<String, Vec<DateTime<Utc>>>>>,
 }
 
 impl AppState {
@@ -78,6 +80,7 @@ impl AppState {
             store: Arc::new(RwLock::new(DataStore::seeded())),
             pg_pool,
             ws_channels: Arc::new(RwLock::new(HashMap::new())),
+            login_attempts: Arc::new(RwLock::new(HashMap::new())),
         }
     }
 
@@ -239,8 +242,8 @@ impl DataStore {
                 role: RoleCode::Owner,
                 full_name: "Arif Wicaksono".to_string(),
                 email: "owner@kopibotani.id".to_string(),
-                password: "password123".to_string(),
-                cashier_pin: Some("9999".to_string()),
+                password: hash_secret("password123", "seed-owner-pwd"),
+                cashier_pin: Some(hash_secret("9999", "seed-owner-pin")),
                 totp_enabled: true,
             },
             User {
@@ -250,8 +253,8 @@ impl DataStore {
                 role: RoleCode::BranchManager,
                 full_name: "Dimas Pratama".to_string(),
                 email: "manajer@kopibotani.id".to_string(),
-                password: "password123".to_string(),
-                cashier_pin: Some("1122".to_string()),
+                password: hash_secret("password123", "seed-mgr-pwd"),
+                cashier_pin: Some(hash_secret("1122", "seed-mgr-pin")),
                 totp_enabled: false,
             },
             User {
@@ -261,8 +264,8 @@ impl DataStore {
                 role: RoleCode::Cashier,
                 full_name: "Rani Kartika".to_string(),
                 email: "kasir@kopibotani.id".to_string(),
-                password: "password123".to_string(),
-                cashier_pin: Some("1234".to_string()),
+                password: hash_secret("password123", "seed-kasir-pwd"),
+                cashier_pin: Some(hash_secret("1234", "seed-kasir-pin")),
                 totp_enabled: false,
             },
             User {
@@ -272,8 +275,8 @@ impl DataStore {
                 role: RoleCode::Kitchen,
                 full_name: "Chef Bagas".to_string(),
                 email: "dapur@kopibotani.id".to_string(),
-                password: "password123".to_string(),
-                cashier_pin: Some("5678".to_string()),
+                password: hash_secret("password123", "seed-dapur-pwd"),
+                cashier_pin: Some(hash_secret("5678", "seed-dapur-pin")),
                 totp_enabled: false,
             },
             User {
@@ -283,8 +286,8 @@ impl DataStore {
                 role: RoleCode::Owner,
                 full_name: "Clara Wijaya".to_string(),
                 email: "owner@senjaroastery.id".to_string(),
-                password: "password123".to_string(),
-                cashier_pin: Some("7777".to_string()),
+                password: hash_secret("password123", "seed-senja-pwd"),
+                cashier_pin: Some(hash_secret("7777", "seed-senja-pin")),
                 totp_enabled: true,
             },
         ];

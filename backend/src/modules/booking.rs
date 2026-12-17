@@ -7,7 +7,8 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::error::{AppError, AppResult};
-use crate::models::{Booking, BookingStatus, TableSession, TableStatus, WsEvent};
+use crate::models::{Booking, BookingStatus, RoleCode, TableSession, TableStatus, WsEvent};
+use crate::modules::auth::{ensure_roles, ensure_tenant_access, Claims};
 use crate::state::AppState;
 
 #[derive(Debug, Deserialize)]
@@ -24,12 +25,28 @@ pub struct CreateBookingRequest {
     pub notes: Option<String>,
 }
 
-/// GET /branches/{branch_id}/bookings
+/// GET /branches/{branch_id}/bookings (Staff JWT required to protect customer phone PII)
 pub async fn list_branch_bookings(
+    claims: Claims,
     Path(branch_id): Path<Uuid>,
     State(state): State<AppState>,
 ) -> AppResult<Json<Vec<Booking>>> {
+    ensure_roles(
+        &claims,
+        &[
+            RoleCode::Cashier,
+            RoleCode::BranchManager,
+            RoleCode::Owner,
+            RoleCode::Waiter,
+        ],
+    )?;
     let store = state.store.read().await;
+    let branch = store
+        .branches
+        .iter()
+        .find(|b| b.id == branch_id)
+        .ok_or_else(|| AppError::NotFound("Cabang tidak ditemukan".into()))?;
+    ensure_tenant_access(&claims, branch.tenant_id)?;
     let mut bookings: Vec<Booking> = store
         .bookings
         .iter()
@@ -160,11 +177,21 @@ pub async fn create_booking(
     Ok(Json(booking))
 }
 
-/// POST /bookings/{booking_id}/check-in — Marks booking checked in & opens active table session
+/// POST /bookings/{booking_id}/check-in — Marks booking checked in & opens active table session (Staff JWT required)
 pub async fn checkin_booking(
+    claims: Claims,
     Path(booking_id): Path<Uuid>,
     State(state): State<AppState>,
 ) -> AppResult<Json<serde_json::Value>> {
+    ensure_roles(
+        &claims,
+        &[
+            RoleCode::Cashier,
+            RoleCode::BranchManager,
+            RoleCode::Owner,
+            RoleCode::Waiter,
+        ],
+    )?;
     let mut store = state.store.write().await;
 
     let idx = store
@@ -172,6 +199,7 @@ pub async fn checkin_booking(
         .iter()
         .position(|b| b.id == booking_id)
         .ok_or_else(|| AppError::NotFound("Booking tidak ditemukan".into()))?;
+    ensure_tenant_access(&claims, store.bookings[idx].tenant_id)?;
 
     let b_status = store.bookings[idx].status.clone();
     if matches!(b_status, BookingStatus::Cancelled | BookingStatus::Expired) {
@@ -246,11 +274,16 @@ pub async fn checkin_booking(
     })))
 }
 
-/// POST /bookings/{booking_id}/cancel
+/// POST /bookings/{booking_id}/cancel (Staff JWT required)
 pub async fn cancel_booking(
+    claims: Claims,
     Path(booking_id): Path<Uuid>,
     State(state): State<AppState>,
 ) -> AppResult<Json<Booking>> {
+    ensure_roles(
+        &claims,
+        &[RoleCode::Cashier, RoleCode::BranchManager, RoleCode::Owner],
+    )?;
     let mut store = state.store.write().await;
 
     let idx = store
@@ -258,6 +291,7 @@ pub async fn cancel_booking(
         .iter()
         .position(|b| b.id == booking_id)
         .ok_or_else(|| AppError::NotFound("Booking tidak ditemukan".into()))?;
+    ensure_tenant_access(&claims, store.bookings[idx].tenant_id)?;
 
     store.bookings[idx].status = BookingStatus::Cancelled;
     let booking = store.bookings[idx].clone();

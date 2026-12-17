@@ -9,7 +9,7 @@ import {
   Plus,
   X,
 } from "lucide-react";
-import { apiFetch, BRANCH_KEMANG_ID, formatRp, formatTimeWib } from "@/lib/api";
+import { authFetch, BRANCH_KEMANG_ID, formatRp, formatTimeWib } from "@/lib/api";
 import type { Ingredient } from "@/lib/types";
 import { StaffGuard } from "@/components/StaffGuard";
 import { DashboardShell } from "@/components/DashboardShell";
@@ -63,7 +63,7 @@ function AdminInventoryContent({
 
   const loadInventory = useCallback(async () => {
     try {
-      const res = await apiFetch<{
+      const res = await authFetch<{
         ingredients: Ingredient[];
         recent_movements: StockMovement[];
       }>(`/branches/${BRANCH_KEMANG_ID}/inventory`);
@@ -81,7 +81,7 @@ function AdminInventoryContent({
   async function handleAddIngredient(e: React.FormEvent) {
     e.preventDefault();
     try {
-      await apiFetch(`/branches/${BRANCH_KEMANG_ID}/ingredients`, {
+      await authFetch(`/branches/${BRANCH_KEMANG_ID}/ingredients`, {
         method: "POST",
         body: JSON.stringify({
           name: ingName,
@@ -106,7 +106,7 @@ function AdminInventoryContent({
     const signedQty =
       moveType === "waste" ? -Math.abs(Number(moveQty)) : Number(moveQty);
     try {
-      await apiFetch(`/branches/${BRANCH_KEMANG_ID}/stock-movements`, {
+      await authFetch(`/branches/${BRANCH_KEMANG_ID}/stock-movements`, {
         method: "POST",
         body: JSON.stringify({
           ingredient_id: selectedIng.id,

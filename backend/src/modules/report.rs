@@ -5,8 +5,9 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::error::AppResult;
-use crate::models::{AuditLog, OrderStatus, TableStatus};
+use crate::error::{AppError, AppResult};
+use crate::models::{AuditLog, OrderStatus, RoleCode, TableStatus};
+use crate::modules::auth::{ensure_roles, Claims};
 use crate::state::{AppState, BRANCH_CANGGU, BRANCH_DAGO, BRANCH_KEMANG, TENANT_KOPI_BOTANI};
 
 #[derive(Debug, Deserialize)]
@@ -60,13 +61,21 @@ pub struct DashboardSummaryResponse {
     pub recent_audit_logs: Vec<AuditLog>,
 }
 
-/// GET /dashboard/summary — Multi-branch Owner KPI & Analytics payload
+/// GET /dashboard/summary — Multi-branch Owner/Manager KPI & Analytics payload (JWT + strict tenant isolation)
 pub async fn get_dashboard_summary(
+    claims: Claims,
     Query(query): Query<DashboardQuery>,
     State(state): State<AppState>,
 ) -> AppResult<Json<DashboardSummaryResponse>> {
+    ensure_roles(&claims, &[RoleCode::Owner, RoleCode::BranchManager])?;
     let store = state.store.read().await;
-    let tenant_id = query.tenant_id.unwrap_or(TENANT_KOPI_BOTANI);
+    let tenant_id = if claims.role == RoleCode::SuperAdmin {
+        query.tenant_id.unwrap_or(TENANT_KOPI_BOTANI)
+    } else {
+        claims
+            .tenant_id
+            .ok_or_else(|| AppError::Forbidden("Akses tenant tidak valid".into()))?
+    };
 
     let tenant = store
         .tenants

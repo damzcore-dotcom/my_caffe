@@ -10,7 +10,10 @@ use sha2::Sha256;
 use uuid::Uuid;
 
 use crate::error::{AppError, AppResult};
-use crate::models::{MerchantTier, Payment, PaymentMethod, PaymentStatus, WsEvent};
+use crate::models::{MerchantTier, Payment, PaymentMethod, PaymentStatus, RoleCode, WsEvent};
+use crate::modules::auth::{
+    constant_time_eq, ensure_roles, ensure_tenant_access, Claims, OptionalClaims,
+};
 use crate::state::AppState;
 
 type HmacSha256 = Hmac<Sha256>;
@@ -76,6 +79,7 @@ pub fn sign_webhook_payload(secret: &str, body: &str) -> String {
 
 /// POST /payments/qris — Creates a dynamic QRIS payment bound to order grand_total
 pub async fn create_qris_payment(
+    OptionalClaims(maybe_claims): OptionalClaims,
     State(state): State<AppState>,
     Json(payload): Json<CreateQrisPaymentRequest>,
 ) -> AppResult<Json<Payment>> {
@@ -91,10 +95,18 @@ pub async fn create_qris_payment(
         return Err(AppError::Conflict("Pesanan ini sudah lunas".into()));
     }
 
-    // Apply active table session DP credit if requested
+    // Apply active table session DP credit ONLY if authorized staff requested it
     let mut dp_applied: i64 = 0;
     let cur_order_total = store.orders[order_idx].grand_total;
     if payload.apply_dp_credit.unwrap_or(false) {
+        let claims = maybe_claims.as_ref().ok_or_else(|| {
+            AppError::Unauthorized("Otorisasi staf diperlukan untuk menerapkan kredit DP".into())
+        })?;
+        ensure_roles(
+            claims,
+            &[RoleCode::Cashier, RoleCode::BranchManager, RoleCode::Owner],
+        )?;
+        ensure_tenant_access(claims, store.orders[order_idx].tenant_id)?;
         if let Some(sess_id) = store.orders[order_idx].table_session_id {
             if let Some(sess) = store
                 .table_sessions
@@ -167,11 +179,16 @@ pub async fn create_qris_payment(
     Ok(Json(payment))
 }
 
-/// POST /payments/cash — Marks order paid via Cash (with optional Reservation DP Credit deduction) & updates open cashier shift
+/// POST /payments/cash — Marks order paid via Cash (Staff JWT required) & updates open cashier shift
 pub async fn create_cash_payment(
+    claims: Claims,
     State(state): State<AppState>,
     Json(payload): Json<CreateCashPaymentRequest>,
 ) -> AppResult<Json<CashPaymentResponse>> {
+    ensure_roles(
+        &claims,
+        &[RoleCode::Cashier, RoleCode::BranchManager, RoleCode::Owner],
+    )?;
     let mut store = state.store.write().await;
 
     let order_idx = store
@@ -179,6 +196,8 @@ pub async fn create_cash_payment(
         .iter()
         .position(|o| o.id == payload.order_id)
         .ok_or_else(|| AppError::NotFound("Pesanan tidak ditemukan".into()))?;
+
+    ensure_tenant_access(&claims, store.orders[order_idx].tenant_id)?;
 
     if store.orders[order_idx].payment_status == PaymentStatus::Paid {
         return Err(AppError::Conflict("Pesanan sudah lunas".into()));
@@ -292,7 +311,7 @@ pub async fn handle_payment_webhook(
         .ok_or_else(|| AppError::Unauthorized("Missing X-Signature webhook header".into()))?;
 
     let expected_sig = sign_webhook_payload(&state.config.qris_webhook_secret, &body);
-    if provided_sig != expected_sig {
+    if !constant_time_eq(provided_sig.as_bytes(), expected_sig.as_bytes()) {
         return Err(AppError::Unauthorized(
             "Invalid webhook HMAC-SHA256 signature".into(),
         ));
@@ -391,7 +410,8 @@ pub async fn handle_payment_webhook(
     })))
 }
 
-/// Dev/Demo helper endpoint to simulate customer scanning & paying QRIS through the verified webhook pipeline
+/// Sandbox-only helper to simulate QRIS payment through the verified webhook pipeline.
+/// Strictly disabled when Payment Gateway environment is set to "production".
 pub async fn simulate_qris_paid(
     State(state): State<AppState>,
     Json(payload): Json<serde_json::Value>,
@@ -402,15 +422,27 @@ pub async fn simulate_qris_paid(
         .ok_or_else(|| AppError::BadRequest("external_ref wajib diisi".into()))?
         .to_string();
 
-    let amount = {
+    let (amount, is_production) = {
         let store = state.store.read().await;
-        store
+        let pay = store
             .payments
             .iter()
             .find(|p| p.external_ref == external_ref)
-            .map(|p| p.amount)
-            .ok_or_else(|| AppError::NotFound("Transaksi QRIS tidak ditemukan".into()))?
+            .ok_or_else(|| AppError::NotFound("Transaksi QRIS tidak ditemukan".into()))?;
+        let prod = store
+            .payment_settings
+            .iter()
+            .find(|s| s.tenant_id == pay.tenant_id)
+            .map(|s| s.environment.eq_ignore_ascii_case("production"))
+            .unwrap_or(false);
+        (pay.amount, prod)
     };
+
+    if is_production {
+        return Err(AppError::Forbidden(
+            "Simulasi bayar QRIS dinonaktifkan pada mode Production! Pembayaran hanya dapat dikonfirmasi melalui webhook resmi Midtrans/Xendit/DOKU.".into(),
+        ));
+    }
 
     let webhook_body = serde_json::to_string(&PaymentWebhookPayload {
         external_ref,

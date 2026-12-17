@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use crate::error::{AppError, AppResult};
 use crate::models::{AuditLog, CafeEvent, LandingPageConfig, Order, OrderType, ReceiptConfig, RoleCode, WsEvent};
-use crate::modules::auth::{ensure_roles, Claims};
+use crate::modules::auth::{ensure_roles, ensure_tenant_access, Claims};
 use crate::state::AppState;
 
 #[derive(Debug, Deserialize)]
@@ -225,6 +225,23 @@ pub async fn upload_admin_image(
         ));
     }
 
+    // Strict binary magic-byte validation to block disguised HTML/SVG/script/executable uploads
+    let detected_ext = if bytes.len() >= 8
+        && bytes[..8] == [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+    {
+        "png"
+    } else if bytes.len() >= 3 && bytes[..3] == [0xFF, 0xD8, 0xFF] {
+        "jpg"
+    } else if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        "webp"
+    } else {
+        return Err(AppError::BadRequest(
+            "File ditolak demi keamanan: hanya gambar asli JPG, PNG, atau WebP yang diizinkan.".into(),
+        ));
+    };
+    let _ = ext;
+    let ext = detected_ext;
+
     let dir = uploads_dir();
     fs::create_dir_all(&dir).map_err(|e| AppError::Internal(e.to_string()))?;
 
@@ -257,7 +274,10 @@ pub async fn serve_uploaded_image(Path(filename): Path<String>) -> impl IntoResp
             };
             (
                 StatusCode::OK,
-                [(header::CONTENT_TYPE, content_type)],
+                [
+                    (header::CONTENT_TYPE, content_type),
+                    (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+                ],
                 bytes,
             )
                 .into_response()
@@ -1189,11 +1209,19 @@ pub async fn list_system_printers(claims: Claims) -> AppResult<Json<PrinterListR
     Ok(Json(res))
 }
 
-/// POST /pos/print-receipt — Silently print thermal receipt directly to Windows default (or configured) printer
+/// POST /pos/print-receipt — Silently print thermal receipt directly to Windows default (or configured) printer (Staff JWT required)
 pub async fn print_receipt_direct(
+    claims: Claims,
     State(state): State<AppState>,
     Json(payload): Json<PrintReceiptRequest>,
 ) -> AppResult<Json<PrintReceiptResponse>> {
+    ensure_roles(
+        &claims,
+        &[RoleCode::Cashier, RoleCode::BranchManager, RoleCode::Owner],
+    )?;
+    if payload.order.tenant_id != Uuid::nil() {
+        ensure_tenant_access(&claims, payload.order.tenant_id)?;
+    }
     let cfg = if let Some(override_cfg) = payload.receipt_config_override.clone() {
         override_cfg
     } else {

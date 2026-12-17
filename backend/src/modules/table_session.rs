@@ -12,6 +12,10 @@ use crate::models::{
     OrderItem, OrderStatus, OrderType, Payment, PaymentMethod, PaymentStatus, RoleCode,
     TableSession, TableStatus, Tenant, WsEvent,
 };
+use crate::modules::auth::{
+    check_rate_limit, clear_failed_attempts, ensure_roles, ensure_tenant_access,
+    record_failed_attempt, verify_secret, Claims,
+};
 use crate::modules::payment::compute_qris_mdr;
 use crate::state::{AppState, DataStore};
 
@@ -198,11 +202,21 @@ pub async fn list_branch_tables(
     Ok(Json(tables))
 }
 
-/// POST /table-sessions — Opens an active table session with a 4-digit PIN
+/// POST /table-sessions — Opens an active table session with a 4-digit PIN (Staff JWT required)
 pub async fn open_table_session(
+    claims: Claims,
     State(state): State<AppState>,
     Json(payload): Json<OpenTableSessionRequest>,
 ) -> AppResult<Json<TableSession>> {
+    ensure_roles(
+        &claims,
+        &[
+            RoleCode::Cashier,
+            RoleCode::BranchManager,
+            RoleCode::Owner,
+            RoleCode::Waiter,
+        ],
+    )?;
     if payload.guest_count <= 0 {
         return Err(AppError::BadRequest("Jumlah tamu harus lebih dari 0".into()));
     }
@@ -214,6 +228,7 @@ pub async fn open_table_session(
         .iter()
         .position(|t| t.id == payload.table_id && t.branch_id == payload.branch_id)
         .ok_or_else(|| AppError::NotFound("Meja tidak ditemukan pada cabang ini".into()))?;
+    ensure_tenant_access(&claims, store.tables[table_idx].tenant_id)?;
 
     // Check if an active session already exists for this table
     if let Some(existing) = store
@@ -376,13 +391,29 @@ pub async fn call_waiter(
     })))
 }
 
-/// POST /table-sessions/{session_id}/close — Protected by Manager/Owner PIN if unpaid bill > 0, supports Cleaning state
+/// POST /table-sessions/{session_id}/close — Protected by Staff JWT + Manager/Owner PIN if unpaid bill > 0
 pub async fn close_table_session(
+    claims: Claims,
     Path(session_id): Path<Uuid>,
     State(state): State<AppState>,
     body: Option<Json<CloseTableSessionRequest>>,
 ) -> AppResult<Json<TableSession>> {
+    ensure_roles(
+        &claims,
+        &[
+            RoleCode::Cashier,
+            RoleCode::BranchManager,
+            RoleCode::Owner,
+            RoleCode::Waiter,
+        ],
+    )?;
     let payload = body.map(|Json(p)| p).unwrap_or_default();
+
+    let pin_bucket = format!("mgr_pin:{}", session_id);
+    if payload.manager_pin.is_some() {
+        check_rate_limit(&state, &pin_bucket).await?;
+    }
+
     let mut store = state.store.write().await;
 
     let sess_idx = store
@@ -390,6 +421,7 @@ pub async fn close_table_session(
         .iter()
         .position(|s| s.id == session_id && s.status == "active")
         .ok_or_else(|| AppError::NotFound("Sesi meja aktif tidak ditemukan".into()))?;
+    ensure_tenant_access(&claims, store.table_sessions[sess_idx].tenant_id)?;
 
     let session = store.table_sessions[sess_idx].clone();
 
@@ -426,15 +458,22 @@ pub async fn close_table_session(
                         u.role,
                         RoleCode::Owner | RoleCode::BranchManager | RoleCode::SuperAdmin
                     )
-                    && u.cashier_pin.as_deref() == Some(provided_pin)
+                    && u.cashier_pin
+                        .as_deref()
+                        .map(|stored| verify_secret(provided_pin, stored))
+                        .unwrap_or(false)
             })
-            .cloned()
-            .ok_or_else(|| {
-                AppError::Forbidden(
-                    "PIN Manager/Owner tidak valid! Hanya Owner (9999) atau Branch Manager (1122) yang dapat paksa kosongkan meja belum lunas."
-                        .into(),
-                )
-            })?;
+            .cloned();
+
+        let Some(authorizer) = authorizer else {
+            drop(store);
+            record_failed_attempt(&state, &pin_bucket).await;
+            return Err(AppError::Forbidden(
+                "PIN otorisasi Manager/Owner tidak valid! Hanya Owner atau Manajer Cabang yang dapat paksa kosongkan meja belum lunas."
+                    .into(),
+            ));
+        };
+        clear_failed_attempts(&state, &pin_bucket).await;
 
         let reason_text = payload
             .reason
@@ -488,17 +527,28 @@ pub async fn close_table_session(
     Ok(Json(closed))
 }
 
-/// POST /branches/{branch_id}/tables/{table_id}/mark-clean — Releases a Cleaning table back to Available
+/// POST /branches/{branch_id}/tables/{table_id}/mark-clean — Releases a Cleaning table back to Available (Staff JWT required)
 pub async fn mark_table_clean(
+    claims: Claims,
     Path((branch_id, table_id)): Path<(Uuid, Uuid)>,
     State(state): State<AppState>,
 ) -> AppResult<Json<CafeTable>> {
+    ensure_roles(
+        &claims,
+        &[
+            RoleCode::Cashier,
+            RoleCode::BranchManager,
+            RoleCode::Owner,
+            RoleCode::Waiter,
+        ],
+    )?;
     let mut store = state.store.write().await;
     let idx = store
         .tables
         .iter()
         .position(|t| t.id == table_id && t.branch_id == branch_id)
         .ok_or_else(|| AppError::NotFound("Meja tidak ditemukan pada cabang ini".into()))?;
+    ensure_tenant_access(&claims, store.tables[idx].tenant_id)?;
 
     if store.tables[idx].status == TableStatus::Occupied {
         return Err(AppError::Conflict(
@@ -524,11 +574,21 @@ pub async fn mark_table_clean(
     Ok(Json(updated))
 }
 
-/// GET /branches/{branch_id}/tables/{table_id}/active-bill — Returns active session, orders, DP credit & live timers
+/// GET /branches/{branch_id}/tables/{table_id}/active-bill — Returns active session, orders, DP credit & live timers (Staff JWT required)
 pub async fn get_table_active_bill(
+    claims: Claims,
     Path((branch_id, table_id)): Path<(Uuid, Uuid)>,
     State(state): State<AppState>,
 ) -> AppResult<Json<TableActiveBillResponse>> {
+    ensure_roles(
+        &claims,
+        &[
+            RoleCode::Cashier,
+            RoleCode::BranchManager,
+            RoleCode::Owner,
+            RoleCode::Waiter,
+        ],
+    )?;
     let store = state.store.read().await;
 
     let table = store
@@ -537,6 +597,7 @@ pub async fn get_table_active_bill(
         .find(|t| t.id == table_id && t.branch_id == branch_id)
         .cloned()
         .ok_or_else(|| AppError::NotFound("Meja tidak ditemukan pada cabang ini".into()))?;
+    ensure_tenant_access(&claims, table.tenant_id)?;
 
     let active_session = store
         .table_sessions
@@ -635,12 +696,17 @@ pub async fn get_table_active_bill(
     }))
 }
 
-/// POST /table-sessions/{session_id}/settle — Settles ALL unpaid orders in a table session (Combined Bill / 1 Thermal Receipt)
+/// POST /table-sessions/{session_id}/settle — Settles ALL unpaid orders in a table session (Staff JWT required)
 pub async fn settle_table_session(
+    claims: Claims,
     Path(session_id): Path<Uuid>,
     State(state): State<AppState>,
     Json(payload): Json<SettleTableSessionRequest>,
 ) -> AppResult<Json<SettleTableSessionResponse>> {
+    ensure_roles(
+        &claims,
+        &[RoleCode::Cashier, RoleCode::BranchManager, RoleCode::Owner],
+    )?;
     let method_norm = payload.method.trim().to_lowercase();
     if method_norm != "cash" && method_norm != "qris" {
         return Err(AppError::BadRequest(
@@ -655,6 +721,7 @@ pub async fn settle_table_session(
         .iter()
         .position(|s| s.id == session_id && s.status == "active")
         .ok_or_else(|| AppError::NotFound("Sesi meja aktif tidak ditemukan".into()))?;
+    ensure_tenant_access(&claims, store.table_sessions[sess_idx].tenant_id)?;
 
     let session = store.table_sessions[sess_idx].clone();
 

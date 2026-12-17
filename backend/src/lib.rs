@@ -5,11 +5,14 @@ pub mod modules;
 pub mod state;
 
 use axum::{
-    http::{HeaderValue, Method},
+    extract::Request,
+    http::{header, HeaderValue, Method},
+    middleware::{self, Next},
+    response::Response,
     routing::{get, patch, post},
     Json, Router,
 };
-use tower_http::cors::{Any, CorsLayer};
+use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::trace::TraceLayer;
 
 use crate::modules::{
@@ -17,9 +20,44 @@ use crate::modules::{
 };
 use crate::state::AppState;
 
+async fn security_headers_middleware(req: Request, next: Next) -> Response {
+    let is_sensitive = req.uri().path().starts_with("/auth")
+        || req.uri().path().starts_with("/admin")
+        || req.uri().path().starts_with("/dashboard");
+    let mut res = next.run(req).await;
+    let headers = res.headers_mut();
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    headers.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("strict-origin-when-cross-origin"),
+    );
+    headers.insert(
+        header::HeaderName::from_static("permissions-policy"),
+        HeaderValue::from_static("camera=(), microphone=(), geolocation=()"),
+    );
+    if is_sensitive {
+        headers.insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("no-store, no-cache, must-revalidate"),
+        );
+    }
+    res
+}
+
 pub fn build_router(state: AppState) -> Router {
+    let allowed_origins: Vec<HeaderValue> = state
+        .config
+        .allowed_origins
+        .iter()
+        .filter_map(|o| o.parse::<HeaderValue>().ok())
+        .collect();
+
     let cors = CorsLayer::new()
-        .allow_origin(Any)
+        .allow_origin(AllowOrigin::list(allowed_origins))
         .allow_methods([
             Method::GET,
             Method::POST,
@@ -28,15 +66,19 @@ pub fn build_router(state: AppState) -> Router {
             Method::DELETE,
             Method::OPTIONS,
         ])
-        .allow_headers(Any)
-        .expose_headers([axum::http::header::CONTENT_TYPE]);
-
-    let _ = HeaderValue::from_static("*");
+        .allow_headers([
+            header::AUTHORIZATION,
+            header::CONTENT_TYPE,
+            header::ACCEPT,
+            header::HeaderName::from_static("x-signature"),
+        ])
+        .expose_headers([header::CONTENT_TYPE]);
 
     Router::new()
         .route("/health", get(health_check))
-        // Auth
+        // Auth & Account Security
         .route("/auth/login", post(auth::login))
+        .route("/auth/change-credentials", post(auth::change_credentials))
         // Tenant & Public Website
         .route("/tenants/me", get(tenant::get_my_tenant))
         .route(
@@ -203,6 +245,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/dashboard/summary", get(report::get_dashboard_summary))
         // WebSocket real-time per branch
         .route("/ws/branches/{branch_id}", get(ws::branch_ws_handler))
+        .layer(middleware::from_fn(security_headers_middleware))
         .layer(cors)
         .layer(TraceLayer::new_for_http())
         .with_state(state)
@@ -550,9 +593,34 @@ mod tests {
         assert_eq!(read_json(dup_wh).await["idempotent_duplicate"], true);
     }
 
+    async fn login_as_owner(app: &Router) -> String {
+        let login_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/auth/login")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({"email": "owner@kopibotani.id", "password": "password123"})
+                            .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(login_res.status(), StatusCode::OK);
+        read_json(login_res).await["access_token"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    }
+
     #[tokio::test]
     async fn test_open_bill_add_order_and_combined_settle() {
         let (app, state) = test_app();
+        let token = login_as_owner(&app).await;
+        let auth_hdr = format!("Bearer {}", token);
         let (table_id, menu_id) = {
             let store = state.store.read().await;
             let tbl = store
@@ -577,6 +645,7 @@ mod tests {
                 Request::builder()
                     .method("POST")
                     .uri("/table-sessions")
+                    .header("authorization", &auth_hdr)
                     .header("content-type", "application/json")
                     .body(Body::from(
                         json!({
@@ -602,6 +671,7 @@ mod tests {
                     Request::builder()
                         .method("POST")
                         .uri("/orders")
+                        .header("authorization", &auth_hdr)
                         .header("content-type", "application/json")
                         .body(Body::from(
                             json!({
@@ -628,6 +698,7 @@ mod tests {
                 Request::builder()
                     .method("GET")
                     .uri(format!("/branches/{}/tables/{}/active-bill", BRANCH_KEMANG, table_id))
+                    .header("authorization", &auth_hdr)
                     .body(Body::empty())
                     .unwrap(),
             )
@@ -646,6 +717,7 @@ mod tests {
                 Request::builder()
                     .method("POST")
                     .uri(format!("/table-sessions/{}/settle", session_id))
+                    .header("authorization", &auth_hdr)
                     .header("content-type", "application/json")
                     .body(Body::from(
                         json!({
@@ -672,6 +744,7 @@ mod tests {
                 Request::builder()
                     .method("GET")
                     .uri(format!("/branches/{}/tables/{}/active-bill", BRANCH_KEMANG, table_id))
+                    .header("authorization", &auth_hdr)
                     .body(Body::empty())
                     .unwrap(),
             )
@@ -686,6 +759,8 @@ mod tests {
     #[tokio::test]
     async fn test_manager_pin_guard_dp_credit_and_cleaning_flow() {
         let (app, state) = test_app();
+        let token = login_as_owner(&app).await;
+        let auth_hdr = format!("Bearer {}", token);
         let (table_id, menu_id) = {
             let store = state.store.read().await;
             let tbl = store
@@ -737,6 +812,7 @@ mod tests {
                 Request::builder()
                     .method("POST")
                     .uri(format!("/bookings/{}/check-in", booking_id))
+                    .header("authorization", &auth_hdr)
                     .body(Body::empty())
                     .unwrap(),
             )
@@ -755,6 +831,7 @@ mod tests {
                 Request::builder()
                     .method("POST")
                     .uri("/orders")
+                    .header("authorization", &auth_hdr)
                     .header("content-type", "application/json")
                     .body(Body::from(
                         json!({
@@ -780,6 +857,7 @@ mod tests {
                 Request::builder()
                     .method("GET")
                     .uri(format!("/branches/{}/tables/{}/active-bill", BRANCH_KEMANG, table_id))
+                    .header("authorization", &auth_hdr)
                     .body(Body::empty())
                     .unwrap(),
             )
@@ -799,6 +877,7 @@ mod tests {
                 Request::builder()
                     .method("POST")
                     .uri(format!("/table-sessions/{}/close", session_id))
+                    .header("authorization", &auth_hdr)
                     .header("content-type", "application/json")
                     .body(Body::from(json!({ "manager_pin": "1234" }).to_string())) // Cashier PIN rejected!
                     .unwrap(),
@@ -814,6 +893,7 @@ mod tests {
                 Request::builder()
                     .method("POST")
                     .uri(format!("/table-sessions/{}/close", session_id))
+                    .header("authorization", &auth_hdr)
                     .header("content-type", "application/json")
                     .body(Body::from(
                         json!({
@@ -836,6 +916,7 @@ mod tests {
                 Request::builder()
                     .method("GET")
                     .uri(format!("/branches/{}/tables/{}/active-bill", BRANCH_KEMANG, table_id))
+                    .header("authorization", &auth_hdr)
                     .body(Body::empty())
                     .unwrap(),
             )
@@ -850,6 +931,7 @@ mod tests {
                 Request::builder()
                     .method("POST")
                     .uri(format!("/branches/{}/tables/{}/mark-clean", BRANCH_KEMANG, table_id))
+                    .header("authorization", &auth_hdr)
                     .body(Body::empty())
                     .unwrap(),
             )
@@ -857,5 +939,217 @@ mod tests {
             .unwrap();
         assert_eq!(clean_res.status(), StatusCode::OK);
         assert_eq!(read_json(clean_res).await["status"], "available");
+    }
+
+    #[tokio::test]
+    async fn test_security_hardening_auth_guards_rate_limit_and_upload_magic_bytes() {
+        let (app, state) = test_app();
+        let (menu_id, order_id) = {
+            let store = state.store.read().await;
+            (store.menus[0].id, store.orders[0].id)
+        };
+
+        // 1. Unauthenticated requests to sensitive financial & operational endpoints MUST fail with 401
+        let dash_unauth = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/dashboard/summary")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(dash_unauth.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            dash_unauth.headers().get("x-frame-options").unwrap(),
+            "DENY"
+        );
+        assert_eq!(
+            dash_unauth.headers().get("x-content-type-options").unwrap(),
+            "nosniff"
+        );
+
+        let cash_unauth = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/payments/cash")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({"order_id": order_id, "cash_received": 999999}).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(cash_unauth.status(), StatusCode::UNAUTHORIZED);
+
+        // Forged from_pos=true without staff JWT MUST be rejected with 401
+        let forged_pos = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/orders")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({
+                            "branch_id": BRANCH_KEMANG,
+                            "order_type": "dine_in",
+                            "from_pos": true,
+                            "items": [{ "menu_id": menu_id, "quantity": 1 }]
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(forged_pos.status(), StatusCode::UNAUTHORIZED);
+
+        // 2. Brute-force login rate limiter blocks after 5 failed attempts with 429
+        for _ in 0..5 {
+            let res = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri("/auth/login")
+                        .header("content-type", "application/json")
+                        .body(Body::from(
+                            json!({"email": "kasir@kopibotani.id", "password": "wrong-password"})
+                                .to_string(),
+                        ))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+        }
+        let blocked = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/auth/login")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({"email": "kasir@kopibotani.id", "password": "password123"})
+                            .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(blocked.status(), StatusCode::TOO_MANY_REQUESTS);
+
+        // 3. Disguised HTML payload uploaded as .png is rejected by binary magic-byte validator
+        let owner_token = login_as_owner(&app).await;
+        let fake_png = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/admin/upload-image")
+                    .header("authorization", format!("Bearer {}", owner_token))
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({
+                            "filename": "evil.png",
+                            "data_base64": "data:image/png;base64,PGh0bWw+PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0PjwvaHRtbD4="
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(fake_png.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn test_ingredient_depletion_auto_disables_dependent_menu() {
+        let (app, state) = test_app();
+
+        // Pick a menu that has recipe_specs referencing an ingredient in BRANCH_KEMANG
+        let (menu_id, ing_id) = {
+            let store = state.store.read().await;
+            let m = store
+                .menus
+                .iter()
+                .find(|m| {
+                    m.tenant_id == TENANT_KOPI_BOTANI
+                        && m.recipe_specs.iter().any(|spec| {
+                            store
+                                .ingredients
+                                .iter()
+                                .any(|i| i.id == spec.ingredient_id && i.branch_id == BRANCH_KEMANG)
+                        })
+                })
+                .expect("Menu with tracked ingredient should exist");
+            (m.id, m.recipe_specs[0].ingredient_id)
+        };
+
+        // Zero out that ingredient's stock in BRANCH_KEMANG
+        {
+            let mut store = state.store.write().await;
+            let ing = store
+                .ingredients
+                .iter_mut()
+                .find(|i| i.id == ing_id && i.branch_id == BRANCH_KEMANG)
+                .unwrap();
+            ing.current_stock = 0.0;
+        }
+
+        // Public menu must automatically report is_available = false & stock_portion = 0
+        let menu_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/public/pendopo-coffee/purwakarta/menu")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(menu_res.status(), StatusCode::OK);
+        let menu_json = read_json(menu_res).await;
+        let item = menu_json["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|it| it["id"].as_str() == Some(&menu_id.to_string()))
+            .unwrap();
+        assert_eq!(item["is_available"], false);
+        assert_eq!(item["stock_portion"], 0);
+
+        // Ordering that menu must be automatically rejected
+        let owner_token = login_as_owner(&app).await;
+        let ord_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/orders")
+                    .header("authorization", format!("Bearer {}", owner_token))
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({
+                            "branch_id": BRANCH_KEMANG,
+                            "order_type": "takeaway",
+                            "from_pos": true,
+                            "items": [{ "menu_id": menu_id, "quantity": 1 }]
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(ord_res.status(), StatusCode::BAD_REQUEST);
     }
 }

@@ -36,6 +36,7 @@ import {
 } from "lucide-react";
 import {
   apiFetch,
+  authFetch,
   BRANCH_KEMANG_ID,
   DEFAULT_CAFE_SLUG,
   formatRp,
@@ -174,7 +175,7 @@ function CashierPosContent({
           `/public/${DEFAULT_CAFE_SLUG}/purwakarta/menu`
         ),
         apiFetch<BranchFloorLayoutResponse>(`/branches/${BRANCH_KEMANG_ID}/floor-layout`),
-        apiFetch<Shift | null>(`/branches/${BRANCH_KEMANG_ID}/shifts/current`),
+        authFetch<Shift | null>(`/branches/${BRANCH_KEMANG_ID}/shifts/current`),
         apiFetch<ReceiptConfig>(`/public/${DEFAULT_CAFE_SLUG}/receipt-config`).catch(
           () => DEFAULT_RECEIPT_CONFIG
         ),
@@ -207,7 +208,7 @@ function CashierPosContent({
     }
     setLoadingBill(true);
     try {
-      const bill = await apiFetch<TableActiveBillResponse>(
+      const bill = await authFetch<TableActiveBillResponse>(
         `/branches/${BRANCH_KEMANG_ID}/tables/${tableId}/active-bill`
       );
       setTableBill(bill);
@@ -347,7 +348,7 @@ function CashierPosContent({
   async function handleQuickCheckInBooking(bookingId: string) {
     setBusy(true);
     try {
-      const res = await apiFetch<{ table_session: { session_pin: string; table_label: string; dp_credit?: number } }>(
+      const res = await authFetch<{ table_session: { session_pin: string; table_label: string; dp_credit?: number } }>(
         `/bookings/${bookingId}/check-in`,
         { method: "POST" }
       );
@@ -443,7 +444,7 @@ function CashierPosContent({
       let activeSessionId: string | null = null;
       if (needsTable && selectedTable) {
         if (pendingBookingWithDp) {
-          const checkin = await apiFetch<{ table_session: TableSession }>(
+          const checkin = await authFetch<{ table_session: TableSession }>(
             `/bookings/${pendingBookingWithDp.id}/check-in`,
             { method: "POST" }
           );
@@ -451,7 +452,7 @@ function CashierPosContent({
         } else if (tableBill?.active_session?.id) {
           activeSessionId = tableBill.active_session.id;
         } else {
-          const openedSession = await apiFetch<TableSession>("/table-sessions", {
+          const openedSession = await authFetch<TableSession>("/table-sessions", {
             method: "POST",
             body: JSON.stringify({
               branch_id: BRANCH_KEMANG_ID,
@@ -463,8 +464,8 @@ function CashierPosContent({
         }
       }
 
-      // 1. Create order -> Backend automatically broadcasts to KDS Dapur!
-      const order = await apiFetch<Order>("/orders", {
+      // 1. Create order -> Backend automatically verifies staff JWT & broadcasts to KDS Dapur!
+      const order = await authFetch<Order>("/orders", {
         method: "POST",
         body: JSON.stringify({
           branch_id: BRANCH_KEMANG_ID,
@@ -486,7 +487,7 @@ function CashierPosContent({
 
       if (action === "cash") {
         // 2. Record cash payment (automatically deducting Reservation DP credit if enabled!)
-        const cashRes = await apiFetch<{
+        const cashRes = await authFetch<{
           dp_credit_applied: number;
           net_payable: number;
           cash_received: number;
@@ -524,7 +525,7 @@ function CashierPosContent({
             : `✅ ${order.order_number} (${resolvedLabel}) LUNAS Tunai & masuk KDS!`;
         void triggerPostPaymentPrint(nextReceipt, msg);
       } else if (action === "qris") {
-        const payment = await apiFetch<Payment>("/payments/qris", {
+        const payment = await authFetch<Payment>("/payments/qris", {
           method: "POST",
           body: JSON.stringify({
             order_id: order.id,
@@ -608,7 +609,7 @@ function CashierPosContent({
 
     setBusy(true);
     try {
-      const res = await apiFetch<SettleTableSessionResponse>(
+      const res = await authFetch<SettleTableSessionResponse>(
         `/table-sessions/${tableBill.active_session.id}/settle`,
         {
           method: "POST",
@@ -675,7 +676,7 @@ function CashierPosContent({
     }
 
     if (force && !managerPinInput.trim()) {
-      setForceCloseError("Wajib masukkan PIN Manager (1122) atau Owner (9999).");
+      setForceCloseError("Wajib masukkan PIN otorisasi Manager atau Owner.");
       return;
     }
 
@@ -683,7 +684,7 @@ function CashierPosContent({
     setForceCloseError(null);
     try {
       const closedLabel = tableBill.table.label;
-      await apiFetch(`/table-sessions/${tableBill.active_session.id}/close`, {
+      await authFetch(`/table-sessions/${tableBill.active_session.id}/close`, {
         method: "POST",
         body: JSON.stringify({
           mark_cleaning: force ? forceCloseMarkCleaning : markCleaning,
@@ -719,7 +720,7 @@ function CashierPosContent({
   async function handleMarkTableClean(tableId: string, label: string) {
     setBusy(true);
     try {
-      await apiFetch(`/branches/${BRANCH_KEMANG_ID}/tables/${tableId}/mark-clean`, {
+      await authFetch(`/branches/${BRANCH_KEMANG_ID}/tables/${tableId}/mark-clean`, {
         method: "POST",
       });
       setToast(`✅ ${label} sudah bersih & kembali Kosong (Hijau)!`);
@@ -736,7 +737,7 @@ function CashierPosContent({
 
   async function handleCloseShift() {
     try {
-      const res = await apiFetch<{ cash_variance: number }>(
+      const res = await authFetch<{ cash_variance: number }>(
         `/branches/${BRANCH_KEMANG_ID}/shifts/close`,
         {
           method: "POST",
@@ -989,14 +990,22 @@ function CashierPosContent({
                       <div className="mt-1 flex items-center justify-between gap-1 text-[10px]">
                         <span
                           className={`truncate font-bold ${
-                            (item.stock_portion ?? 20) <= 10
+                            !item.is_available
+                              ? "rounded bg-[#FCE4E4] px-1.5 py-0.5 text-[#DC2626]"
+                              : (item.stock_portion ?? 99) <= 5
+                              ? "rounded bg-[#FEF5D4] px-1.5 py-0.5 text-[#B45309]"
+                              : (item.stock_portion ?? 20) <= 10
                               ? "text-[#D97706]"
                               : "text-[#2F855A]"
                           }`}
                         >
-                          {item.is_available
-                            ? `Sisa ${item.stock_portion ?? "∞"}`
-                            : "Habis"}
+                          {!item.is_available
+                            ? "HABIS (86)"
+                            : item.stock_portion !== null &&
+                              item.stock_portion !== undefined &&
+                              item.stock_portion <= 5
+                            ? `⚠️ Sisa ${item.stock_portion}`
+                            : `Sisa ${item.stock_portion ?? "∞"}`}
                         </span>
                         {inCart > 0 && (
                           <div
@@ -2223,12 +2232,12 @@ function CashierPosContent({
 
             <div className="mt-4 space-y-3 text-xs">
               <label className="block font-bold">
-                PIN Manager (1122) / Owner (9999)
+                PIN Otorisasi Manager / Owner
                 <input
                   type="password"
                   inputMode="numeric"
                   maxLength={6}
-                  placeholder="Masukkan 4 digit PIN..."
+                  placeholder="Masukkan PIN otorisasi..."
                   value={managerPinInput}
                   onChange={(e) => setManagerPinInput(e.target.value)}
                   className="mt-1 w-full rounded-xl border border-[#DCE7DD] bg-white px-3.5 py-2.5 text-center font-mono text-lg font-extrabold tracking-[0.4em]"
@@ -2307,7 +2316,7 @@ function CashierPosContent({
             let closedNow = false;
             if (isCombined && sessToClose) {
               try {
-                await apiFetch(`/table-sessions/${sessToClose}/close`, {
+                await authFetch(`/table-sessions/${sessToClose}/close`, {
                   method: "POST",
                   body: JSON.stringify({ mark_cleaning: markClean }),
                 });

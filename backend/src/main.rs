@@ -23,6 +23,9 @@ async fn main() {
         .init();
 
     let config = Config::from_env();
+    if config.using_default_secrets {
+        warn!("SECURITY NOTICE: JWT_SECRET atau QRIS_WEBHOOK_SECRET belum diatur di file .env — wajib ganti dengan kunci acak >=32 karakter sebelum online/produksi!");
+    }
 
     let pg_pool = if config.storage_mode == StorageMode::Postgres {
         if let Some(ref url) = config.database_url {

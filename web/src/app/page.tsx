@@ -3,16 +3,22 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
+  ArrowRight,
+  CalendarCheck,
   Camera,
   ChevronDown,
   Clock,
   Coffee,
   Instagram,
+  Leaf,
   MapPin,
   Menu,
   QrCode,
+  Search,
   Sparkles,
   Star,
+  Trees,
+  UtensilsCrossed,
   X,
   Zap,
 } from "lucide-react";
@@ -30,17 +36,17 @@ import type {
 } from "@/lib/types";
 
 const PASTEL_CARD_THEMES = [
-  "bg-[#E5F3E7] border-[#B8DABF]",
-  "bg-[#FEF5D4] border-[#F5DF98]",
-  "bg-[#E3F0FB] border-[#B7D5F0]",
-  "bg-[#FCE4E4] border-[#F3BFC2]",
+  "bg-[#E5F3E7]/85 border-[#B8DABF] hover:border-[#5D9668]",
+  "bg-[#FEF5D4]/85 border-[#F5DF98] hover:border-[#D97706]",
+  "bg-[#E3F0FB]/85 border-[#B7D5F0] hover:border-[#3B82F6]",
+  "bg-[#FCE4E4]/85 border-[#F3BFC2] hover:border-[#EE6C4D]",
 ];
 
 const GALLERY_THEME_MAP: Record<GalleryPhotoItem["color_theme"], string> = {
-  mint: "border-[#B8DABF] bg-[#E5F3E7]",
-  butter: "border-[#F5DF98] bg-[#FEF5D4]",
-  sky: "border-[#B7D5F0] bg-[#E3F0FB]",
-  pink: "border-[#F3BFC2] bg-[#FCE4E4]",
+  mint: "border-[#B8DABF] bg-[#E5F3E7]/90",
+  butter: "border-[#F5DF98] bg-[#FEF5D4]/90",
+  sky: "border-[#B7D5F0] bg-[#E3F0FB]/90",
+  pink: "border-[#F3BFC2] bg-[#FCE4E4]/90",
 };
 
 const FALLBACK_LANDING: LandingPageConfig = {
@@ -141,13 +147,22 @@ export default function PublicLandingPage() {
   const [categories, setCategories] = useState<string[]>([]);
   const [menuItems, setMenuItems] = useState<PublicMenuItem[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string>("Favorit");
+  const [menuSearch, setMenuSearch] = useState<string>("");
   const [showAllInCat, setShowAllInCat] = useState(false);
   const [loading, setLoading] = useState(true);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [quickBookOpen, setQuickBookOpen] = useState(false);
+  const [isScrolled, setIsScrolled] = useState(false);
 
   const [bookingTime, setBookingTime] = useState("16:00 WIB (Golden Hour)");
   const [guestCount, setGuestCount] = useState(4);
+
+  useEffect(() => {
+    const onScroll = () => setIsScrolled(window.scrollY > 18);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
 
   useEffect(() => {
     Promise.all([
@@ -182,46 +197,66 @@ export default function PublicLandingPage() {
 
   const limit = landing.menu_default_limit || 8;
 
-  const displayedMenu = useMemo(() => {
-    const list =
-      selectedCategory === "Favorit"
-        ? menuItems.filter((i) => i.is_best_seller)
-        : menuItems.filter((i) => i.category === selectedCategory);
-    return showAllInCat ? list : list.slice(0, limit);
-  }, [menuItems, selectedCategory, showAllInCat, limit]);
-
-  const totalInCategory = useMemo(() => {
-    if (selectedCategory === "Favorit") {
-      return menuItems.filter((i) => i.is_best_seller).length;
+  const filteredMenuPool = useMemo(() => {
+    const q = menuSearch.trim().toLowerCase();
+    if (q) {
+      return menuItems.filter(
+        (i) =>
+          i.name.toLowerCase().includes(q) ||
+          i.category.toLowerCase().includes(q) ||
+          i.description.toLowerCase().includes(q)
+      );
     }
-    return menuItems.filter((i) => i.category === selectedCategory).length;
-  }, [menuItems, selectedCategory]);
+    return selectedCategory === "Favorit"
+      ? menuItems.filter((i) => i.is_best_seller)
+      : menuItems.filter((i) => i.category === selectedCategory);
+  }, [menuItems, selectedCategory, menuSearch]);
+
+  const displayedMenu = useMemo(() => {
+    if (menuSearch.trim() || showAllInCat) return filteredMenuPool;
+    return filteredMenuPool.slice(0, limit);
+  }, [filteredMenuPool, menuSearch, showAllInCat, limit]);
+
+  const totalInCategory = filteredMenuPool.length;
 
   return (
-    <div className="min-h-screen overflow-x-hidden bg-[#FDFCF6] text-[#1F3A2B]">
+    /* NOTE: overflow-x-clip (NOT overflow-x-hidden) preserves native position:sticky on <header>! */
+    <div className="min-h-screen overflow-x-clip bg-[#FDFCF6] text-[#1F3A2B]">
       {/* 1. Dynamic Top Promo Bar */}
       {landing.promo_bar_enabled && landing.promo_bar_text.trim() && (
-        <div className="bg-[#5D9668] px-3 py-2 text-center text-[11px] font-semibold leading-snug text-white sm:px-4 sm:text-xs">
-          <div className="mx-auto flex max-w-7xl items-center justify-center gap-1.5">
-            <Zap className="h-3.5 w-3.5 shrink-0 fill-[#FEF5D4] text-[#FEF5D4]" />
+        <div className="bg-gradient-to-r from-[#477A52] via-[#5D9668] to-[#477A52] px-3 py-2 text-center text-[11px] font-semibold leading-snug text-white sm:px-4 sm:text-xs">
+          <div className="mx-auto flex max-w-7xl items-center justify-center gap-2">
+            <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/15">
+              <Zap className="h-3 w-3 fill-[#FEF5D4] text-[#FEF5D4]" />
+            </span>
             <span className="line-clamp-2 sm:line-clamp-1">{landing.promo_bar_text}</span>
           </div>
         </div>
       )}
 
-      {/* 2. Single-Line Desktop Header + Clean Mobile Header & Drawer */}
-      <header className="sticky top-0 z-30 border-b border-[#DCE7DD] bg-[#FDFCF6]/95 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 lg:h-[72px] lg:gap-6">
+      {/* 2. True Sticky Frosted-Glass Header (Smoothly Follows Scroll Down on Desktop & Mobile) */}
+      <header
+        className={`sticky top-0 z-40 transition-all duration-300 ${
+          isScrolled
+            ? "border-b border-[#B8DABF]/90 bg-[#FDFCF6]/90 shadow-[0_10px_30px_-10px_rgba(31,58,43,0.14)] backdrop-blur-xl"
+            : "border-b border-[#DCE7DD]/80 bg-[#FDFCF6]/95 backdrop-blur-md"
+        }`}
+      >
+        <div
+          className={`mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 transition-all duration-300 lg:gap-6 ${
+            isScrolled ? "h-14 lg:h-16" : "h-16 lg:h-[76px]"
+          }`}
+        >
           {/* Left: Brand */}
-          <Link href="/" className="flex min-w-0 shrink-0 items-center gap-2.5">
+          <Link href="/" className="group flex min-w-0 shrink-0 items-center gap-2.5">
             {landing.logo_url ? (
               <img
                 src={landing.logo_url}
                 alt={landing.brand_name}
-                className="h-9 w-9 shrink-0 rounded-full border-2 border-[#B8DABF] object-cover lg:h-10 lg:w-10"
+                className="h-9 w-9 shrink-0 rounded-full border-2 border-[#B8DABF] object-cover shadow-2xs transition group-hover:scale-105 lg:h-10 lg:w-10"
               />
             ) : (
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-2 border-[#B8DABF] bg-[#E5F3E7] text-[#477A52] lg:h-10 lg:w-10">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-2 border-[#B8DABF] bg-gradient-to-br from-[#E5F3E7] to-[#D1EAD5] text-[#477A52] shadow-2xs transition group-hover:scale-105 lg:h-10 lg:w-10">
                 <Coffee className="h-4 w-4 lg:h-5 lg:w-5" />
               </div>
             )}
@@ -236,41 +271,41 @@ export default function PublicLandingPage() {
           </Link>
 
           {/* Center: Desktop Single-Line Navigation */}
-          <nav className="hidden items-center gap-5 text-sm font-semibold text-[#5C7265] lg:flex xl:gap-7">
+          <nav className="hidden items-center gap-1 rounded-full border border-[#DCE7DD]/80 bg-white/75 p-1 text-sm font-semibold text-[#5C7265] shadow-2xs lg:flex">
             <a
               href="#menu-favorit"
-              className="whitespace-nowrap transition hover:text-[#1F3A2B]"
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 transition hover:bg-[#E5F3E7] hover:text-[#1F3A2B]"
             >
-              Menu{" "}
-              <span className="rounded-full bg-[#E5F3E7] px-1.5 py-0.5 text-[11px] font-bold text-[#477A52]">
+              Menu
+              <span className="rounded-full bg-[#E5F3E7] px-1.5 py-0.5 text-[10px] font-extrabold text-[#477A52]">
                 {menuItems.length || 109}
               </span>
             </a>
             {landing.gallery_enabled && (
               <a
                 href="#suasana"
-                className="whitespace-nowrap transition hover:text-[#1F3A2B]"
+                className="whitespace-nowrap rounded-full px-3.5 py-1.5 transition hover:bg-[#E5F3E7] hover:text-[#1F3A2B]"
               >
                 Galeri
               </a>
             )}
             <Link
-              href="/booking"
-              className="whitespace-nowrap transition hover:text-[#1F3A2B]"
+              href={`/booking?branch=${selectedSlug}`}
+              className="whitespace-nowrap rounded-full px-3.5 py-1.5 transition hover:bg-[#E5F3E7] hover:text-[#1F3A2B]"
             >
               Booking
             </Link>
             {(landing.story_enabled || landing.branches_section_enabled) && (
               <a
                 href="#cabang"
-                className="whitespace-nowrap transition hover:text-[#1F3A2B]"
+                className="whitespace-nowrap rounded-full px-3.5 py-1.5 transition hover:bg-[#E5F3E7] hover:text-[#1F3A2B]"
               >
                 Cabang &amp; Cerita
               </a>
             )}
           </nav>
 
-          {/* Right: Desktop Branch Picker (Compact) + Single-Line Coral CTA */}
+          {/* Right: Desktop Branch Picker + Coral CTA */}
           <div className="hidden shrink-0 items-center gap-2.5 lg:flex">
             <div className="relative flex items-center">
               <MapPin className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[#5D9668]" />
@@ -295,17 +330,18 @@ export default function PublicLandingPage() {
 
             <Link
               href={`/booking?branch=${selectedSlug}`}
-              className="inline-flex shrink-0 items-center whitespace-nowrap rounded-xl bg-[#EE6C4D] px-4 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-[#DC5A3B] xl:px-5 xl:text-sm"
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-[#EE6C4D] px-5 py-2.5 text-xs font-extrabold text-white shadow-sm shadow-[#EE6C4D]/25 transition hover:-translate-y-0.5 hover:bg-[#DC5A3B] xl:text-sm"
             >
-              {landing.navbar_cta_label}
+              <span>{landing.navbar_cta_label}</span>
+              <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           </div>
 
-          {/* Right: Mobile Compact Actions (Booking Pill + Hamburger Menu) */}
+          {/* Right: Mobile Compact Actions */}
           <div className="flex shrink-0 items-center gap-2 lg:hidden">
             <Link
               href={`/booking?branch=${selectedSlug}`}
-              className="whitespace-nowrap rounded-xl bg-[#EE6C4D] px-3.5 py-2 text-xs font-bold text-white shadow-2xs transition hover:bg-[#DC5A3B]"
+              className="whitespace-nowrap rounded-full bg-[#EE6C4D] px-3.5 py-2 text-xs font-extrabold text-white shadow-2xs transition hover:bg-[#DC5A3B]"
             >
               Booking
             </Link>
@@ -313,7 +349,7 @@ export default function PublicLandingPage() {
               type="button"
               onClick={() => setMobileNavOpen((prev) => !prev)}
               aria-label="Toggle Menu Navigasi"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[#B8DABF] bg-[#E5F3E7] text-[#1F3A2B] transition hover:bg-[#D5ECDA]"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-[#B8DABF] bg-[#E5F3E7] text-[#1F3A2B] transition hover:bg-[#D5ECDA]"
             >
               {mobileNavOpen ? (
                 <X className="h-5 w-5" />
@@ -326,8 +362,7 @@ export default function PublicLandingPage() {
 
         {/* Mobile Slide-Down Drawer */}
         {mobileNavOpen && (
-          <div className="border-t border-[#DCE7DD] bg-[#FDFCF6] px-4 pb-5 pt-4 shadow-lg lg:hidden">
-            {/* Branch Selector Full Width */}
+          <div className="border-t border-[#DCE7DD] bg-[#FDFCF6] px-4 pb-5 pt-4 shadow-xl lg:hidden">
             <div className="mb-4">
               <label className="mb-1.5 block text-[11px] font-extrabold uppercase tracking-wider text-[#5D9668]">
                 Pilih Lokasi Cabang
@@ -354,7 +389,6 @@ export default function PublicLandingPage() {
               </div>
             </div>
 
-            {/* Mobile Nav Links */}
             <nav className="grid grid-cols-2 gap-2 text-xs font-bold">
               <a
                 href="#menu-favorit"
@@ -388,7 +422,6 @@ export default function PublicLandingPage() {
               </a>
             </nav>
 
-            {/* Mobile Drawer CTAs */}
             <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
               <Link
                 href={`/booking?branch=${selectedSlug}`}
@@ -410,86 +443,212 @@ export default function PublicLandingPage() {
         )}
       </header>
 
-      {/* 3. Dynamic Hero Section (Mobile-First Polish) */}
-      <section className="mx-auto max-w-7xl px-4 py-7 sm:py-12 lg:py-16">
-        <div className="grid items-center gap-8 lg:grid-cols-12 lg:gap-12">
-          {/* Text Column */}
-          <div className="lg:col-span-6">
-            <div className="flex flex-wrap items-center gap-2">
-              {landing.hero_badge_text && (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#5D9668] bg-white px-3 py-1 text-[11px] font-extrabold uppercase tracking-wider text-[#477A52] shadow-2xs sm:px-4 sm:py-1.5 sm:text-xs">
-                  <Sparkles className="h-3.5 w-3.5 text-[#F59E0B]" />
-                  {landing.hero_badge_text}
+      {/* 3. Elevated Botanical Hero Section */}
+      <section className="relative overflow-hidden">
+        {/* Soft Ambient Pastel Matcha & Butter Glow */}
+        <div className="pointer-events-none absolute -left-24 -top-24 h-80 w-80 rounded-full bg-[#E5F3E7] opacity-80 blur-3xl" />
+        <div className="pointer-events-none absolute -right-24 top-12 h-96 w-96 rounded-full bg-[#FEF5D4] opacity-75 blur-3xl" />
+
+        <div className="relative mx-auto max-w-7xl px-4 pb-10 pt-8 sm:pb-14 sm:pt-12 lg:pb-16 lg:pt-14">
+          <div className="grid items-center gap-9 lg:grid-cols-12 lg:gap-12">
+            {/* Left: Editorial Copy + CTAs + Trust Metrics */}
+            <div className="lg:col-span-6">
+              <div className="flex flex-wrap items-center gap-2">
+                {landing.hero_badge_text && (
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[#B8DABF] bg-white px-3.5 py-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#477A52] shadow-2xs sm:text-xs">
+                    <Sparkles className="h-3.5 w-3.5 text-[#F59E0B]" />
+                    {landing.hero_badge_text}
+                  </span>
+                )}
+                {landing.hero_rating_text && (
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[#F5DF98] bg-[#FEF5D4] px-3.5 py-1.5 text-[11px] font-extrabold text-[#92400E] shadow-2xs sm:text-xs">
+                    <Star className="h-3.5 w-3.5 fill-[#F59E0B] text-[#F59E0B]" />
+                    {landing.hero_rating_text}
+                  </span>
+                )}
+              </div>
+
+              <h1 className="font-display mt-5 text-[32px] font-extrabold leading-[1.12] tracking-tight text-[#1F3A2B] sm:text-5xl lg:text-[54px]">
+                {landing.hero_title_line1}{" "}
+                <span className="relative inline-block text-[#477A52]">
+                  <span className="relative z-10">{landing.hero_title_highlight}</span>
+                  <span
+                    aria-hidden="true"
+                    className="absolute bottom-1 left-0 -z-0 h-3.5 w-full rounded-full bg-[#FEF5D4] sm:bottom-1.5 sm:h-4"
+                  />
                 </span>
-              )}
-              {landing.hero_rating_text && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-[#FEF5D4] px-3 py-1 text-[11px] font-extrabold text-[#92400E] sm:py-1.5 sm:text-xs">
-                  <Star className="h-3.5 w-3.5 fill-[#F59E0B] text-[#F59E0B]" />
-                  {landing.hero_rating_text}
-                </span>
-              )}
+              </h1>
+
+              <p className="mt-4 max-w-xl text-sm leading-relaxed text-[#5C7265] sm:mt-5 sm:text-base">
+                {landing.hero_description}
+              </p>
+
+              {/* Primary & Secondary CTAs */}
+              <div className="mt-6 grid grid-cols-1 gap-3 sm:mt-8 sm:flex sm:flex-wrap sm:items-center">
+                <Link
+                  href={`/booking?branch=${selectedSlug}`}
+                  className="inline-flex items-center justify-center gap-2 rounded-2xl bg-[#EE6C4D] px-6 py-3.5 text-sm font-extrabold text-white shadow-lg shadow-[#EE6C4D]/25 transition hover:-translate-y-0.5 hover:bg-[#DC5A3B]"
+                >
+                  <CalendarCheck className="h-4 w-4" />
+                  {landing.hero_primary_cta_label}
+                </Link>
+                <Link
+                  href={`/m/${selectedSlug}/M12`}
+                  className="inline-flex items-center justify-center gap-2 rounded-2xl border-2 border-[#5D9668] bg-white px-6 py-3.5 text-sm font-extrabold text-[#1F3A2B] shadow-2xs transition hover:-translate-y-0.5 hover:bg-[#E5F3E7]"
+                >
+                  <QrCode className="h-4 w-4 text-[#5D9668]" />
+                  {landing.hero_secondary_cta_label}
+                </Link>
+              </div>
+
+              {/* Balanced 3-Card Trust Highlights */}
+              <div className="mt-7 grid grid-cols-3 gap-2.5 sm:mt-9 sm:gap-3.5">
+                <div className="rounded-2xl border border-[#B8DABF] bg-[#E5F3E7]/75 p-3 shadow-2xs">
+                  <div className="flex items-center gap-1.5 text-[#477A52]">
+                    <UtensilsCrossed className="h-4 w-4 shrink-0" />
+                    <span className="tabular-nums font-display text-base font-extrabold text-[#1F3A2B] sm:text-lg">
+                      {menuItems.length || 109}+
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-[10px] font-bold text-[#5C7265] sm:text-[11px]">
+                    Menu Kopi &amp; Kuliner
+                  </p>
+                </div>
+
+                <div className="rounded-2xl border border-[#F5DF98] bg-[#FEF5D4]/80 p-3 shadow-2xs">
+                  <div className="flex items-center gap-1.5 text-[#B45309]">
+                    <Trees className="h-4 w-4 shrink-0" />
+                    <span className="font-display text-base font-extrabold text-[#1F3A2B] sm:text-lg">
+                      Joglo
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-[10px] font-bold text-[#5C7265] sm:text-[11px]">
+                    Taman &amp; Gazebo Asri
+                  </p>
+                </div>
+
+                <div className="rounded-2xl border border-[#B7D5F0] bg-[#E3F0FB]/80 p-3 shadow-2xs">
+                  <div className="flex items-center gap-1.5 text-[#1D4ED8]">
+                    <QrCode className="h-4 w-4 shrink-0" />
+                    <span className="font-display text-base font-extrabold text-[#1F3A2B] sm:text-lg">
+                      QR Fast
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-[10px] font-bold text-[#5C7265] sm:text-[11px]">
+                    Pesan Tanpa Antre
+                  </p>
+                </div>
+              </div>
             </div>
 
-            <h1 className="font-display mt-4 text-[30px] font-extrabold leading-[1.14] tracking-tight text-[#1F3A2B] sm:mt-5 sm:text-5xl lg:text-[52px]">
-              {landing.hero_title_line1}{" "}
-              <span className="text-[#477A52]">{landing.hero_title_highlight}</span>
-            </h1>
-
-            <p className="mt-3.5 max-w-xl text-sm leading-relaxed text-[#5C7265] sm:mt-5 sm:text-base">
-              {landing.hero_description}
-            </p>
-
-            <div className="mt-6 grid grid-cols-1 gap-2.5 sm:mt-8 sm:flex sm:flex-wrap sm:items-center sm:gap-3.5">
-              <Link
-                href={`/booking?branch=${selectedSlug}`}
-                className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#EE6C4D] px-6 py-3.5 text-sm font-bold text-white shadow-sm transition hover:bg-[#DC5A3B]"
-              >
-                {landing.hero_primary_cta_label}
-              </Link>
-              <Link
-                href={`/m/${selectedSlug}/M12`}
-                className="inline-flex items-center justify-center gap-2 rounded-xl border-2 border-[#5D9668] bg-white px-6 py-3.5 text-sm font-bold text-[#1F3A2B] transition hover:bg-[#E5F3E7]"
-              >
-                <QrCode className="h-4 w-4 text-[#5D9668]" />
-                {landing.hero_secondary_cta_label}
-              </Link>
-            </div>
-          </div>
-
-          {/* Right: Clean Unobstructed Hero Photo */}
-          <div className="relative lg:col-span-6">
-            <div className="relative overflow-hidden rounded-2xl border-4 border-white bg-[#E5F3E7] shadow-lg sm:rounded-3xl sm:shadow-xl">
-              <img
-                src={landing.hero_image_url || "/images/pendopo/hero-pendopo.jpg"}
-                alt={landing.brand_name}
-                className="h-60 w-full object-cover sm:h-[380px] lg:h-[440px]"
+            {/* Right: Layered Editorial Hero Photo */}
+            <div className="relative lg:col-span-6">
+              {/* Soft decorative pastel backplate */}
+              <div
+                aria-hidden="true"
+                className="absolute -inset-2.5 hidden rotate-[1.8deg] rounded-[32px] border-2 border-[#B8DABF] bg-[#E5F3E7]/85 sm:block"
               />
-              <div className="absolute bottom-3 left-3 flex items-center gap-2 rounded-full bg-[#1F3A2B]/80 px-3.5 py-1.5 text-[11px] font-semibold text-white backdrop-blur-sm">
-                <MapPin className="h-3.5 w-3.5 text-[#FEF5D4]" />
-                <span>
-                  {activeBranch
-                    ? shortBranchLabel(activeBranch.name, landing.brand_name)
-                    : "Purwakarta (Sadang)"}{" "}
-                  • {landing.booking_widget_favorite_note}
-                </span>
+              <div className="relative overflow-hidden rounded-3xl border-4 border-white bg-[#E5F3E7] shadow-2xl shadow-[#1F3A2B]/15">
+                <img
+                  src={landing.hero_image_url || "/images/pendopo/hero-pendopo.jpg"}
+                  alt={landing.brand_name}
+                  className="h-64 w-full object-cover transition duration-700 hover:scale-[1.03] sm:h-[400px] lg:h-[465px]"
+                />
+                {/* Subtle gradient scrim for clean badge contrast */}
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-[#1F3A2B]/70 via-[#1F3A2B]/25 to-transparent" />
+
+                {/* Top-Left Live Status Pill */}
+                <div className="absolute left-3.5 top-3.5 inline-flex items-center gap-2 rounded-full border border-white/40 bg-white/90 px-3 py-1.5 text-[11px] font-extrabold text-[#1F3A2B] shadow-md backdrop-blur-md">
+                  <span className="relative flex h-2 w-2">
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#2F855A] opacity-75" />
+                    <span className="relative inline-flex h-2 w-2 rounded-full bg-[#2F855A]" />
+                  </span>
+                  <span>
+                    {activeBranch?.is_open === false
+                      ? "Tutup Sementara"
+                      : `Buka Hari Ini • ${activeBranch?.opening_hours || "08:00 - 22:00"}`}
+                  </span>
+                </div>
+
+                {/* Bottom-Left Location Chip */}
+                <div className="absolute bottom-3.5 left-3.5 right-3.5 flex flex-wrap items-center justify-between gap-2">
+                  <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-[#1F3A2B]/80 px-3.5 py-1.5 text-[11px] font-bold text-white backdrop-blur-md">
+                    <MapPin className="h-3.5 w-3.5 shrink-0 text-[#FEF5D4]" />
+                    <span>
+                      {activeBranch
+                        ? shortBranchLabel(activeBranch.name, landing.brand_name)
+                        : "Purwakarta (Sadang)"}{" "}
+                      • {landing.booking_widget_favorite_note}
+                    </span>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* 5. Dynamic Ambience Gallery (Swipeable Carousel on Mobile, 4-Col Grid on Desktop) */}
+      {/* 4. Signature Experience Ribbon */}
+      <section className="border-y border-[#DCE7DD] bg-white/80">
+        <div className="mx-auto grid max-w-7xl grid-cols-2 gap-3 px-4 py-5 lg:grid-cols-4 lg:gap-6">
+          {[
+            {
+              icon: Leaf,
+              title: "Arsitektur Joglo Asli",
+              sub: "Ruang terbuka sejuk dikelilingi taman hijau",
+              tint: "bg-[#E5F3E7] text-[#477A52]",
+            },
+            {
+              icon: Coffee,
+              title: "Specialty & Matcha",
+              sub: "House blend pilihan & Uji Matcha premium",
+              tint: "bg-[#FEF5D4] text-[#B45309]",
+            },
+            {
+              icon: QrCode,
+              title: "QR Order & QRIS",
+              sub: "Pesan & bayar langsung dari meja Anda",
+              tint: "bg-[#E3F0FB] text-[#1D4ED8]",
+            },
+            {
+              icon: CalendarCheck,
+              title: "Booking & Pre-Order",
+              sub: "Amankan meja Joglo/Gazebo sebelum tiba",
+              tint: "bg-[#FCE4E4] text-[#DC2626]",
+            },
+          ].map((feat) => {
+            const Icon = feat.icon;
+            return (
+              <div key={feat.title} className="flex items-center gap-3">
+                <div
+                  className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl ${feat.tint}`}
+                >
+                  <Icon className="h-5 w-5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-extrabold text-[#1F3A2B] sm:text-sm">
+                    {feat.title}
+                  </p>
+                  <p className="line-clamp-1 text-[11px] text-[#5C7265]">{feat.sub}</p>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* 5. Dynamic Ambience Gallery */}
       {landing.gallery_enabled && landing.gallery_items.length > 0 && (
-        <section id="suasana" className="mx-auto max-w-7xl px-4 py-8 sm:py-10">
-          <div className="flex flex-wrap items-end justify-between gap-3">
+        <section id="suasana" className="scroll-mt-24 mx-auto max-w-7xl px-4 py-10 sm:py-14">
+          <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
               {landing.gallery_badge && (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E5F3E7] px-3 py-1 text-[11px] font-extrabold text-[#477A52] sm:px-3.5 sm:text-xs">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#B8DABF] bg-[#E5F3E7] px-3.5 py-1 text-[11px] font-extrabold text-[#477A52] sm:text-xs">
                   <Camera className="h-3.5 w-3.5" />
                   {landing.gallery_badge}
                 </span>
               )}
-              <h2 className="font-display mt-2 text-xl font-extrabold sm:text-3xl">
+              <h2 className="font-display mt-2.5 text-2xl font-extrabold tracking-tight text-[#1F3A2B] sm:text-3xl lg:text-4xl">
                 {landing.gallery_title}
               </h2>
             </div>
@@ -499,40 +658,40 @@ export default function PublicLandingPage() {
                 href={landing.instagram_url || "https://instagram.com"}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-full border border-[#F3BFC2] bg-[#FCE4E4] px-3.5 py-1.5 text-xs font-bold text-[#1F3A2B] hover:brightness-95 sm:px-4 sm:py-2"
+                className="inline-flex items-center gap-2 rounded-full border-2 border-[#F3BFC2] bg-[#FCE4E4] px-4 py-2 text-xs font-extrabold text-[#1F3A2B] shadow-2xs transition hover:-translate-y-0.5 hover:bg-[#F9D2D2]"
               >
-                <Instagram className="h-3.5 w-3.5 text-[#EE6C4D]" />
-                {landing.instagram_handle}
+                <Instagram className="h-4 w-4 text-[#EE6C4D]" />
+                <span>Ikuti {landing.instagram_handle}</span>
               </a>
             )}
           </div>
 
-          <div className="mt-5 flex snap-x snap-mandatory gap-4 overflow-x-auto pb-2 sm:mt-6 sm:grid sm:grid-cols-2 sm:overflow-visible sm:pb-0 lg:grid-cols-4">
+          <div className="mt-6 flex snap-x snap-mandatory gap-4 overflow-x-auto pb-2 sm:mt-8 sm:grid sm:grid-cols-2 sm:overflow-visible sm:pb-0 lg:grid-cols-4">
             {landing.gallery_items.map((photo) => {
               const tint =
                 GALLERY_THEME_MAP[photo.color_theme] || GALLERY_THEME_MAP.mint;
               return (
                 <article
                   key={photo.id}
-                  className={`w-[80vw] max-w-[300px] shrink-0 snap-center overflow-hidden rounded-2xl border-2 p-3 transition hover:-translate-y-0.5 hover:shadow-md sm:w-auto sm:max-w-none ${tint}`}
+                  className={`group w-[82vw] max-w-[310px] shrink-0 snap-center overflow-hidden rounded-3xl border-2 p-3 shadow-xs transition duration-300 hover:-translate-y-1 hover:shadow-xl sm:w-auto sm:max-w-none ${tint}`}
                 >
-                  <div className="overflow-hidden rounded-xl border-2 border-white bg-white">
+                  <div className="relative overflow-hidden rounded-2xl border-2 border-white bg-white shadow-2xs">
                     <img
                       src={photo.src}
                       alt={photo.title}
-                      className="h-44 w-full object-cover"
+                      className="h-48 w-full object-cover transition duration-500 group-hover:scale-105"
                     />
-                  </div>
-                  <div className="mt-3 px-1">
                     {photo.tag && (
-                      <span className="inline-block rounded-full bg-white px-2.5 py-0.5 text-[10px] font-extrabold text-[#477A52]">
+                      <span className="absolute left-2.5 top-2.5 rounded-full bg-white/95 px-2.5 py-1 text-[10px] font-extrabold text-[#1F3A2B] shadow-sm backdrop-blur-xs">
                         {photo.tag}
                       </span>
                     )}
-                    <h3 className="font-display mt-1.5 text-base font-extrabold text-[#1F3A2B]">
+                  </div>
+                  <div className="mt-3.5 px-1 pb-1">
+                    <h3 className="font-display text-base font-extrabold leading-snug text-[#1F3A2B]">
                       {photo.title}
                     </h3>
-                    <p className="mt-1 text-xs leading-relaxed text-[#5C7265]">
+                    <p className="mt-1.5 text-xs leading-relaxed text-[#5C7265]">
                       {photo.desc}
                     </p>
                   </div>
@@ -543,230 +702,417 @@ export default function PublicLandingPage() {
         </section>
       )}
 
-      {/* 6. Dynamic Menu Showcase (Mobile-Friendly Horizontal Cards + Desktop 4-Col Grid) */}
-      <section id="menu-favorit" className="mx-auto max-w-7xl px-4 py-8 sm:py-12">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h2 className="font-display text-xl font-extrabold text-[#1F3A2B] sm:text-3xl">
-              {landing.menu_section_title}{" "}
-              <span className="text-[#5D9668]">({menuItems.length})</span>
-            </h2>
-            <p className="mt-1 text-xs text-[#5C7265] sm:text-sm">
-              {landing.menu_section_subtitle}
-            </p>
-          </div>
-          <Link
-            href={`/m/${selectedSlug}/M12`}
-            className="rounded-full border border-[#B8DABF] bg-[#E5F3E7] px-4 py-2 text-xs font-bold text-[#1F3A2B] transition hover:bg-[#5D9668] hover:text-white"
-          >
-            Mode Pesan QR →
-          </Link>
-        </div>
+      {/* 6. Dynamic Menu Showcase with Quick Search */}
+      <section
+        id="menu-favorit"
+        className="scroll-mt-24 border-t border-[#DCE7DD]/80 bg-gradient-to-b from-[#FDFCF6] via-white to-[#FDFCF6] py-10 sm:py-16"
+      >
+        <div className="mx-auto max-w-7xl px-4">
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#F5DF98] bg-[#FEF5D4] px-3.5 py-1 text-[11px] font-extrabold text-[#92400E] sm:text-xs">
+                <UtensilsCrossed className="h-3.5 w-3.5" />
+                Katalog Menu Real-Time
+              </span>
+              <h2 className="font-display mt-2.5 text-2xl font-extrabold tracking-tight text-[#1F3A2B] sm:text-3xl lg:text-4xl">
+                {landing.menu_section_title}{" "}
+                <span className="text-[#5D9668]">({menuItems.length})</span>
+              </h2>
+              <p className="mt-1.5 max-w-2xl text-xs text-[#5C7265] sm:text-sm">
+                {landing.menu_section_subtitle}
+              </p>
+            </div>
 
-        {/* Horizontal Scrollable Category Pills */}
-        <div className="mt-4 flex gap-2 overflow-x-auto pb-2 sm:mt-5">
-          {categories.map((cat) => (
-            <button
-              key={cat}
-              onClick={() => {
-                setSelectedCategory(cat);
-                setShowAllInCat(false);
-              }}
-              className={`shrink-0 rounded-full border-2 px-3.5 py-1.5 text-xs font-bold transition sm:px-4 ${
-                selectedCategory === cat
-                  ? "border-[#5D9668] bg-[#5D9668] text-white"
-                  : "border-[#B8DABF] bg-white text-[#1F3A2B] hover:bg-[#E5F3E7]"
-              }`}
+            <Link
+              href={`/m/${selectedSlug}/M12`}
+              className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#5D9668] bg-[#E5F3E7] px-5 py-2.5 text-xs font-extrabold text-[#1F3A2B] shadow-2xs transition hover:bg-[#5D9668] hover:text-white"
             >
-              {cat === "Favorit" ? "⭐ Favorit & Signature" : cat}
-            </button>
-          ))}
-        </div>
+              <QrCode className="h-4 w-4" />
+              <span>Buka Mode Pesan QR</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
 
-        <div className="mt-5 grid gap-3.5 sm:mt-6 sm:grid-cols-2 sm:gap-5 lg:grid-cols-4">
-          {loading
-            ? Array.from({ length: 8 }).map((_, i) => (
-                <div
-                  key={i}
-                  className="h-32 animate-pulse rounded-2xl border border-[#DCE7DD] bg-[#E5F3E7]/50 sm:h-72"
-                />
-              ))
-            : displayedMenu.map((item, idx) => {
-                const pastelCls = PASTEL_CARD_THEMES[idx % PASTEL_CARD_THEMES.length];
-                return (
+          {/* Search + Category Pills Bar */}
+          <div className="mt-6 flex flex-col gap-3 rounded-2xl border border-[#DCE7DD] bg-white p-3 shadow-xs sm:flex-row sm:items-center">
+            <div className="relative w-full sm:w-64 sm:shrink-0">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#5D9668]" />
+              <input
+                type="text"
+                value={menuSearch}
+                onChange={(e) => {
+                  setMenuSearch(e.target.value);
+                  setShowAllInCat(false);
+                }}
+                placeholder="Cari kopi, matcha, maranggi..."
+                className="w-full rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] py-2 pl-9 pr-8 text-xs font-semibold text-[#1F3A2B] placeholder:text-[#5C7265]/70 focus:border-[#5D9668] focus:bg-white focus:outline-none"
+              />
+              {menuSearch && (
+                <button
+                  type="button"
+                  onClick={() => setMenuSearch("")}
+                  aria-label="Hapus pencarian"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#5C7265] hover:text-[#1F3A2B]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-1 gap-2 overflow-x-auto pb-1 sm:pb-0">
+              {categories.map((cat) => (
+                <button
+                  key={cat}
+                  onClick={() => {
+                    setSelectedCategory(cat);
+                    setMenuSearch("");
+                    setShowAllInCat(false);
+                  }}
+                  className={`shrink-0 rounded-full border-2 px-3.5 py-1.5 text-xs font-bold transition sm:px-4 ${
+                    selectedCategory === cat && !menuSearch
+                      ? "border-[#5D9668] bg-[#5D9668] text-white shadow-2xs"
+                      : "border-[#B8DABF]/80 bg-[#FDFCF6] text-[#1F3A2B] hover:bg-[#E5F3E7]"
+                  }`}
+                >
+                  {cat === "Favorit" ? "⭐ Favorit & Signature" : cat}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="mt-6 grid gap-3.5 sm:grid-cols-2 sm:gap-5 lg:grid-cols-4">
+            {loading
+              ? Array.from({ length: 8 }).map((_, i) => (
                   <div
-                    key={item.id}
-                    className={`group flex flex-row gap-3.5 overflow-hidden rounded-2xl border-2 p-3 transition hover:-translate-y-0.5 hover:shadow-md sm:flex-col sm:gap-0 sm:p-4 ${pastelCls}`}
-                  >
-                    {/* Mobile thumbnail on left; Desktop image in middle */}
-                    <div className="relative h-24 w-24 shrink-0 overflow-hidden rounded-xl border-2 border-white bg-white shadow-2xs sm:order-2 sm:mt-3.5 sm:h-36 sm:w-full">
-                      <img
-                        src={item.image_url}
-                        alt={item.name}
-                        className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
-                      />
-                      {!item.is_available && (
-                        <span className="absolute inset-0 flex items-center justify-center bg-[#1F3A2B]/70 text-[10px] font-extrabold text-white sm:text-xs">
-                          HABIS
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex min-w-0 flex-1 flex-col sm:order-1">
-                      <div className="flex items-start justify-between gap-2">
-                        <h3 className="font-display line-clamp-2 text-sm font-extrabold leading-snug text-[#1F3A2B] sm:text-base">
-                          {item.name}
-                        </h3>
-                        <span className="tabular-nums shrink-0 rounded-full bg-[#EE6C4D] px-2.5 py-0.5 text-[11px] font-extrabold text-white shadow-2xs sm:py-1 sm:text-xs">
-                          {formatRp(item.price)}
-                        </span>
+                    key={i}
+                    className="h-32 animate-pulse rounded-3xl border border-[#DCE7DD] bg-[#E5F3E7]/50 sm:h-72"
+                  />
+                ))
+              : displayedMenu.map((item, idx) => {
+                  const pastelCls = PASTEL_CARD_THEMES[idx % PASTEL_CARD_THEMES.length];
+                  return (
+                    <div
+                      key={item.id}
+                      className={`group flex flex-row gap-3.5 overflow-hidden rounded-3xl border-2 p-3 shadow-2xs transition duration-300 hover:-translate-y-1 hover:shadow-lg sm:flex-col sm:gap-0 sm:p-4 ${pastelCls}`}
+                    >
+                      {/* Thumbnail */}
+                      <div className="relative h-24 w-24 shrink-0 overflow-hidden rounded-2xl border-2 border-white bg-white shadow-xs sm:order-2 sm:mt-3.5 sm:h-40 sm:w-full">
+                        <img
+                          src={item.image_url}
+                          alt={item.name}
+                          className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+                        />
+                        {item.is_best_seller && item.is_available && (
+                          <span className="absolute left-2 top-2 inline-flex items-center gap-0.5 rounded-full bg-[#FEF5D4]/95 px-2 py-0.5 text-[9px] font-extrabold text-[#92400E] shadow-xs">
+                            <Star className="h-2.5 w-2.5 fill-[#F59E0B] text-[#F59E0B]" />
+                            Favorit
+                          </span>
+                        )}
+                        {!item.is_available && (
+                          <span className="absolute inset-0 flex items-center justify-center bg-[#1F3A2B]/70 text-[10px] font-extrabold text-white sm:text-xs">
+                            HABIS
+                          </span>
+                        )}
                       </div>
 
-                      <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-[#5C7265] sm:mt-1.5 sm:text-xs">
-                        {item.description}
-                      </p>
+                      <div className="flex min-w-0 flex-1 flex-col sm:order-1">
+                        <div className="flex items-start justify-between gap-2">
+                          <h3 className="font-display line-clamp-2 text-sm font-extrabold leading-snug text-[#1F3A2B] sm:text-base">
+                            {item.name}
+                          </h3>
+                          <span className="tabular-nums shrink-0 rounded-full bg-[#EE6C4D] px-2.5 py-0.5 text-[11px] font-extrabold text-white shadow-xs sm:py-1 sm:text-xs">
+                            {formatRp(item.price)}
+                          </span>
+                        </div>
 
-                      {/* Mobile bottom row inside text column */}
-                      <div className="mt-auto flex items-center justify-between pt-2 text-[11px] sm:hidden">
-                        <span className="truncate font-semibold text-[#477A52]">
+                        <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-[#5C7265] sm:mt-1.5 sm:text-xs">
+                          {item.description}
+                        </p>
+
+                        {/* Mobile bottom row */}
+                        <div className="mt-auto flex items-center justify-between pt-2 text-[11px] sm:hidden">
+                          <span className="truncate font-semibold text-[#477A52]">
+                            {item.category}
+                          </span>
+                          <Link
+                            href={`/m/${selectedSlug}/M12`}
+                            className="shrink-0 rounded-full bg-white px-3 py-1 font-extrabold text-[#1F3A2B] shadow-2xs"
+                          >
+                            Pesan QR
+                          </Link>
+                        </div>
+                      </div>
+
+                      {/* Desktop bottom row */}
+                      <div className="hidden items-center justify-between pt-3.5 text-xs sm:order-3 sm:flex">
+                        <span className="truncate pr-2 text-[11px] font-bold text-[#477A52]">
                           {item.category}
                         </span>
                         <Link
                           href={`/m/${selectedSlug}/M12`}
-                          className="shrink-0 rounded-lg bg-white px-2.5 py-1 font-bold text-[#1F3A2B] shadow-2xs"
+                          className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white px-3.5 py-1.5 text-xs font-extrabold text-[#1F3A2B] shadow-2xs transition hover:bg-[#5D9668] hover:text-white"
                         >
+                          <QrCode className="h-3 w-3" />
                           Pesan QR
                         </Link>
                       </div>
                     </div>
-
-                    {/* Desktop bottom row */}
-                    <div className="hidden items-center justify-between pt-3 text-xs sm:order-3 sm:flex">
-                      <span className="truncate pr-2 font-semibold text-[#477A52]">
-                        {item.category}
-                      </span>
-                      <Link
-                        href={`/m/${selectedSlug}/M12`}
-                        className="shrink-0 rounded-lg bg-white px-3 py-1.5 font-bold text-[#1F3A2B] shadow-2xs transition hover:bg-[#5D9668] hover:text-white"
-                      >
-                        Pesan QR
-                      </Link>
-                    </div>
-                  </div>
-                );
-              })}
-        </div>
-
-        {totalInCategory > limit && !showAllInCat && (
-          <div className="mt-6 text-center">
-            <button
-              onClick={() => setShowAllInCat(true)}
-              className="w-full rounded-xl border-2 border-[#5D9668] bg-white px-6 py-3 text-xs font-extrabold text-[#1F3A2B] hover:bg-[#E5F3E7] sm:w-auto sm:py-2.5"
-            >
-              Tampilkan Semua {totalInCategory} Menu di Kategori {selectedCategory}
-            </button>
+                  );
+                })}
           </div>
-        )}
+
+          {!loading && displayedMenu.length === 0 && (
+            <div className="mt-6 rounded-3xl border-2 border-dashed border-[#B8DABF] bg-white py-12 text-center">
+              <p className="text-sm font-extrabold text-[#1F3A2B]">
+                Menu &ldquo;{menuSearch}&rdquo; tidak ditemukan
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuSearch("");
+                  setSelectedCategory("Favorit");
+                }}
+                className="mt-3 rounded-full bg-[#5D9668] px-5 py-2 text-xs font-extrabold text-white"
+              >
+                Tampilkan Menu Favorit
+              </button>
+            </div>
+          )}
+
+          {totalInCategory > limit && !showAllInCat && !menuSearch.trim() && (
+            <div className="mt-8 text-center">
+              <button
+                onClick={() => setShowAllInCat(true)}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-full border-2 border-[#5D9668] bg-white px-7 py-3 text-xs font-extrabold text-[#1F3A2B] shadow-2xs transition hover:bg-[#5D9668] hover:text-white sm:w-auto"
+              >
+                <span>
+                  Tampilkan Semua {totalInCategory} Menu di Kategori {selectedCategory}
+                </span>
+                <ChevronDown className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+        </div>
       </section>
 
       {/* 7. Dynamic Story Section & 8. Branches Section */}
       {(landing.story_enabled || landing.branches_section_enabled) && (
         <section
           id="cabang"
-          className="mt-6 border-t-2 border-[#B8DABF] bg-[#E5F3E7] px-4 py-10 sm:mt-8 sm:py-14"
+          className="scroll-mt-24 border-t-2 border-[#B8DABF] bg-gradient-to-b from-[#E5F3E7] to-[#D9EEDC] px-4 py-12 sm:py-16"
         >
-          <div className="mx-auto max-w-7xl space-y-6 sm:space-y-8">
+          <div className="mx-auto max-w-7xl space-y-8 sm:space-y-10">
             {landing.story_enabled && (
-              <div className="grid items-center gap-5 rounded-2xl border-2 border-white bg-white p-4 shadow-sm sm:rounded-3xl sm:p-6 lg:grid-cols-12 lg:gap-8 lg:p-8">
+              <div className="grid items-center gap-6 rounded-3xl border-2 border-white bg-white p-5 shadow-md sm:p-7 lg:grid-cols-12 lg:gap-10 lg:p-9">
                 <div className="lg:col-span-5">
-                  <div className="overflow-hidden rounded-xl border-2 border-[#B8DABF] sm:rounded-2xl">
+                  <div className="overflow-hidden rounded-2xl border-2 border-[#B8DABF] shadow-sm">
                     <img
                       src={landing.story_image_url || "/images/pendopo/joglo-ceiling-real.jpg"}
                       alt={landing.story_title}
-                      className="h-44 w-full object-cover sm:h-52"
+                      className="h-52 w-full object-cover transition duration-500 hover:scale-105 sm:h-60"
                     />
                   </div>
                   {landing.story_image_caption && (
-                    <p className="mt-2 text-center text-[11px] font-semibold text-[#5C7265]">
+                    <p className="mt-2.5 text-center text-[11px] font-semibold text-[#5C7265]">
                       {landing.story_image_caption}
                     </p>
                   )}
                 </div>
                 <div className="lg:col-span-7">
                   {landing.story_badge && (
-                    <span className="inline-block rounded-full bg-[#FEF5D4] px-3 py-1 text-[11px] font-extrabold text-[#92400E] sm:px-3.5 sm:text-xs">
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-[#F5DF98] bg-[#FEF5D4] px-3.5 py-1 text-[11px] font-extrabold text-[#92400E] sm:text-xs">
+                      <Sparkles className="h-3.5 w-3.5 text-[#F59E0B]" />
                       {landing.story_badge}
                     </span>
                   )}
-                  <h2 className="font-display mt-2 text-xl font-extrabold text-[#1F3A2B] sm:text-3xl">
+                  <h2 className="font-display mt-3 text-2xl font-extrabold leading-tight text-[#1F3A2B] sm:text-3xl lg:text-4xl">
                     {landing.story_title}
                   </h2>
-                  <p className="mt-2.5 whitespace-pre-line text-xs leading-relaxed text-[#5C7265] sm:mt-3 sm:text-sm">
+                  <p className="mt-3 whitespace-pre-line text-xs leading-relaxed text-[#5C7265] sm:mt-4 sm:text-sm sm:leading-7">
                     {landing.story_body}
                   </p>
+                  <div className="mt-5 flex flex-wrap gap-2.5">
+                    <Link
+                      href={`/booking?branch=${selectedSlug}`}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-[#5D9668] px-5 py-2.5 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#477A52]"
+                    >
+                      <CalendarCheck className="h-4 w-4" />
+                      Reservasi Sekarang
+                    </Link>
+                    {landing.instagram_handle && (
+                      <a
+                        href={landing.instagram_url || "https://instagram.com"}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1.5 rounded-full border border-[#B8DABF] bg-[#FDFCF6] px-5 py-2.5 text-xs font-extrabold text-[#1F3A2B] transition hover:bg-[#E5F3E7]"
+                      >
+                        <Instagram className="h-4 w-4 text-[#EE6C4D]" />
+                        {landing.instagram_handle}
+                      </a>
+                    )}
+                  </div>
                 </div>
               </div>
             )}
 
             {landing.branches_section_enabled && (
-              <div className="grid gap-4 md:grid-cols-3 sm:gap-5">
-                {branches.map((b, i) => (
-                  <div
-                    key={b.id}
-                    className="rounded-2xl border-2 border-white bg-white p-4 shadow-xs sm:p-5"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="font-display text-base font-extrabold text-[#1F3A2B] sm:text-lg">
-                        {b.name}
-                      </h3>
-                      <span
-                        className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-bold sm:text-[11px] ${
-                          b.is_open
-                            ? "bg-[#E5F3E7] text-[#2F855A]"
-                            : "bg-[#FCE4E4] text-[#DC2626]"
-                        }`}
-                      >
-                        {b.is_open ? "Buka" : "Tutup"}
-                      </span>
-                    </div>
-                    <p className="mt-2 text-xs leading-relaxed text-[#5C7265]">
-                      {b.address}
-                    </p>
-                    <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#DCE7DD] pt-3 text-xs">
-                      <span className="inline-flex items-center gap-1 font-bold text-[#477A52]">
-                        <Clock className="h-3.5 w-3.5 shrink-0" />
-                        <span className="truncate">{b.opening_hours}</span>
-                      </span>
-                      <Link
-                        href={`/booking?branch=${b.slug}`}
-                        className={`shrink-0 rounded-full px-3.5 py-1 font-bold text-white ${
-                          i % 2 === 0 ? "bg-[#EE6C4D]" : "bg-[#5D9668]"
-                        }`}
-                      >
-                        Booking
-                      </Link>
-                    </div>
+              <div>
+                <div className="mb-5 flex flex-wrap items-end justify-between gap-2">
+                  <div>
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1 text-[11px] font-extrabold text-[#477A52] shadow-2xs">
+                      <MapPin className="h-3.5 w-3.5" />
+                      Lokasi Cabang Kami
+                    </span>
+                    <h3 className="font-display mt-2 text-xl font-extrabold text-[#1F3A2B] sm:text-2xl">
+                      Kunjungi {landing.brand_name} Terdekat
+                    </h3>
                   </div>
-                ))}
+                </div>
+
+                <div className="grid gap-4 md:grid-cols-3 sm:gap-5">
+                  {branches.map((b, i) => (
+                    <div
+                      key={b.id}
+                      className="flex flex-col rounded-3xl border-2 border-white bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <h4 className="font-display text-base font-extrabold text-[#1F3A2B] sm:text-lg">
+                          {b.name}
+                        </h4>
+                        <span
+                          className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-extrabold ${
+                            b.is_open
+                              ? "bg-[#E5F3E7] text-[#2F855A]"
+                              : "bg-[#FCE4E4] text-[#DC2626]"
+                          }`}
+                        >
+                          <span
+                            className={`h-1.5 w-1.5 rounded-full ${
+                              b.is_open ? "bg-[#2F855A]" : "bg-[#DC2626]"
+                            }`}
+                          />
+                          {b.is_open ? "Buka" : "Tutup"}
+                        </span>
+                      </div>
+                      <p className="mt-2 flex-1 text-xs leading-relaxed text-[#5C7265]">
+                        {b.address}
+                      </p>
+                      <div className="mt-4 flex items-center justify-between gap-2 border-t border-[#DCE7DD] pt-3.5 text-xs">
+                        <span className="inline-flex items-center gap-1.5 font-bold text-[#477A52]">
+                          <Clock className="h-3.5 w-3.5 shrink-0" />
+                          <span className="truncate">{b.opening_hours}</span>
+                        </span>
+                        <Link
+                          href={`/booking?branch=${b.slug}`}
+                          className={`inline-flex shrink-0 items-center gap-1 rounded-full px-4 py-1.5 font-extrabold text-white shadow-2xs transition hover:brightness-95 ${
+                            i % 2 === 0 ? "bg-[#EE6C4D]" : "bg-[#5D9668]"
+                          }`}
+                        >
+                          Booking
+                          <ArrowRight className="h-3 w-3" />
+                        </Link>
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
           </div>
         </section>
       )}
 
-      {/* Dynamic Footer */}
-      {landing.footer_copyright && (
-        <footer className="border-t border-[#B8DABF] bg-[#5D9668] px-4 py-4 pb-20 text-center text-xs font-semibold text-white sm:pb-4">
-          {landing.footer_copyright}
-        </footer>
-      )}
+      {/* 8. Rich Public-Only Branded Footer */}
+      <footer className="border-t-2 border-[#477A52] bg-[#1F3A2B] text-[#E5F3E7]">
+        <div className="mx-auto grid max-w-7xl gap-8 px-4 py-10 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="lg:col-span-2">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#5D9668] text-white">
+                <Coffee className="h-5 w-5" />
+              </div>
+              <div>
+                <p className="font-display text-lg font-extrabold text-white">
+                  {landing.brand_name}
+                </p>
+                <p className="text-xs font-semibold text-[#B8DABF]">
+                  {landing.brand_subtitle}
+                </p>
+              </div>
+            </div>
+            <p className="mt-3 max-w-md text-xs leading-relaxed text-[#E5F3E7]/80">
+              {landing.hero_description}
+            </p>
+          </div>
+
+          <div>
+            <p className="text-xs font-extrabold uppercase tracking-wider text-[#FEF5D4]">
+              Navigasi Cepat
+            </p>
+            <ul className="mt-3 space-y-2 text-xs font-semibold">
+              <li>
+                <a href="#menu-favorit" className="transition hover:text-white">
+                  Buku Menu ({menuItems.length || 109})
+                </a>
+              </li>
+              {landing.gallery_enabled && (
+                <li>
+                  <a href="#suasana" className="transition hover:text-white">
+                    Galeri Suasana
+                  </a>
+                </li>
+              )}
+              <li>
+                <Link href={`/booking?branch=${selectedSlug}`} className="transition hover:text-white">
+                  Reservasi Meja Online
+                </Link>
+              </li>
+              <li>
+                <Link href={`/m/${selectedSlug}/M12`} className="transition hover:text-white">
+                  Pesan Menu via QR
+                </Link>
+              </li>
+            </ul>
+          </div>
+
+          <div>
+            <p className="text-xs font-extrabold uppercase tracking-wider text-[#FEF5D4]">
+              Jam &amp; Sosial Media
+            </p>
+            <div className="mt-3 space-y-2 text-xs">
+              <p className="inline-flex items-center gap-1.5 font-semibold">
+                <Clock className="h-3.5 w-3.5 text-[#B8DABF]" />
+                {activeBranch?.opening_hours || "Setiap Hari, 08:00 - 22:00 WIB"}
+              </p>
+              <p className="inline-flex items-start gap-1.5 text-[#E5F3E7]/85">
+                <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#B8DABF]" />
+                <span>{activeBranch?.address || "Jl. Veteran / Sadang No.15, Purwakarta"}</span>
+              </p>
+              {landing.instagram_handle && (
+                <a
+                  href={landing.instagram_url || "https://instagram.com"}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="mt-1 inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1.5 font-bold text-white transition hover:bg-white/20"
+                >
+                  <Instagram className="h-3.5 w-3.5 text-[#FEF5D4]" />
+                  {landing.instagram_handle}
+                </a>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {landing.footer_copyright && (
+          <div className="border-t border-white/10 bg-[#172D21] px-4 py-4 pb-20 text-center text-xs font-semibold text-[#B8DABF] sm:pb-4">
+            {landing.footer_copyright}
+          </div>
+        )}
+      </footer>
 
       {/* Floating Bottom-Right Booking Cepat Widget (Follows Scroll, Never Blocks Center/Hero) */}
       {landing.booking_widget_enabled && (
         <div className="fixed bottom-4 right-4 z-40 sm:bottom-6 sm:right-6">
           {quickBookOpen ? (
-            <div className="w-[calc(100vw-2rem)] max-w-[320px] overflow-hidden rounded-2xl border-2 border-[#B8DABF] bg-white shadow-2xl">
-              {/* Widget Header */}
+            <div className="w-[calc(100vw-2rem)] max-w-[320px] overflow-hidden rounded-3xl border-2 border-[#B8DABF] bg-white shadow-2xl">
               <div className="flex items-center justify-between bg-[#5D9668] px-4 py-3 text-white">
                 <div className="flex items-center gap-2">
                   <Zap className="h-4 w-4 fill-[#FEF5D4] text-[#FEF5D4]" />
@@ -784,7 +1130,6 @@ export default function PublicLandingPage() {
                 </button>
               </div>
 
-              {/* Widget Body — Clean & Symmetrical */}
               <div className="space-y-3 p-4 text-xs">
                 <div className="flex items-center justify-between rounded-xl bg-[#E5F3E7]/70 px-3 py-2">
                   <div className="min-w-0 pr-2">
@@ -802,7 +1147,6 @@ export default function PublicLandingPage() {
                   </span>
                 </div>
 
-                {/* Symmetrical 2-column inputs (equal width & aligned chevrons) */}
                 <div className="grid grid-cols-2 gap-2.5">
                   <label className="block">
                     <span className="mb-1 block text-[11px] font-bold text-[#5C7265]">
@@ -857,7 +1201,7 @@ export default function PublicLandingPage() {
             <button
               type="button"
               onClick={() => setQuickBookOpen(true)}
-              className="group inline-flex items-center gap-2 rounded-full border-2 border-white bg-[#EE6C4D] px-4 py-3 text-xs font-extrabold text-white shadow-xl transition hover:-translate-y-0.5 hover:bg-[#DC5A3B] sm:px-5 sm:py-3.5 sm:text-sm"
+              className="group inline-flex items-center gap-2 rounded-full border-2 border-white bg-[#EE6C4D] px-4 py-3 text-xs font-extrabold text-white shadow-xl shadow-[#EE6C4D]/30 transition hover:-translate-y-0.5 hover:bg-[#DC5A3B] sm:px-5 sm:py-3.5 sm:text-sm"
             >
               <Zap className="h-4 w-4 fill-[#FEF5D4] text-[#FEF5D4]" />
               <span>{landing.booking_widget_title}</span>

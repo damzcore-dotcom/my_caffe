@@ -492,7 +492,7 @@ function AdminLandingCmsContent({
 
               <section className="rounded-2xl border-2 border-[#F5DF98] bg-white p-6 space-y-4 lg:col-span-5">
                 <h2 className="font-display text-lg font-extrabold">
-                  Widget Booking Cepat Mengambang
+                  Widget Booking Cepat (Pojok Kanan Bawah)
                 </h2>
                 <label className="inline-flex items-center gap-2 text-xs font-bold">
                   <input
@@ -503,7 +503,7 @@ function AdminLandingCmsContent({
                     }
                     className="h-4 w-4 accent-[#5D9668]"
                   />
-                  Tampilkan Kartu Booking Cepat di atas Foto Hero
+                  Tampilkan Tombol &amp; Widget Booking Cepat Melayang (Ikut Scroll)
                 </label>
 
                 <label className="block text-xs font-bold">

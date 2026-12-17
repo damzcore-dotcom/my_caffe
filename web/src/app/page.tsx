@@ -144,6 +144,7 @@ export default function PublicLandingPage() {
   const [showAllInCat, setShowAllInCat] = useState(false);
   const [loading, setLoading] = useState(true);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [quickBookOpen, setQuickBookOpen] = useState(false);
 
   const [bookingTime, setBookingTime] = useState("16:00 WIB (Golden Hour)");
   const [guestCount, setGuestCount] = useState(4);
@@ -455,88 +456,24 @@ export default function PublicLandingPage() {
             </div>
           </div>
 
-          {/* Photo + Floating Booking Cepat Card (Clean Full-Width on Mobile, Floating Overlay on Desktop) */}
+          {/* Right: Clean Unobstructed Hero Photo */}
           <div className="relative lg:col-span-6">
-            <div className="overflow-hidden rounded-2xl border-4 border-white bg-[#E5F3E7] shadow-lg sm:rounded-3xl sm:shadow-xl">
+            <div className="relative overflow-hidden rounded-2xl border-4 border-white bg-[#E5F3E7] shadow-lg sm:rounded-3xl sm:shadow-xl">
               <img
                 src={landing.hero_image_url || "/images/pendopo/hero-pendopo.jpg"}
                 alt={landing.brand_name}
-                className="h-56 w-full object-cover sm:h-[360px] lg:h-[430px]"
+                className="h-60 w-full object-cover sm:h-[380px] lg:h-[440px]"
               />
-            </div>
-
-            {landing.booking_widget_enabled && (
-              <div className="relative z-10 mx-2 -mt-8 rounded-2xl border border-[#DCE7DD] bg-white p-4 shadow-xl sm:mx-6 sm:-mt-12 sm:p-5 lg:absolute lg:-left-8 lg:bottom-6 lg:mx-0 lg:mt-0 lg:w-[275px]">
-                <div className="flex items-center justify-between">
-                  <p className="flex items-center gap-1.5 font-display text-sm font-extrabold text-[#1F3A2B]">
-                    <Zap className="h-4 w-4 fill-[#F59E0B] text-[#F59E0B]" />
-                    {landing.booking_widget_title}
-                  </p>
-                  <span className="rounded-full bg-[#E5F3E7] px-2.5 py-0.5 text-[10px] font-bold text-[#477A52] lg:hidden">
-                    {landing.booking_widget_favorite_note}
-                  </span>
-                </div>
-
-                {/* Mobile: compact 2-column grid; Desktop: stacked rows */}
-                <div className="mt-3 grid grid-cols-2 gap-2.5 text-xs text-[#5C7265] lg:grid-cols-1 lg:gap-2">
-                  <div className="hidden items-center justify-between lg:flex">
-                    <span>Cabang:</span>
-                    <strong className="truncate pl-2 text-[#1F3A2B]">
-                      {activeBranch
-                        ? shortBranchLabel(activeBranch.name, landing.brand_name)
-                        : "Purwakarta"}
-                    </strong>
-                  </div>
-                  <div className="hidden items-center justify-between lg:flex">
-                    <span>Favorit:</span>
-                    <strong className="text-[#477A52]">
-                      {landing.booking_widget_favorite_note}
-                    </strong>
-                  </div>
-
-                  <label className="flex flex-col gap-1 lg:flex-row lg:items-center lg:justify-between">
-                    <span className="text-[11px] font-semibold lg:text-xs lg:font-normal">
-                      Jam:
-                    </span>
-                    <select
-                      value={bookingTime}
-                      onChange={(e) => setBookingTime(e.target.value)}
-                      className="rounded-lg border border-[#DCE7DD] bg-[#FDFCF6] px-2.5 py-1.5 text-xs font-bold text-[#1F3A2B] lg:py-1"
-                    >
-                      {landing.booking_widget_time_slots.map((slot) => (
-                        <option key={slot} value={slot}>
-                          {slot}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label className="flex flex-col gap-1 lg:flex-row lg:items-center lg:justify-between">
-                    <span className="text-[11px] font-semibold lg:text-xs lg:font-normal">
-                      Tamu:
-                    </span>
-                    <select
-                      value={guestCount}
-                      onChange={(e) => setGuestCount(Number(e.target.value))}
-                      className="rounded-lg border border-[#DCE7DD] bg-[#FDFCF6] px-2.5 py-1.5 text-xs font-bold text-[#1F3A2B] lg:py-1"
-                    >
-                      {[2, 4, 6, 8].map((n) => (
-                        <option key={n} value={n}>
-                          {n} Pax
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-
-                <Link
-                  href={`/booking?branch=${selectedSlug}&guests=${guestCount}`}
-                  className="mt-3.5 block w-full rounded-xl bg-[#EE6C4D] py-2.5 text-center text-xs font-bold text-white shadow-xs transition hover:bg-[#DC5A3B] lg:mt-4"
-                >
-                  {landing.booking_widget_cta_label}
-                </Link>
+              <div className="absolute bottom-3 left-3 flex items-center gap-2 rounded-full bg-[#1F3A2B]/80 px-3.5 py-1.5 text-[11px] font-semibold text-white backdrop-blur-sm">
+                <MapPin className="h-3.5 w-3.5 text-[#FEF5D4]" />
+                <span>
+                  {activeBranch
+                    ? shortBranchLabel(activeBranch.name, landing.brand_name)
+                    : "Purwakarta (Sadang)"}{" "}
+                  • {landing.booking_widget_favorite_note}
+                </span>
               </div>
-            )}
+            </div>
           </div>
         </div>
       </section>
@@ -819,9 +756,114 @@ export default function PublicLandingPage() {
 
       {/* Dynamic Footer */}
       {landing.footer_copyright && (
-        <footer className="border-t border-[#B8DABF] bg-[#5D9668] px-4 py-4 text-center text-xs font-semibold text-white">
+        <footer className="border-t border-[#B8DABF] bg-[#5D9668] px-4 py-4 pb-20 text-center text-xs font-semibold text-white sm:pb-4">
           {landing.footer_copyright}
         </footer>
+      )}
+
+      {/* Floating Bottom-Right Booking Cepat Widget (Follows Scroll, Never Blocks Center/Hero) */}
+      {landing.booking_widget_enabled && (
+        <div className="fixed bottom-4 right-4 z-40 sm:bottom-6 sm:right-6">
+          {quickBookOpen ? (
+            <div className="w-[calc(100vw-2rem)] max-w-[320px] overflow-hidden rounded-2xl border-2 border-[#B8DABF] bg-white shadow-2xl">
+              {/* Widget Header */}
+              <div className="flex items-center justify-between bg-[#5D9668] px-4 py-3 text-white">
+                <div className="flex items-center gap-2">
+                  <Zap className="h-4 w-4 fill-[#FEF5D4] text-[#FEF5D4]" />
+                  <p className="font-display text-sm font-extrabold">
+                    {landing.booking_widget_title}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setQuickBookOpen(false)}
+                  aria-label="Tutup Booking Cepat"
+                  className="rounded-lg bg-white/20 p-1 text-white transition hover:bg-white/30"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {/* Widget Body — Clean & Symmetrical */}
+              <div className="space-y-3 p-4 text-xs">
+                <div className="flex items-center justify-between rounded-xl bg-[#E5F3E7]/70 px-3 py-2">
+                  <div className="min-w-0 pr-2">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-[#5C7265]">
+                      Cabang Aktif
+                    </p>
+                    <p className="truncate font-extrabold text-[#1F3A2B]">
+                      {activeBranch
+                        ? shortBranchLabel(activeBranch.name, landing.brand_name)
+                        : "Purwakarta (Sadang)"}
+                    </p>
+                  </div>
+                  <span className="shrink-0 rounded-full bg-white px-2.5 py-1 text-[10px] font-extrabold text-[#477A52] shadow-2xs">
+                    {landing.booking_widget_favorite_note}
+                  </span>
+                </div>
+
+                {/* Symmetrical 2-column inputs (equal width & aligned chevrons) */}
+                <div className="grid grid-cols-2 gap-2.5">
+                  <label className="block">
+                    <span className="mb-1 block text-[11px] font-bold text-[#5C7265]">
+                      Jam Datang
+                    </span>
+                    <div className="relative">
+                      <select
+                        value={bookingTime}
+                        onChange={(e) => setBookingTime(e.target.value)}
+                        className="w-full appearance-none truncate rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] py-2.5 pl-3 pr-7 text-xs font-bold text-[#1F3A2B] focus:border-[#5D9668] focus:outline-none"
+                      >
+                        {landing.booking_widget_time_slots.map((slot) => (
+                          <option key={slot} value={slot}>
+                            {slot}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#5C7265]" />
+                    </div>
+                  </label>
+
+                  <label className="block">
+                    <span className="mb-1 block text-[11px] font-bold text-[#5C7265]">
+                      Jumlah Tamu
+                    </span>
+                    <div className="relative">
+                      <select
+                        value={guestCount}
+                        onChange={(e) => setGuestCount(Number(e.target.value))}
+                        className="w-full appearance-none rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] py-2.5 pl-3 pr-7 text-xs font-bold text-[#1F3A2B] focus:border-[#5D9668] focus:outline-none"
+                      >
+                        {[2, 4, 6, 8, 10].map((n) => (
+                          <option key={n} value={n}>
+                            {n} Orang
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#5C7265]" />
+                    </div>
+                  </label>
+                </div>
+
+                <Link
+                  href={`/booking?branch=${selectedSlug}&guests=${guestCount}`}
+                  className="block w-full rounded-xl bg-[#EE6C4D] py-3 text-center text-xs font-extrabold text-white shadow-xs transition hover:bg-[#DC5A3B]"
+                >
+                  {landing.booking_widget_cta_label}
+                </Link>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setQuickBookOpen(true)}
+              className="group inline-flex items-center gap-2 rounded-full border-2 border-white bg-[#EE6C4D] px-4 py-3 text-xs font-extrabold text-white shadow-xl transition hover:-translate-y-0.5 hover:bg-[#DC5A3B] sm:px-5 sm:py-3.5 sm:text-sm"
+            >
+              <Zap className="h-4 w-4 fill-[#FEF5D4] text-[#FEF5D4]" />
+              <span>{landing.booking_widget_title}</span>
+            </button>
+          )}
+        </div>
       )}
     </div>
   );

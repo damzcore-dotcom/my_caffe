@@ -32,6 +32,7 @@ import { QrisModal } from "@/components/QrisModal";
 interface PreorderLine {
   menu: PublicMenuItem;
   quantity: number;
+  note: string;
 }
 
 function PublicBookingContent() {
@@ -129,7 +130,7 @@ function PublicBookingContent() {
   function stepPreorder(menu: PublicMenuItem, delta: number) {
     setPreorderCart((prev) => {
       const idx = prev.findIndex((p) => p.menu.id === menu.id);
-      if (idx === -1 && delta > 0) return [...prev, { menu, quantity: 1 }];
+      if (idx === -1 && delta > 0) return [...prev, { menu, quantity: 1, note: "" }];
       if (idx === -1) return prev;
       const nextQty = prev[idx].quantity + delta;
       if (nextQty <= 0) return prev.filter((p) => p.menu.id !== menu.id);
@@ -137,6 +138,12 @@ function PublicBookingContent() {
       copy[idx] = { ...copy[idx], quantity: nextQty };
       return copy;
     });
+  }
+
+  function updatePreorderNote(menuId: string, note: string) {
+    setPreorderCart((prev) =>
+      prev.map((p) => (p.menu.id === menuId ? { ...p, note } : p))
+    );
   }
 
   const preorderItemCount = preorderCart.reduce((s, p) => s + p.quantity, 0);
@@ -176,7 +183,13 @@ function PublicBookingContent() {
 
       const preorderSummary =
         orderOption === "preorder" && preorderCart.length > 0
-          ? preorderCart.map((c) => `${c.quantity}x ${c.menu.name}`).join(", ")
+          ? preorderCart
+              .map((c) =>
+                c.note.trim()
+                  ? `${c.quantity}x ${c.menu.name} (${c.note.trim()})`
+                  : `${c.quantity}x ${c.menu.name}`
+              )
+              .join(", ")
           : null;
 
       const booking = await apiFetch<Booking>("/bookings", {
@@ -213,6 +226,7 @@ function PublicBookingContent() {
             items: preorderCart.map((c) => ({
               menu_id: c.menu.id,
               quantity: c.quantity,
+              allergy_note: c.note.trim() || null,
             })),
           }),
         });
@@ -679,15 +693,29 @@ function PublicBookingContent() {
                     </p>
                   ) : (
                     <>
-                      <ul className="mt-2 space-y-1 text-[11px]">
+                      <ul className="mt-2.5 max-h-56 space-y-2 overflow-y-auto pr-0.5 text-[11px]">
                         {preorderCart.map((c) => (
-                          <li key={c.menu.id} className="flex justify-between">
-                            <span>
-                              {c.quantity}× {c.menu.name}
-                            </span>
-                            <span className="tabular-nums font-bold">
-                              {formatRp(c.menu.price * c.quantity)}
-                            </span>
+                          <li
+                            key={c.menu.id}
+                            className="rounded-xl border border-[#F5DF98] bg-white/90 p-2"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-bold text-[#1F3A2B]">
+                                {c.quantity}× {c.menu.name}
+                              </span>
+                              <span className="tabular-nums font-extrabold text-[#1F3A2B]">
+                                {formatRp(c.menu.price * c.quantity)}
+                              </span>
+                            </div>
+                            <input
+                              type="text"
+                              placeholder="Catatan menu (mis. less sugar, tidak pedas, es sedikit...)"
+                              value={c.note}
+                              onChange={(e) =>
+                                updatePreorderNote(c.menu.id, e.target.value)
+                              }
+                              className="mt-1.5 w-full rounded-lg border border-[#DCE7DD] bg-[#FDFCF6] px-2.5 py-1.5 text-[11px] text-[#1F3A2B] placeholder:text-[#8A9B90] focus:border-[#5D9668] focus:outline-none"
+                            />
                           </li>
                         ))}
                       </ul>

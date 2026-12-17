@@ -188,6 +188,12 @@ export default function CustomerQrTablePage({
     });
   }
 
+  function updateCartItemNote(menuId: string, note: string) {
+    setCart((prev) =>
+      prev.map((c) => (c.menu.id === menuId ? { ...c, allergyNote: note } : c))
+    );
+  }
+
   const cartItemCount = cart.reduce((acc, c) => acc + c.quantity, 0);
   const cartSubtotal = cart.reduce((acc, c) => acc + c.menu.price * c.quantity, 0);
   const selectedTableObj = branchTables.find((t) => t.id === selectedTableId);
@@ -291,7 +297,11 @@ export default function CustomerQrTablePage({
         }
 
         const preorderText = cart
-          .map((c) => `${c.quantity}x ${c.menu.name}`)
+          .map((c) =>
+            c.allergyNote.trim()
+              ? `${c.quantity}x ${c.menu.name} (${c.allergyNote.trim()})`
+              : `${c.quantity}x ${c.menu.name}`
+          )
           .join(", ");
 
         const booking = await apiFetch<Booking>("/bookings", {
@@ -693,11 +703,18 @@ export default function CustomerQrTablePage({
 
                   <ul className="mt-3 space-y-1.5 border-t border-[#DCE7DD] pt-3 text-xs">
                     {ord.items.map((it) => (
-                      <li key={it.id} className="flex justify-between">
-                        <span>
-                          <strong>{it.quantity}×</strong> {it.menu_name}
-                        </span>
-                        <span className="tabular-nums font-bold">
+                      <li key={it.id} className="flex justify-between gap-2">
+                        <div>
+                          <span>
+                            <strong>{it.quantity}×</strong> {it.menu_name}
+                          </span>
+                          {it.allergy_note && (
+                            <span className="block text-[11px] font-semibold text-[#B45309]">
+                              Catatan: {it.allergy_note}
+                            </span>
+                          )}
+                        </div>
+                        <span className="tabular-nums shrink-0 font-bold">
                           {formatRp(it.unit_price * it.quantity)}
                         </span>
                       </li>
@@ -790,19 +807,30 @@ export default function CustomerQrTablePage({
               </button>
             </div>
 
-            {/* 1. Order Items Summary */}
-            <div className="mt-3 max-h-36 space-y-1.5 overflow-y-auto">
+            {/* 1. Order Items Summary + Per-Menu Note */}
+            <div className="mt-3 max-h-48 space-y-2 overflow-y-auto pr-0.5">
               {cart.map((line) => (
                 <div
                   key={line.menu.id}
-                  className="flex items-center justify-between rounded-xl bg-[#E5F3E7]/60 px-3 py-2 text-xs"
+                  className="rounded-xl border border-[#B8DABF] bg-[#E5F3E7]/50 px-3 py-2 text-xs"
                 >
-                  <p className="font-bold">
-                    {line.quantity}× {line.menu.name}
-                  </p>
-                  <span className="tabular-nums font-extrabold">
-                    {formatRp(line.menu.price * line.quantity)}
-                  </span>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="font-bold text-[#1F3A2B]">
+                      {line.quantity}× {line.menu.name}
+                    </p>
+                    <span className="tabular-nums font-extrabold">
+                      {formatRp(line.menu.price * line.quantity)}
+                    </span>
+                  </div>
+                  <input
+                    type="text"
+                    placeholder="Catatan menu ini (mis. less ice, kurang gula, tidak pedas...)"
+                    value={line.allergyNote}
+                    onChange={(e) =>
+                      updateCartItemNote(line.menu.id, e.target.value)
+                    }
+                    className="mt-1.5 w-full rounded-lg border border-[#DCE7DD] bg-white px-2.5 py-1.5 text-[11px] text-[#1F3A2B] placeholder:text-[#8A9B90] focus:border-[#5D9668] focus:outline-none"
+                  />
                 </div>
               ))}
             </div>

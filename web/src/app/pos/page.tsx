@@ -36,6 +36,7 @@ import { StaffGuard } from "@/components/StaffGuard";
 interface PosCartItem {
   menu: PublicMenuItem;
   quantity: number;
+  note: string;
 }
 
 export default function CashierPosPage() {
@@ -124,7 +125,7 @@ function CashierPosContent({
     if (!menu.is_available && delta > 0) return;
     setCart((prev) => {
       const idx = prev.findIndex((c) => c.menu.id === menu.id);
-      if (idx === -1 && delta > 0) return [...prev, { menu, quantity: 1 }];
+      if (idx === -1 && delta > 0) return [...prev, { menu, quantity: 1, note: "" }];
       if (idx === -1) return prev;
       const nextQty = prev[idx].quantity + delta;
       if (nextQty <= 0) return prev.filter((c) => c.menu.id !== menu.id);
@@ -132,6 +133,12 @@ function CashierPosContent({
       copy[idx] = { ...copy[idx], quantity: nextQty };
       return copy;
     });
+  }
+
+  function updatePosItemNote(menuId: string, note: string) {
+    setCart((prev) =>
+      prev.map((c) => (c.menu.id === menuId ? { ...c, note } : c))
+    );
   }
 
   const subtotal = cart.reduce((s, c) => s + c.menu.price * c.quantity, 0);
@@ -158,7 +165,11 @@ function CashierPosContent({
           table_label: mode === "takeaway" ? "Takeaway Counter" : selectedTable,
           promo_code: promoCode.trim() || null,
           from_pos: true,
-          items: cart.map((c) => ({ menu_id: c.menu.id, quantity: c.quantity })),
+          items: cart.map((c) => ({
+            menu_id: c.menu.id,
+            quantity: c.quantity,
+            allergy_note: c.note.trim() || null,
+          })),
         }),
       });
 
@@ -410,25 +421,34 @@ function CashierPosContent({
               cart.map((line) => (
                 <div
                   key={line.menu.id}
-                  className="flex items-center justify-between rounded-xl bg-[#E5F3E7]/50 px-3 py-2.5 text-xs"
+                  className="rounded-xl bg-[#E5F3E7]/50 px-3 py-2.5 text-xs"
                 >
-                  <div className="min-w-0 pr-2">
-                    <p className="truncate font-extrabold">{line.menu.name}</p>
-                    <p className="tabular-nums text-[11px] text-[#5C7265]">
-                      {formatRp(line.menu.price)} × {line.quantity}
-                    </p>
+                  <div className="flex items-center justify-between">
+                    <div className="min-w-0 pr-2">
+                      <p className="truncate font-extrabold">{line.menu.name}</p>
+                      <p className="tabular-nums text-[11px] text-[#5C7265]">
+                        {formatRp(line.menu.price)} × {line.quantity}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="tabular-nums font-extrabold">
+                        {formatRp(line.menu.price * line.quantity)}
+                      </span>
+                      <button
+                        onClick={() => addOrStep(line.menu, -line.quantity)}
+                        className="text-[#DC2626]"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <span className="tabular-nums font-extrabold">
-                      {formatRp(line.menu.price * line.quantity)}
-                    </span>
-                    <button
-                      onClick={() => addOrStep(line.menu, -line.quantity)}
-                      className="text-[#DC2626]"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
+                  <input
+                    type="text"
+                    placeholder="Catatan item (es pisah, pedas, alergi...)"
+                    value={line.note}
+                    onChange={(e) => updatePosItemNote(line.menu.id, e.target.value)}
+                    className="mt-1.5 w-full rounded-lg border border-[#DCE7DD] bg-white px-2.5 py-1 text-[11px] focus:border-[#5D9668] focus:outline-none"
+                  />
                 </div>
               ))
             )}

@@ -3,11 +3,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
+  AlertTriangle,
   Banknote,
   CheckCircle2,
+  ChefHat,
   Coffee,
   LayoutDashboard,
   LogOut,
+  MapPin,
   Minus,
   Plus,
   Printer,
@@ -17,6 +20,8 @@ import {
   Split,
   Trash2,
   UserCheck,
+  Users,
+  X,
 } from "lucide-react";
 import {
   apiFetch,
@@ -34,6 +39,10 @@ import type {
 } from "@/lib/types";
 import { QrisModal } from "@/components/QrisModal";
 import { StaffGuard } from "@/components/StaffGuard";
+import {
+  ThermalReceiptModal,
+  type ThermalReceiptData,
+} from "@/components/ThermalReceipt";
 
 interface PosCartItem {
   menu: PublicMenuItem;
@@ -77,15 +86,31 @@ function CashierPosContent({
   const [tables, setTables] = useState<CafeTable[]>([]);
   const [shift, setShift] = useState<Shift | null>(null);
   const [mode, setMode] = useState<"dine_in" | "takeaway" | "booking_preorder">("dine_in");
-  const [selectedTable, setSelectedTable] = useState("Joglo 01");
+
+  // MANDATORY TABLE-FIRST SELECTION (empty by default so cashier never puts order on wrong table!)
+  const [selectedTableId, setSelectedTableId] = useState<string>("");
+  const [tablePickerOpen, setTablePickerOpen] = useState<boolean>(true);
+  const [takeawayCustomer, setTakeawayCustomer] = useState<string>("");
+
   const [search, setSearch] = useState("");
   const [promoCode, setPromoCode] = useState("");
   const [cart, setCart] = useState<PosCartItem[]>([]);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
-  const [activeQris, setActiveQris] = useState<{ payment: Payment; orderNumber: string } | null>(
-    null
-  );
+
+  // Payment Confirmation Modal
+  const [confirmPayMode, setConfirmPayMode] = useState<"cash" | "qris" | null>(null);
+  const [cashTendered, setCashTendered] = useState<number>(0);
+  const [autoPrintReceipt, setAutoPrintReceipt] = useState<boolean>(true);
+
+  // Dynamic QRIS & Thermal 58mm Receipt states
+  const [activeQris, setActiveQris] = useState<{
+    payment: Payment;
+    order: Order;
+  } | null>(null);
+  const [receiptData, setReceiptData] = useState<ThermalReceiptData | null>(null);
+  const [lastReceipt, setLastReceipt] = useState<ThermalReceiptData | null>(null);
+
   const [closeShiftModal, setCloseShiftModal] = useState(false);
   const [actualCashInput, setActualCashInput] = useState("2845000");
 
@@ -125,6 +150,9 @@ function CashierPosContent({
     return () => ws.close();
   }, [loadPosData]);
 
+  const selectedTable = tables.find((t) => t.id === selectedTableId) || null;
+  const needsTable = mode !== "takeaway";
+
   const filteredItems = useMemo(() => {
     return menuItems.filter((item) => {
       const catOk = selectedCategory === "Semua" || item.category === selectedCategory;
@@ -135,6 +163,13 @@ function CashierPosContent({
 
   function addOrStep(menu: PublicMenuItem, delta: number) {
     if (!menu.is_available && delta > 0) return;
+    // Guard: force cashier to pick a table BEFORE adding items in Dine-In / Booking mode
+    if (delta > 0 && needsTable && !selectedTable) {
+      setTablePickerOpen(true);
+      setToast("⚠️ Pilih meja terlebih dahulu sebelum memilih menu!");
+      return;
+    }
+
     setCart((prev) => {
       const idx = prev.findIndex((c) => c.menu.id === menu.id);
       if (idx === -1 && delta > 0) return [...prev, { menu, quantity: 1, note: "" }];
@@ -155,9 +190,9 @@ function CashierPosContent({
 
   const subtotal = cart.reduce((s, c) => s + c.menu.price * c.quantity, 0);
   const estDiscount =
-    promoCode.trim().toUpperCase() === "BOTANI15" && subtotal >= 75000
+    promoCode.trim().toUpperCase() === "BOTANI15" && subtotal >= 50000
       ? Math.floor(subtotal * 0.15)
-      : promoCode.trim().toUpperCase() === "HAPPY20K" && subtotal >= 100000
+      : promoCode.trim().toUpperCase() === "PENDOPO20K" && subtotal >= 100000
       ? 20000
       : 0;
   const net = Math.max(0, subtotal - estDiscount);
@@ -165,16 +200,45 @@ function CashierPosContent({
   const pbjtTax = Math.floor((net + serviceCharge) * 0.1);
   const grandTotal = net + serviceCharge + pbjtTax;
 
-  async function checkout(action: "kitchen_only" | "cash" | "qris") {
+  function openPaymentConfirmation(payMode: "cash" | "qris") {
     if (cart.length === 0) return;
+    if (needsTable && !selectedTable) {
+      setTablePickerOpen(true);
+      setToast("⚠️ Meja belum dipilih! Pilih meja terlebih dahulu sebelum bayar.");
+      return;
+    }
+    setCashTendered(grandTotal);
+    setConfirmPayMode(payMode);
+  }
+
+  async function finalizeOrder(action: "kitchen_only" | "cash" | "qris") {
+    if (cart.length === 0) return;
+    if (needsTable && !selectedTable) {
+      setTablePickerOpen(true);
+      setToast("⚠️ Pilih meja terlebih dahulu.");
+      return;
+    }
+    if (action === "cash" && cashTendered < grandTotal) {
+      setToast(`❌ Uang tunai kurang! Total tagihan ${formatRp(grandTotal)}.`);
+      return;
+    }
+
     setBusy(true);
     try {
+      const resolvedLabel =
+        mode === "takeaway"
+          ? takeawayCustomer.trim()
+            ? `Take Away (${takeawayCustomer.trim()})`
+            : "Take Away Counter"
+          : selectedTable!.label;
+
+      // 1. Create order -> Backend automatically broadcasts to KDS Dapur!
       const order = await apiFetch<Order>("/orders", {
         method: "POST",
         body: JSON.stringify({
           branch_id: BRANCH_KEMANG_ID,
           order_type: mode,
-          table_label: mode === "takeaway" ? "Takeaway Counter" : selectedTable,
+          table_label: resolvedLabel,
           promo_code: promoCode.trim() || null,
           from_pos: true,
           items: cart.map((c) => ({
@@ -185,24 +249,55 @@ function CashierPosContent({
         }),
       });
 
+      const cashierLabel = staffName || shift?.cashier_name || "Kasir";
+
       if (action === "cash") {
-        await apiFetch("/payments/cash", {
+        // 2. Record cash payment -> open 58mm thermal receipt & auto-print
+        const cashRes = await apiFetch<{
+          cash_received: number;
+          change_amount: number;
+        }>("/payments/cash", {
           method: "POST",
-          body: JSON.stringify({ order_id: order.id, cash_received: order.grand_total }),
+          body: JSON.stringify({
+            order_id: order.id,
+            cash_received: Math.max(cashTendered, order.grand_total),
+          }),
         });
-        setToast(`✅ Order ${order.order_number} LUNAS Tunai (${formatRp(order.grand_total)}) & masuk KDS!`);
+
+        const nextReceipt: ThermalReceiptData = {
+          order: { ...order, payment_status: "paid" },
+          cashierName: cashierLabel,
+          paymentMethod: "TUNAI",
+          cashReceived: cashRes.cash_received,
+          changeAmount: cashRes.change_amount,
+          autoPrint: autoPrintReceipt,
+        };
+        setReceiptData(nextReceipt);
+        setLastReceipt({ ...nextReceipt, autoPrint: false });
+        setConfirmPayMode(null);
+        setToast(
+          `✅ ${order.order_number} (${resolvedLabel}) LUNAS Tunai, struk 58mm dicetak & masuk KDS!`
+        );
       } else if (action === "qris") {
         const payment = await apiFetch<Payment>("/payments/qris", {
           method: "POST",
           body: JSON.stringify({ order_id: order.id, provider: "midtrans" }),
         });
-        setActiveQris({ payment, orderNumber: order.order_number });
+        setConfirmPayMode(null);
+        setActiveQris({ payment, order });
       } else {
-        setToast(`🍳 Order ${order.order_number} dikirim langsung ke Layar Dapur (KDS)!`);
+        setToast(
+          `🍳 ${order.order_number} (${resolvedLabel}) dikirim langsung ke Layar Dapur (KDS)!`
+        );
       }
 
+      // Reset cart & table selection so next customer requires fresh table selection
       setCart([]);
       setPromoCode("");
+      setTakeawayCustomer("");
+      if (needsTable) {
+        setSelectedTableId("");
+      }
       await loadPosData();
     } catch (e) {
       setToast(`❌ ${e instanceof Error ? e.message : "Gagal memproses order"}`);
@@ -265,7 +360,15 @@ function CashierPosContent({
             ].map((m) => (
               <button
                 key={m.id}
-                onClick={() => setMode(m.id as "dine_in" | "takeaway" | "booking_preorder")}
+                onClick={() => {
+                  const nextMode = m.id as "dine_in" | "takeaway" | "booking_preorder";
+                  setMode(nextMode);
+                  if (nextMode !== "takeaway" && !selectedTableId) {
+                    setTablePickerOpen(true);
+                  } else if (nextMode === "takeaway") {
+                    setTablePickerOpen(false);
+                  }
+                }}
                 className={`rounded-lg px-3.5 py-1.5 transition ${
                   mode === m.id
                     ? "bg-[#EE6C4D] text-white shadow-2xs"
@@ -309,6 +412,22 @@ function CashierPosContent({
           {toast}
           <button onClick={() => setToast(null)} className="ml-4 underline">
             Tutup
+          </button>
+        </div>
+      )}
+
+      {/* Mandatory Table Banner if Dine-In/Booking and table not chosen yet */}
+      {needsTable && !selectedTable && (
+        <div className="border-b-2 border-[#EE6C4D] bg-[#FCE4E4] px-4 py-2.5 text-center text-xs font-extrabold text-[#DC2626]">
+          <span className="inline-flex items-center gap-1.5">
+            <AlertTriangle className="h-4 w-4" />
+            Langkah 1 Wajib: Pilih meja tamu terlebih dahulu agar pesanan tidak salah meja!
+          </span>
+          <button
+            onClick={() => setTablePickerOpen(true)}
+            className="ml-3 rounded-lg bg-[#EE6C4D] px-3 py-1 text-white"
+          >
+            Pilih Meja Sekarang
           </button>
         </div>
       )}
@@ -406,29 +525,44 @@ function CashierPosContent({
           </div>
         </section>
 
+        {/* Right Panel: Active Order Summary */}
         <aside className="flex flex-col rounded-2xl border-2 border-[#B8DABF] bg-white p-4 shadow-sm lg:col-span-4">
-          <div className="flex items-center justify-between border-b border-[#DCE7DD] pb-3">
+          <div className="flex items-center justify-between gap-2 border-b border-[#DCE7DD] pb-3">
             <div>
               <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#5D9668]">
-                Ringkasan Pesanan Aktif
+                {mode === "takeaway" ? "Pesanan Take Away" : "Meja Terpilih"}
               </p>
               <h2 className="font-display text-lg font-extrabold">
-                {mode === "takeaway" ? "Takeaway Counter" : selectedTable}
+                {mode === "takeaway" ? (
+                  "Take Away Counter"
+                ) : selectedTable ? (
+                  <span className="text-[#1F3A2B]">{selectedTable.label}</span>
+                ) : (
+                  <span className="text-[#DC2626]">Belum Pilih Meja!</span>
+                )}
               </h2>
             </div>
 
-            {mode !== "takeaway" && (
-              <select
-                value={selectedTable}
-                onChange={(e) => setSelectedTable(e.target.value)}
-                className="rounded-xl border border-[#B8DABF] bg-[#E5F3E7] px-3 py-1.5 text-xs font-bold text-[#1F3A2B]"
+            {needsTable ? (
+              <button
+                onClick={() => setTablePickerOpen(true)}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold transition ${
+                  selectedTable
+                    ? "border border-[#B8DABF] bg-[#E5F3E7] text-[#1F3A2B] hover:bg-[#5D9668] hover:text-white"
+                    : "bg-[#EE6C4D] text-white animate-pulse"
+                }`}
               >
-                {tables.map((t) => (
-                  <option key={t.id} value={t.label}>
-                    {t.label} ({t.capacity}p)
-                  </option>
-                ))}
-              </select>
+                <MapPin className="h-3.5 w-3.5" />
+                {selectedTable ? "Ganti Meja" : "Pilih Meja"}
+              </button>
+            ) : (
+              <input
+                type="text"
+                placeholder="Nama tamu (opsional)"
+                value={takeawayCustomer}
+                onChange={(e) => setTakeawayCustomer(e.target.value)}
+                className="w-40 rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] px-2.5 py-1.5 text-xs font-bold"
+              />
             )}
           </div>
 
@@ -436,7 +570,11 @@ function CashierPosContent({
             {cart.length === 0 ? (
               <div className="flex h-full flex-col items-center justify-center py-10 text-center text-xs text-[#5C7265]">
                 <Coffee className="h-8 w-8 text-[#B8DABF]" />
-                <p className="mt-2 font-bold">Ketuk kartu menu untuk menambah order</p>
+                <p className="mt-2 font-bold">
+                  {needsTable && !selectedTable
+                    ? "Pilih meja terlebih dahulu, lalu ketuk menu"
+                    : "Ketuk kartu menu di kiri untuk menambah order"}
+                </p>
               </div>
             ) : (
               cart.map((line) => (
@@ -478,7 +616,7 @@ function CashierPosContent({
           <div className="mt-3 border-t border-[#DCE7DD] pt-3">
             <input
               type="text"
-              placeholder="Kode promo (BOTANI15 / HAPPY20K)"
+              placeholder="Kode promo (BOTANI15 / PENDOPO20K)"
               value={promoCode}
               onChange={(e) => setPromoCode(e.target.value)}
               className="w-full rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] px-3 py-2 text-xs font-bold uppercase"
@@ -497,7 +635,7 @@ function CashierPosContent({
               </div>
             )}
             <div className="flex justify-between text-[#5C7265]">
-              <span>Service Charge (5%)</span>
+              <span>Service Charge ({mode === "takeaway" ? "0%" : "5%"})</span>
               <span className="tabular-nums font-bold text-[#1F3A2B]">{formatRp(serviceCharge)}</span>
             </div>
             <div className="flex justify-between text-[#5C7265]">
@@ -514,15 +652,15 @@ function CashierPosContent({
             <div className="grid grid-cols-2 gap-2">
               <button
                 disabled={busy || cart.length === 0}
-                onClick={() => checkout("qris")}
+                onClick={() => openPaymentConfirmation("qris")}
                 className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#EE6C4D] px-3 py-3 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#DC5A3B] disabled:opacity-40"
               >
                 <QrCode className="h-4 w-4" />
-                Bayar QRIS Dinamis
+                Bayar QRIS
               </button>
               <button
                 disabled={busy || cart.length === 0}
-                onClick={() => checkout("cash")}
+                onClick={() => openPaymentConfirmation("cash")}
                 className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#5D9668] px-3 py-3 text-xs font-extrabold text-white transition hover:bg-[#477A52] disabled:opacity-40"
               >
                 <Banknote className="h-4 w-4" />
@@ -533,31 +671,284 @@ function CashierPosContent({
             <div className="grid grid-cols-3 gap-2 text-[11px] font-bold">
               <button
                 disabled={busy || cart.length === 0}
-                onClick={() => checkout("kitchen_only")}
+                onClick={() => finalizeOrder("kitchen_only")}
                 className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#B8DABF] bg-[#E5F3E7]/60 py-2 text-[#1F3A2B] disabled:opacity-40"
               >
                 <Send className="h-3.5 w-3.5" />
                 Kirim Dapur
               </button>
               <button
-                onClick={() => setToast("Mode Split Bill siap: pilih item untuk pisah tagihan.")}
+                onClick={() => setToast("Mode Split Bill siap: pisah item ke transaksi berikutnya.")}
                 className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#F5DF98] bg-[#FEF5D4]/70 py-2 text-[#92400E]"
               >
                 <Split className="h-3.5 w-3.5" />
                 Split Bill
               </button>
               <button
-                onClick={() => window.print()}
-                className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] py-2 text-[#1F3A2B]"
+                disabled={!lastReceipt}
+                onClick={() => lastReceipt && setReceiptData({ ...lastReceipt, autoPrint: true })}
+                className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] py-2 text-[#1F3A2B] disabled:opacity-40"
               >
                 <Printer className="h-3.5 w-3.5" />
-                Cetak Struk
+                Struk Akhir
               </button>
             </div>
           </div>
         </aside>
       </div>
 
+      {/* MODAL 1: MANDATORY TABLE-FIRST PICKER */}
+      {tablePickerOpen && needsTable && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F3A2B]/70 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-2xl rounded-3xl border-2 border-[#B8DABF] bg-[#FDFCF6] p-6 shadow-2xl">
+            <div className="flex items-start justify-between border-b border-[#DCE7DD] pb-4">
+              <div>
+                <span className="inline-block rounded-full bg-[#FEF5D4] px-3 py-0.5 text-[11px] font-extrabold text-[#92400E]">
+                  Langkah 1 Wajib • Pencegahan Salah Meja
+                </span>
+                <h2 className="font-display mt-1 text-2xl font-extrabold text-[#1F3A2B]">
+                  Pilih Meja Tamu Terlebih Dahulu
+                </h2>
+                <p className="text-xs text-[#5C7265]">
+                  Ketuk meja tempat tamu duduk atau pindah ke mode Take Away jika dibawa pulang.
+                </p>
+              </div>
+              {selectedTable && (
+                <button
+                  onClick={() => setTablePickerOpen(false)}
+                  className="rounded-lg p-1.5 text-[#5C7265] hover:bg-[#E5F3E7]"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              )}
+            </div>
+
+            <div className="mt-4 grid max-h-[52vh] grid-cols-2 gap-3 overflow-y-auto pr-1 sm:grid-cols-3">
+              {tables.map((t) => {
+                const isSelected = selectedTableId === t.id;
+                const statusBadge =
+                  t.status === "available"
+                    ? { label: "Kosong", cls: "bg-[#E5F3E7] border-[#5D9668] text-[#2F855A]" }
+                    : t.status === "occupied"
+                    ? { label: "Terisi (Tambah Order)", cls: "bg-[#FCE4E4] border-[#EE6C4D] text-[#DC2626]" }
+                    : { label: "Reservasi", cls: "bg-[#FEF5D4] border-[#F59E0B] text-[#B45309]" };
+
+                return (
+                  <button
+                    key={t.id}
+                    onClick={() => {
+                      setSelectedTableId(t.id);
+                      setTablePickerOpen(false);
+                      setToast(`Meja aktif dipilih: ${t.label} (${t.floor})`);
+                    }}
+                    className={`rounded-2xl border-2 p-4 text-left transition hover:scale-[1.01] ${statusBadge.cls} ${
+                      isSelected ? "ring-4 ring-[#EE6C4D]/40" : ""
+                    }`}
+                  >
+                    <p className="font-display text-base font-extrabold text-[#1F3A2B]">
+                      {t.label}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-[#5C7265]">{t.floor}</p>
+                    <div className="mt-2 flex items-center justify-between text-[11px] font-bold">
+                      <span className="inline-flex items-center gap-1 text-[#5C7265]">
+                        <Users className="h-3 w-3" />
+                        {t.capacity} org
+                      </span>
+                      <span>{statusBadge.label}</span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-[#DCE7DD] pt-4">
+              <button
+                onClick={() => {
+                  setMode("takeaway");
+                  setTablePickerOpen(false);
+                }}
+                className="rounded-xl border-2 border-[#EE6C4D] bg-white px-4 py-2 text-xs font-extrabold text-[#EE6C4D] hover:bg-[#FCE4E4]/40"
+              >
+                Atau Lanjut Mode Take Away (Tanpa Meja)
+              </button>
+              {selectedTable && (
+                <button
+                  onClick={() => setTablePickerOpen(false)}
+                  className="rounded-xl bg-[#5D9668] px-5 py-2 text-xs font-extrabold text-white"
+                >
+                  Lanjut dengan {selectedTable.label}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 2: PAYMENT CONFIRMATION (VERIFY TABLE + AUTO-PRINT 58MM + AUTO-KDS) */}
+      {confirmPayMode && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F3A2B]/70 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-3xl border-2 border-[#B8DABF] bg-[#FDFCF6] p-6 shadow-2xl">
+            <div className="flex items-start justify-between border-b border-[#DCE7DD] pb-3">
+              <div>
+                <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#5D9668]">
+                  Konfirmasi Pembayaran ({confirmPayMode === "cash" ? "Tunai" : "QRIS Dinamis"})
+                </p>
+                <h3 className="font-display text-xl font-extrabold text-[#1F3A2B]">
+                  Cek Meja &amp; Pesanan Sebelum Bayar
+                </h3>
+              </div>
+              <button
+                onClick={() => setConfirmPayMode(null)}
+                className="rounded-lg p-1 text-[#5C7265] hover:bg-[#E5F3E7]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* Big Unmistakable Table Verification Callout */}
+            <div className="mt-4 flex items-center justify-between rounded-2xl border-2 border-[#F5DF98] bg-[#FEF5D4] px-4 py-3">
+              <div>
+                <p className="text-[10px] font-extrabold uppercase text-[#92400E]">
+                  Pastikan Meja Benar
+                </p>
+                <p className="font-display text-lg font-extrabold text-[#1F3A2B]">
+                  {mode === "takeaway"
+                    ? takeawayCustomer.trim()
+                      ? `Take Away (${takeawayCustomer.trim()})`
+                      : "Take Away Counter"
+                    : selectedTable?.label}
+                </p>
+              </div>
+              {needsTable && (
+                <button
+                  onClick={() => {
+                    setConfirmPayMode(null);
+                    setTablePickerOpen(true);
+                  }}
+                  className="rounded-xl bg-white px-3 py-1.5 text-xs font-extrabold text-[#92400E] shadow-2xs"
+                >
+                  Ubah Meja
+                </button>
+              )}
+            </div>
+
+            {/* Item Summary */}
+            <div className="mt-3 max-h-36 space-y-1.5 overflow-y-auto rounded-xl border border-[#DCE7DD] bg-white p-3 text-xs">
+              {cart.map((c) => (
+                <div key={c.menu.id} className="flex justify-between gap-2">
+                  <div>
+                    <span className="font-bold">
+                      {c.quantity}× {c.menu.name}
+                    </span>
+                    {c.note.trim() && (
+                      <span className="block text-[10px] font-semibold text-[#B45309]">
+                        * {c.note}
+                      </span>
+                    )}
+                  </div>
+                  <span className="tabular-nums shrink-0 font-extrabold">
+                    {formatRp(c.menu.price * c.quantity)}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-3 flex items-center justify-between rounded-xl bg-[#E5F3E7] px-4 py-3">
+              <span className="text-xs font-extrabold text-[#1F3A2B]">Total Tagihan</span>
+              <span className="tabular-nums text-2xl font-extrabold text-[#EE6C4D]">
+                {formatRp(grandTotal)}
+              </span>
+            </div>
+
+            {/* Cash Denominations & Change Calculator */}
+            {confirmPayMode === "cash" && (
+              <div className="mt-4 space-y-2.5 text-xs">
+                <label className="block font-bold">
+                  Uang Tunai Diterima (Rp)
+                  <input
+                    type="number"
+                    min={grandTotal}
+                    value={cashTendered}
+                    onChange={(e) => setCashTendered(Number(e.target.value))}
+                    className="tabular-nums mt-1 w-full rounded-xl border border-[#DCE7DD] bg-white px-3.5 py-2.5 text-lg font-extrabold"
+                  />
+                </label>
+
+                <div className="grid grid-cols-4 gap-1.5">
+                  {[
+                    { label: "Uang Pas", val: grandTotal },
+                    { label: "Rp50rb", val: 50000 },
+                    { label: "Rp100rb", val: 100000 },
+                    { label: "Rp200rb", val: 200000 },
+                  ].map((btn) => (
+                    <button
+                      key={btn.label}
+                      type="button"
+                      onClick={() => setCashTendered(btn.val)}
+                      className="rounded-lg border border-[#B8DABF] bg-white py-1.5 text-[11px] font-bold hover:bg-[#E5F3E7]"
+                    >
+                      {btn.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center justify-between rounded-xl bg-white px-3.5 py-2 border border-[#DCE7DD]">
+                  <span className="font-bold text-[#5C7265]">Kembalian</span>
+                  <span
+                    className={`tabular-nums text-base font-extrabold ${
+                      cashTendered >= grandTotal ? "text-[#2F855A]" : "text-[#DC2626]"
+                    }`}
+                  >
+                    {cashTendered >= grandTotal
+                      ? formatRp(cashTendered - grandTotal)
+                      : "Kurang!"}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {/* Auto-print & Auto-KDS confirmation checkbox */}
+            <label className="mt-4 flex items-center gap-2 rounded-xl border border-[#DCE7DD] bg-white px-3 py-2.5 text-xs font-bold text-[#1F3A2B]">
+              <input
+                type="checkbox"
+                checked={autoPrintReceipt}
+                onChange={(e) => setAutoPrintReceipt(e.target.checked)}
+                className="h-4 w-4 accent-[#5D9668]"
+              />
+              <span className="inline-flex items-center gap-1.5">
+                <Printer className="h-3.5 w-3.5 text-[#5D9668]" />
+                Otomatis cetak struk kecil 58mm &amp; kirim ke Dapur (KDS)
+              </span>
+            </label>
+
+            <div className="mt-5 grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setConfirmPayMode(null)}
+                className="rounded-xl border border-[#DCE7DD] bg-white py-3 text-xs font-bold"
+              >
+                Batal
+              </button>
+              <button
+                disabled={
+                  busy || (confirmPayMode === "cash" && cashTendered < grandTotal)
+                }
+                onClick={() => finalizeOrder(confirmPayMode)}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#EE6C4D] py-3 text-xs font-extrabold text-white shadow-sm hover:bg-[#DC5A3B] disabled:opacity-50"
+              >
+                <ChefHat className="h-4 w-4" />
+                {busy
+                  ? "Memproses..."
+                  : confirmPayMode === "cash"
+                  ? "Bayar, Cetak & Masuk Dapur"
+                  : "Buat QRIS & Masuk Dapur"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 3: CLOSE SHIFT */}
       {closeShiftModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F3A2B]/60 p-4">
           <div className="w-full max-w-md rounded-2xl border-2 border-[#B8DABF] bg-[#FDFCF6] p-6 shadow-2xl">
@@ -596,14 +987,41 @@ function CashierPosContent({
         </div>
       )}
 
+      {/* MODAL 4: DYNAMIC QRIS -> On Paid, auto-opens & prints 58mm Thermal Receipt */}
       {activeQris && (
         <QrisModal
           payment={activeQris.payment}
-          orderNumber={activeQris.orderNumber}
+          orderNumber={activeQris.order.order_number}
           onClose={() => setActiveQris(null)}
           onPaid={() => {
-            setToast(`✅ QRIS ${activeQris.orderNumber} terverifikasi LUNAS!`);
+            const paidOrder = { ...activeQris.order, payment_status: "paid" as const };
+            const nextReceipt: ThermalReceiptData = {
+              order: paidOrder,
+              cashierName: staffName || shift?.cashier_name || "Kasir",
+              paymentMethod: "QRIS DINAMIS",
+              cashReceived: paidOrder.grand_total,
+              autoPrint: autoPrintReceipt,
+            };
+            setActiveQris(null);
+            setReceiptData(nextReceipt);
+            setLastReceipt({ ...nextReceipt, autoPrint: false });
+            setToast(
+              `✅ QRIS ${paidOrder.order_number} LUNAS! Struk 58mm otomatis dicetak & masuk KDS.`
+            );
             loadPosData();
+          }}
+        />
+      )}
+
+      {/* MODAL 5: 58MM THERMAL RECEIPT PREVIEW & AUTO-PRINT */}
+      {receiptData && (
+        <ThermalReceiptModal
+          data={receiptData}
+          onClose={() => {
+            setReceiptData(null);
+            if (needsTable && !selectedTableId) {
+              setTablePickerOpen(true);
+            }
           }}
         />
       )}

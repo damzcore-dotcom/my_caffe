@@ -47,10 +47,10 @@ export const CAFE_THEMES: CafeThemeOption[] = [
     isDark: true,
     fontStyle: "sans",
     swatches: {
-      canvas: "#14110F",
-      primary: "#2B241F",
-      accent: "#D9822B",
-      card: "#1F1B18",
+      canvas: "#13100E",
+      primary: "#8E5320",
+      accent: "#C96B1C",
+      card: "#1D1916",
       text: "#F5EFE6",
     },
   },
@@ -64,7 +64,7 @@ export const CAFE_THEMES: CafeThemeOption[] = [
     fontStyle: "serif",
     swatches: {
       canvas: "#FAF3EB",
-      primary: "#C86446",
+      primary: "#B85A3D",
       accent: "#C86446",
       card: "#FFFFFF",
       text: "#2D1E17",
@@ -96,8 +96,8 @@ export const CAFE_THEMES: CafeThemeOption[] = [
     fontStyle: "serif",
     swatches: {
       canvas: "#F8F4EC",
-      primary: "#4A141D",
-      accent: "#B8934A",
+      primary: "#541822",
+      accent: "#9E7B34",
       card: "#FFFDF9",
       text: "#2C1116",
     },
@@ -121,6 +121,16 @@ export function applyCafeTheme(themeId: string | undefined | null): CafeThemeId 
 
   if (typeof document !== "undefined") {
     document.documentElement.setAttribute("data-theme", resolved);
+    const metaTheme = CAFE_THEMES.find((t) => t.id === resolved);
+    if (metaTheme) {
+      let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+      if (!meta) {
+        meta = document.createElement("meta");
+        meta.name = "theme-color";
+        document.head.appendChild(meta);
+      }
+      meta.content = metaTheme.isDark ? metaTheme.swatches.canvas : metaTheme.swatches.primary;
+    }
   }
   if (typeof window !== "undefined") {
     try {

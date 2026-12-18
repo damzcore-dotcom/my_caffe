@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 :root {
-  /* Vibrant Matcha & Pastel Pop Design System */
+  /* Vibrant Matcha & Pastel Pop Design System (Default Theme #4) */
   --color-matcha: #5D9668;
   --color-matcha-dark: #477A52;
   --color-matcha-deep: #1F3A2B;
@@ -29,221 +29,832 @@
   --color-status-warning: #D97706;
   --color-status-danger: #DC2626;
   --color-status-info: #2563EB;
+
+  --th-scrollbar: rgba(93, 150, 104, 0.35);
 }
 
 /* ==========================================================================
-   GLOBAL 5-THEME SYSTEM (Applies across Landing, Booking, POS, KDS, TV & Admin)
+   GLOBAL 5-THEME HARMONIZED DESIGN ENGINE
+   Applies 100% consistently across:
+   Landing Page, Booking, QR Order, POS, KDS, Display TV, Login, Setup & Admin
    ========================================================================== */
 
 /* 1. JAPANDI / NORDIC MINIMALIST — Warm Alabaster, Charcoal Ink & Editorial Serif */
 html[data-theme="japandi"] {
   --color-matcha: #2B2825;
   --color-matcha-dark: #1C1917;
-  --color-matcha-deep: #1C1917;
+  --color-matcha-deep: #181614;
   --color-bg-canvas: #F7F6F2;
   --color-bg-card: #FFFFFF;
   --color-coral: #1C1917;
   --color-coral-hover: #3B3632;
-  --color-pastel-mint: #EFECE6;
-  --color-pastel-mint-border: #D9D4CB;
-  --color-pastel-butter: #F4EFE4;
-  --color-pastel-butter-border: #E0D7C5;
-  --color-pastel-pink: #F5ECEA;
-  --color-pastel-pink-border: #DFCCC7;
-  --color-pastel-sky: #ECEFF2;
-  --color-pastel-sky-border: #D1D8DF;
   --color-text-main: #1C1917;
-  --color-text-muted: #6B6560;
-  --color-border-subtle: #E4E0D8;
-}
-html[data-theme="japandi"] .font-display {
-  font-family: "Playfair Display", Georgia, "Times New Roman", serif;
-  letter-spacing: -0.015em;
-}
-html[data-theme="japandi"] .bg-\[\#FDFCF6\],
-html[data-theme="japandi"] .bg-\[\#F8FAF6\] { background-color: #F7F6F2 !important; }
-html[data-theme="japandi"] .bg-\[\#5D9668\] { background-color: #2B2825 !important; }
-html[data-theme="japandi"] .bg-\[\#477A52\] { background-color: #1C1917 !important; }
-html[data-theme="japandi"] .bg-\[\#1F3A2B\],
-html[data-theme="japandi"] .bg-\[\#13261C\] { background-color: #1C1917 !important; }
-html[data-theme="japandi"] .bg-\[\#EE6C4D\] { background-color: #1C1917 !important; }
-html[data-theme="japandi"] .hover\:bg-\[\#DC5A3B\]:hover { background-color: #3B3632 !important; }
-html[data-theme="japandi"] .bg-\[\#E5F3E7\],
-html[data-theme="japandi"] .bg-\[\#E5F3E7\]\/60,
-html[data-theme="japandi"] .bg-\[\#E5F3E7\]\/70,
-html[data-theme="japandi"] .bg-\[\#E5F3E7\]\/80 { background-color: #EFECE6 !important; }
-html[data-theme="japandi"] .bg-\[\#FEF5D4\],
-html[data-theme="japandi"] .bg-\[\#FEF5D4\]\/70,
-html[data-theme="japandi"] .bg-\[\#FEF5D4\]\/80 { background-color: #F4EFE4 !important; }
-html[data-theme="japandi"] .text-\[\#1F3A2B\] { color: #1C1917 !important; }
-html[data-theme="japandi"] .text-\[\#5D9668\],
-html[data-theme="japandi"] .text-\[\#477A52\],
-html[data-theme="japandi"] .text-\[\#2F855A\] { color: #2B2825 !important; }
-html[data-theme="japandi"] .text-\[\#EE6C4D\] { color: #1C1917 !important; }
-html[data-theme="japandi"] .text-\[\#5C7265\] { color: #6B6560 !important; }
-html[data-theme="japandi"] .border-\[\#B8DABF\],
-html[data-theme="japandi"] .border-\[\#DCE7DD\],
-html[data-theme="japandi"] .border-\[\#CBE2CF\] { border-color: #DCD7CE !important; }
+  --color-text-muted: #68625C;
+  --color-border-subtle: #E2DDD5;
 
-/* 2. DARK ROASTERY / INDUSTRIAL ESPRESSO — Obsidian Dark Canvas + Warm Copper Amber */
+  --th-canvas: #F7F6F2;
+  --th-canvas-alt: #F4F2EC;
+  --th-canvas-glass: rgba(247, 246, 242, 0.94);
+  --th-card: #FFFFFF;
+  --th-card-glass: rgba(255, 255, 255, 0.92);
+  --th-card-hover: #F3F0EA;
+
+  --th-sidebar-from: #F2EFE9;
+  --th-sidebar-via: #EFECE6;
+  --th-sidebar-to: #E9E5DD;
+
+  --th-primary: #2B2825;
+  --th-primary-dark: #1C1917;
+  --th-primary-mid: #3D3833;
+  --th-primary-deep: #181614;
+  --th-primary-soft: rgba(43, 40, 37, 0.14);
+  --th-primary-soft-mid: #8C857C;
+  --th-primary-hover: #1C1917;
+
+  --th-accent: #1C1917;
+  --th-accent-hover: #3B3632;
+  --th-accent-soft: rgba(28, 25, 23, 0.12);
+  --th-accent-text: #7C5C3E;
+
+  --th-soft-1: #EFECE6;
+  --th-soft-1-hover: #E5E0D8;
+  --th-soft-1-border: #D9D3C8;
+  --th-soft-2: #F4EFE4;
+  --th-soft-2-border: #DFD6C3;
+  --th-soft-3: #F5EAE8;
+  --th-soft-3-border: #E2CBC7;
+  --th-soft-4: #ECEFF2;
+  --th-soft-4-border: #D2D9E0;
+
+  --th-dark-bg: #151311;
+  --th-dark-bg-deep: #0F0E0C;
+  --th-dark-header: #1F1C19;
+  --th-dark-surface: #27231F;
+  --th-dark-surface-2: #302B26;
+  --th-dark-border: #3E3832;
+  --th-dark-tint-text: #EFECE6;
+  --th-dark-muted-text: #B5AEA6;
+  --th-dark-badge-text: #DCD6CC;
+
+  --th-text: #1C1917;
+  --th-text-muted: #68625C;
+  --th-text-primary: #2B2825;
+  --th-border: #E2DDD5;
+  --th-border-strong: #CEC8BC;
+
+  --th-overlay: rgba(24, 22, 20, 0.72);
+  --th-scrollbar: rgba(43, 40, 37, 0.35);
+}
+
+/* 2. DARK ROASTERY / INDUSTRIAL ESPRESSO — Obsidian Espresso + Roasted Copper */
 html[data-theme="dark_roastery"] {
-  --color-matcha: #2E2620;
-  --color-matcha-dark: #1C1714;
-  --color-matcha-deep: #0F0C0A;
-  --color-bg-canvas: #14110F;
-  --color-bg-card: #1F1B18;
-  --color-coral: #D9822B;
-  --color-coral-hover: #C06E1B;
-  --color-pastel-mint: #26211D;
-  --color-pastel-mint-border: #3D342C;
-  --color-pastel-butter: #33271A;
-  --color-pastel-butter-border: #5C4326;
-  --color-pastel-pink: #36201E;
-  --color-pastel-pink-border: #5C322E;
-  --color-pastel-sky: #1E2730;
-  --color-pastel-sky-border: #334454;
+  color-scheme: dark;
+  --color-matcha: #8E5320;
+  --color-matcha-dark: #704017;
+  --color-matcha-deep: #0D0A08;
+  --color-bg-canvas: #13100E;
+  --color-bg-card: #1D1916;
+  --color-coral: #C96B1C;
+  --color-coral-hover: #AE5A14;
   --color-text-main: #F5EFE6;
-  --color-text-muted: #B2A89C;
-  --color-border-subtle: #3A312A;
-}
-html[data-theme="dark_roastery"] body {
-  background-color: #14110F !important;
-  color: #F5EFE6 !important;
-}
-html[data-theme="dark_roastery"] .bg-\[\#FDFCF6\],
-html[data-theme="dark_roastery"] .bg-\[\#F8FAF6\] { background-color: #14110F !important; color: #F5EFE6 !important; }
-html[data-theme="dark_roastery"] .bg-white,
-html[data-theme="dark_roastery"] .bg-white\/95,
-html[data-theme="dark_roastery"] .bg-white\/90 { background-color: #1F1B18 !important; color: #F5EFE6 !important; }
-html[data-theme="dark_roastery"] .bg-\[\#5D9668\] { background-color: #2B241F !important; }
-html[data-theme="dark_roastery"] .bg-\[\#477A52\] { background-color: #1B1613 !important; }
-html[data-theme="dark_roastery"] .bg-\[\#1F3A2B\],
-html[data-theme="dark_roastery"] .bg-\[\#13261C\] { background-color: #0E0B09 !important; }
-html[data-theme="dark_roastery"] .bg-\[\#EE6C4D\] { background-color: #D9822B !important; color: #14110F !important; }
-html[data-theme="dark_roastery"] .hover\:bg-\[\#DC5A3B\]:hover { background-color: #C06E1B !important; }
-html[data-theme="dark_roastery"] .bg-\[\#E5F3E7\],
-html[data-theme="dark_roastery"] .bg-\[\#E5F3E7\]\/60,
-html[data-theme="dark_roastery"] .bg-\[\#E5F3E7\]\/70,
-html[data-theme="dark_roastery"] .bg-\[\#E5F3E7\]\/80,
-html[data-theme="dark_roastery"] .bg-\[\#E8F5EA\] { background-color: #26211D !important; }
-html[data-theme="dark_roastery"] .bg-\[\#FEF5D4\],
-html[data-theme="dark_roastery"] .bg-\[\#FEF5D4\]\/70,
-html[data-theme="dark_roastery"] .bg-\[\#FEF5D4\]\/80 { background-color: #33271A !important; color: #F7D4A1 !important; }
-html[data-theme="dark_roastery"] .bg-\[\#FCE4E4\],
-html[data-theme="dark_roastery"] .bg-\[\#FCE4E4\]\/70 { background-color: #36201E !important; color: #FCA5A5 !important; }
-html[data-theme="dark_roastery"] .bg-\[\#E3F0FB\],
-html[data-theme="dark_roastery"] .bg-\[\#E3F0FB\]\/50,
-html[data-theme="dark_roastery"] .bg-\[\#E3F0FB\]\/70 { background-color: #1E2730 !important; color: #93C5FD !important; }
-html[data-theme="dark_roastery"] .text-\[\#1F3A2B\] { color: #F5EFE6 !important; }
-html[data-theme="dark_roastery"] .text-\[\#5D9668\],
-html[data-theme="dark_roastery"] .text-\[\#477A52\],
-html[data-theme="dark_roastery"] .text-\[\#2F855A\] { color: #E2A358 !important; }
-html[data-theme="dark_roastery"] .text-\[\#EE6C4D\] { color: #E89643 !important; }
-html[data-theme="dark_roastery"] .text-\[\#5C7265\] { color: #B2A89C !important; }
-html[data-theme="dark_roastery"] .text-\[\#92400E\] { color: #F7D4A1 !important; }
-html[data-theme="dark_roastery"] .border-\[\#B8DABF\],
-html[data-theme="dark_roastery"] .border-\[\#DCE7DD\],
-html[data-theme="dark_roastery"] .border-\[\#CBE2CF\],
-html[data-theme="dark_roastery"] .border-\[\#F5DF98\],
-html[data-theme="dark_roastery"] .border-\[\#B7D5F0\],
-html[data-theme="dark_roastery"] .border-\[\#F3BFC2\] { border-color: #3A312A !important; }
-html[data-theme="dark_roastery"] input,
-html[data-theme="dark_roastery"] select,
-html[data-theme="dark_roastery"] textarea {
-  background-color: #171311 !important;
-  color: #F5EFE6 !important;
-  border-color: #3D342C !important;
+  --color-text-muted: #B5AA9C;
+  --color-border-subtle: #352D26;
+
+  --th-canvas: #13100E;
+  --th-canvas-alt: #100D0B;
+  --th-canvas-glass: rgba(19, 16, 14, 0.94);
+  --th-card: #1D1916;
+  --th-card-glass: rgba(29, 25, 22, 0.94);
+  --th-card-hover: #29231E;
+
+  --th-sidebar-from: #1A1613;
+  --th-sidebar-via: #16120F;
+  --th-sidebar-to: #110E0C;
+
+  --th-primary: #8E5320;
+  --th-primary-dark: #704017;
+  --th-primary-mid: #A36127;
+  --th-primary-deep: #0D0A08;
+  --th-primary-soft: rgba(201, 107, 28, 0.2);
+  --th-primary-soft-mid: #C97D38;
+  --th-primary-hover: #704017;
+
+  --th-accent: #C96B1C;
+  --th-accent-hover: #AE5A14;
+  --th-accent-soft: rgba(201, 107, 28, 0.22);
+  --th-accent-text: #F0A04B;
+
+  --th-soft-1: #251F1A;
+  --th-soft-1-hover: #312922;
+  --th-soft-1-border: #3D332B;
+  --th-soft-2: #312416;
+  --th-soft-2-border: #594124;
+  --th-soft-3: #361E1D;
+  --th-soft-3-border: #5E312E;
+  --th-soft-4: #1A242F;
+  --th-soft-4-border: #314457;
+
+  --th-dark-bg: #0E0B09;
+  --th-dark-bg-deep: #090706;
+  --th-dark-header: #191410;
+  --th-dark-surface: #221C17;
+  --th-dark-surface-2: #2C241D;
+  --th-dark-border: #3B3128;
+  --th-dark-tint-text: #F2E8DC;
+  --th-dark-muted-text: #B0A394;
+  --th-dark-badge-text: #E8B87E;
+
+  --th-text: #F5EFE6;
+  --th-text-muted: #B5AA9C;
+  --th-text-primary: #E8A658;
+  --th-border: #352D26;
+  --th-border-strong: #4A3E34;
+
+  --th-overlay: rgba(8, 6, 5, 0.78);
+  --th-scrollbar: rgba(201, 107, 28, 0.45);
 }
 
-/* 3. WARM TERRACOTTA / COZY ARTISAN — Cream Linen + Baked Clay Terracotta + Warm Serif */
+/* 3. WARM TERRACOTTA / COZY ARTISAN — Cream Linen + Baked Clay + Warm Serif */
 html[data-theme="warm_terracotta"] {
-  --color-matcha: #C86446;
-  --color-matcha-dark: #A64E34;
+  --color-matcha: #B85A3D;
+  --color-matcha-dark: #96442C;
   --color-matcha-deep: #2D1E17;
   --color-bg-canvas: #FAF3EB;
   --color-bg-card: #FFFFFF;
   --color-coral: #C86446;
-  --color-coral-hover: #AD5135;
-  --color-pastel-mint: #F5E6DC;
-  --color-pastel-mint-border: #E5C9B7;
-  --color-pastel-butter: #FBF0DF;
-  --color-pastel-butter-border: #EDD5B2;
+  --color-coral-hover: #A84D32;
   --color-text-main: #2D1E17;
-  --color-text-muted: #7A6358;
+  --color-text-muted: #765E52;
   --color-border-subtle: #EBD8CA;
-}
-html[data-theme="warm_terracotta"] .font-display {
-  font-family: "Playfair Display", Georgia, "Times New Roman", serif;
-  letter-spacing: -0.015em;
-}
-html[data-theme="warm_terracotta"] .bg-\[\#FDFCF6\],
-html[data-theme="warm_terracotta"] .bg-\[\#F8FAF6\] { background-color: #FAF3EB !important; }
-html[data-theme="warm_terracotta"] .bg-\[\#5D9668\] { background-color: #C86446 !important; }
-html[data-theme="warm_terracotta"] .bg-\[\#477A52\] { background-color: #A64E34 !important; }
-html[data-theme="warm_terracotta"] .bg-\[\#1F3A2B\],
-html[data-theme="warm_terracotta"] .bg-\[\#13261C\] { background-color: #2D1E17 !important; }
-html[data-theme="warm_terracotta"] .bg-\[\#EE6C4D\] { background-color: #C86446 !important; }
-html[data-theme="warm_terracotta"] .hover\:bg-\[\#DC5A3B\]:hover { background-color: #AD5135 !important; }
-html[data-theme="warm_terracotta"] .bg-\[\#E5F3E7\],
-html[data-theme="warm_terracotta"] .bg-\[\#E5F3E7\]\/60,
-html[data-theme="warm_terracotta"] .bg-\[\#E5F3E7\]\/70,
-html[data-theme="warm_terracotta"] .bg-\[\#E5F3E7\]\/80 { background-color: #F5E6DC !important; }
-html[data-theme="warm_terracotta"] .text-\[\#1F3A2B\] { color: #2D1E17 !important; }
-html[data-theme="warm_terracotta"] .text-\[\#5D9668\],
-html[data-theme="warm_terracotta"] .text-\[\#477A52\],
-html[data-theme="warm_terracotta"] .text-\[\#2F855A\] { color: #B45337 !important; }
-html[data-theme="warm_terracotta"] .text-\[\#EE6C4D\] { color: #C86446 !important; }
-html[data-theme="warm_terracotta"] .text-\[\#5C7265\] { color: #7A6358 !important; }
-html[data-theme="warm_terracotta"] .border-\[\#B8DABF\],
-html[data-theme="warm_terracotta"] .border-\[\#DCE7DD\],
-html[data-theme="warm_terracotta"] .border-\[\#CBE2CF\] { border-color: #E5C9B7 !important; }
 
-/* 5. HERITAGE BISTRO / CLASSIC EUROPEAN — Parisian Parchment + Deep Burgundy + Antique Gold */
+  --th-canvas: #FAF3EB;
+  --th-canvas-alt: #F7EEE4;
+  --th-canvas-glass: rgba(250, 243, 235, 0.94);
+  --th-card: #FFFFFF;
+  --th-card-glass: rgba(255, 255, 255, 0.92);
+  --th-card-hover: #FAF0E6;
+
+  --th-sidebar-from: #F7EAE0;
+  --th-sidebar-via: #F5E5D9;
+  --th-sidebar-to: #EEDACA;
+
+  --th-primary: #B85A3D;
+  --th-primary-dark: #96442C;
+  --th-primary-mid: #C6684A;
+  --th-primary-deep: #2D1E17;
+  --th-primary-soft: rgba(184, 90, 61, 0.16);
+  --th-primary-soft-mid: #D98E73;
+  --th-primary-hover: #96442C;
+
+  --th-accent: #C86446;
+  --th-accent-hover: #A84D32;
+  --th-accent-soft: rgba(200, 100, 70, 0.16);
+  --th-accent-text: #B85134;
+
+  --th-soft-1: #F5E5DA;
+  --th-soft-1-hover: #EDD6C7;
+  --th-soft-1-border: #E4C5B2;
+  --th-soft-2: #FBF0DD;
+  --th-soft-2-border: #EBD1A8;
+  --th-soft-3: #F8E2DF;
+  --th-soft-3-border: #E9BDB8;
+  --th-soft-4: #EFEAE4;
+  --th-soft-4-border: #D9CFC4;
+
+  --th-dark-bg: #231712;
+  --th-dark-bg-deep: #1A110D;
+  --th-dark-header: #332119;
+  --th-dark-surface: #3C281F;
+  --th-dark-surface-2: #4A3227;
+  --th-dark-border: #5E4032;
+  --th-dark-tint-text: #FAF0E6;
+  --th-dark-muted-text: #CCB3A5;
+  --th-dark-badge-text: #F0CBB8;
+
+  --th-text: #2D1E17;
+  --th-text-muted: #765E52;
+  --th-text-primary: #A64E34;
+  --th-border: #EBD8CA;
+  --th-border-strong: #DFC2AE;
+
+  --th-overlay: rgba(45, 30, 23, 0.72);
+  --th-scrollbar: rgba(184, 90, 61, 0.35);
+}
+
+/* 5. HERITAGE BISTRO / CLASSIC EUROPEAN — Parisian Parchment + Burgundy + Gold */
 html[data-theme="heritage_bistro"] {
-  --color-matcha: #4A141D;
-  --color-matcha-dark: #360D14;
-  --color-matcha-deep: #2C1116;
+  --color-matcha: #541822;
+  --color-matcha-dark: #3B0F17;
+  --color-matcha-deep: #2A0D13;
   --color-bg-canvas: #F8F4EC;
   --color-bg-card: #FFFDF9;
-  --color-coral: #B8934A;
-  --color-coral-hover: #9C7A37;
-  --color-pastel-mint: #F1E9DC;
-  --color-pastel-mint-border: #DFD3BE;
-  --color-pastel-butter: #F6EED9;
-  --color-pastel-butter-border: #DEC999;
+  --color-coral: #9E7B34;
+  --color-coral-hover: #846528;
   --color-text-main: #2C1116;
   --color-text-muted: #6D5458;
   --color-border-subtle: #DFD3BE;
+
+  --th-canvas: #F8F4EC;
+  --th-canvas-alt: #F4EFE5;
+  --th-canvas-glass: rgba(248, 244, 236, 0.94);
+  --th-card: #FFFDF9;
+  --th-card-glass: rgba(255, 253, 249, 0.94);
+  --th-card-hover: #F5EFE3;
+
+  --th-sidebar-from: #F3ECE0;
+  --th-sidebar-via: #EFE6D8;
+  --th-sidebar-to: #E8DCC9;
+
+  --th-primary: #541822;
+  --th-primary-dark: #3B0F17;
+  --th-primary-mid: #6B202C;
+  --th-primary-deep: #2A0D13;
+  --th-primary-soft: rgba(84, 24, 34, 0.14);
+  --th-primary-soft-mid: #9C5A66;
+  --th-primary-hover: #3B0F17;
+
+  --th-accent: #9E7B34;
+  --th-accent-hover: #846528;
+  --th-accent-soft: rgba(158, 123, 52, 0.16);
+  --th-accent-text: #8F6D2B;
+
+  --th-soft-1: #F1E9DC;
+  --th-soft-1-hover: #E7DCC9;
+  --th-soft-1-border: #DDD0BA;
+  --th-soft-2: #F7EED8;
+  --th-soft-2-border: #DFC996;
+  --th-soft-3: #F5E4E6;
+  --th-soft-3-border: #E0BEC3;
+  --th-soft-4: #ECEAE6;
+  --th-soft-4-border: #D4CFC7;
+
+  --th-dark-bg: #230C11;
+  --th-dark-bg-deep: #19080C;
+  --th-dark-header: #341118;
+  --th-dark-surface: #3F161E;
+  --th-dark-surface-2: #4E1C26;
+  --th-dark-border: #632834;
+  --th-dark-tint-text: #F7F1E6;
+  --th-dark-muted-text: #D4BFA8;
+  --th-dark-badge-text: #E5CFA0;
+
+  --th-text: #2C1116;
+  --th-text-muted: #6D5458;
+  --th-text-primary: #541822;
+  --th-border: #DFD3BE;
+  --th-border-strong: #CEBD9F;
+
+  --th-overlay: rgba(35, 12, 17, 0.74);
+  --th-scrollbar: rgba(84, 24, 34, 0.35);
 }
+
+/* Editorial Serif Display Typography for Japandi, Terracotta & Heritage Bistro */
+html[data-theme="japandi"] .font-display,
+html[data-theme="warm_terracotta"] .font-display,
 html[data-theme="heritage_bistro"] .font-display {
   font-family: "Playfair Display", Georgia, "Times New Roman", serif;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
 }
-html[data-theme="heritage_bistro"] .bg-\[\#FDFCF6\],
-html[data-theme="heritage_bistro"] .bg-\[\#F8FAF6\] { background-color: #F8F4EC !important; }
-html[data-theme="heritage_bistro"] .bg-white { background-color: #FFFDF9 !important; }
-html[data-theme="heritage_bistro"] .bg-\[\#5D9668\] { background-color: #4A141D !important; }
-html[data-theme="heritage_bistro"] .bg-\[\#477A52\] { background-color: #360D14 !important; }
-html[data-theme="heritage_bistro"] .bg-\[\#1F3A2B\],
-html[data-theme="heritage_bistro"] .bg-\[\#13261C\] { background-color: #2C1116 !important; }
-html[data-theme="heritage_bistro"] .bg-\[\#EE6C4D\] { background-color: #B8934A !important; color: #FFFFFF !important; }
-html[data-theme="heritage_bistro"] .hover\:bg-\[\#DC5A3B\]:hover { background-color: #9C7A37 !important; }
-html[data-theme="heritage_bistro"] .bg-\[\#E5F3E7\],
-html[data-theme="heritage_bistro"] .bg-\[\#E5F3E7\]\/60,
-html[data-theme="heritage_bistro"] .bg-\[\#E5F3E7\]\/70,
-html[data-theme="heritage_bistro"] .bg-\[\#E5F3E7\]\/80 { background-color: #F1E9DC !important; }
-html[data-theme="heritage_bistro"] .bg-\[\#FEF5D4\],
-html[data-theme="heritage_bistro"] .bg-\[\#FEF5D4\]\/70,
-html[data-theme="heritage_bistro"] .bg-\[\#FEF5D4\]\/80 { background-color: #F6EED9 !important; }
-html[data-theme="heritage_bistro"] .text-\[\#1F3A2B\] { color: #2C1116 !important; }
-html[data-theme="heritage_bistro"] .text-\[\#5D9668\],
-html[data-theme="heritage_bistro"] .text-\[\#477A52\],
-html[data-theme="heritage_bistro"] .text-\[\#2F855A\] { color: #4A141D !important; }
-html[data-theme="heritage_bistro"] .text-\[\#EE6C4D\] { color: #9C7A37 !important; }
-html[data-theme="heritage_bistro"] .text-\[\#5C7265\] { color: #6D5458 !important; }
-html[data-theme="heritage_bistro"] .border-\[\#B8DABF\],
-html[data-theme="heritage_bistro"] .border-\[\#DCE7DD\],
-html[data-theme="heritage_bistro"] .border-\[\#CBE2CF\] { border-color: #DFD3BE !important; }
+
+/* ==========================================================================
+   UNIFIED THEME SELECTOR MATRIX (All non-default themes)
+   Maps every Matcha/Pastel utility, opacity variant, gradient stop & hover
+   ========================================================================== */
+
+html[data-theme]:not([data-theme="vibrant_matcha"]) body {
+  background-color: var(--th-canvas) !important;
+  color: var(--th-text) !important;
+}
+
+/* --- Canvas & Light Surface Backgrounds --- */
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#FDFCF6\] {
+  background-color: var(--th-canvas) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#FDFCF6\]\/90,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#FDFCF6\]\/95 {
+  background-color: var(--th-canvas-glass) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#F8FAF6\],
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#F7FAF5\],
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#F3F8F4\] {
+  background-color: var(--th-canvas-alt) !important;
+}
+
+/* --- Brand Primary & Deep Backgrounds --- */
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#5D9668\],
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#5D9668\]\/90 {
+  background-color: var(--th-primary) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#5D9668\]\/20,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#5D9668\]\/30 {
+  background-color: var(--th-primary-soft) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#477A52\] {
+  background-color: var(--th-primary-dark) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#8FC299\] {
+  background-color: var(--th-primary-soft-mid) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#B8DABF\] {
+  background-color: var(--th-soft-1-border) !important;
+}
+
+/* --- Accent CTA Backgrounds (Coral Slot) --- */
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#EE6C4D\] {
+  background-color: var(--th-accent) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#EE6C4D\]\/15,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#EE6C4D\]\/20,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#EE6C4D\]\/25 {
+  background-color: var(--th-accent-soft) !important;
+}
+
+/* --- Dark Surfaces (KDS, Display TV, Footer, Modals & Overlays) --- */
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#1F3A2B\] {
+  background-color: var(--th-primary-deep) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#1F3A2B\]\/60,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#1F3A2B\]\/65,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#1F3A2B\]\/70,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#1F3A2B\]\/75,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#1F3A2B\]\/80,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#1F3A2B\]\/85,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#1F3A2B\]\/90,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#13261C\]\/70,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#13261C\]\/80 {
+  background-color: var(--th-overlay) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#13261C\] {
+  background-color: var(--th-dark-bg) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#0E1E16\] {
+  background-color: var(--th-dark-bg-deep) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#172D21\],
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#172E22\] {
+  background-color: var(--th-dark-header) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#1B3527\],
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#1B3527\]\/70,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#1D3B2B\] {
+  background-color: var(--th-dark-surface) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#21402F\] {
+  background-color: var(--th-dark-surface-2) !important;
+}
+
+/* --- Pastel Soft Tints (Mint / Butter / Pink / Sky + ALL Opacity Variants) --- */
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#E8F5EA\],
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#E5F3E7\],
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#E5F3E7\]\/45,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#E5F3E7\]\/50,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#E5F3E7\]\/60,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#E5F3E7\]\/65,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#E5F3E7\]\/70,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#E5F3E7\]\/75,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#E5F3E7\]\/80,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#E5F3E7\]\/85,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#E5F3E7\]\/90 {
+  background-color: var(--th-soft-1) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#E5F3E7\]\/15 {
+  background-color: rgba(255, 255, 255, 0.12) !important;
+}
+
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#FEF5D4\],
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#FEF5D4\]\/30,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#FEF5D4\]\/35,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#FEF5D4\]\/45,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#FEF5D4\]\/55,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#FEF5D4\]\/60,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#FEF5D4\]\/70,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#FEF5D4\]\/80,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#FEF5D4\]\/85,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#FEF5D4\]\/90,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#FEF5D4\]\/95 {
+  background-color: var(--th-soft-2) !important;
+}
+
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#FCE4E4\],
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#FCE4E4\]\/35,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#FCE4E4\]\/40,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#FCE4E4\]\/45,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#FCE4E4\]\/50,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#FCE4E4\]\/60,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#FCE4E4\]\/70,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#FCE4E4\]\/85,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#FCE4E4\]\/90 {
+  background-color: var(--th-soft-3) !important;
+}
+
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#E3F0FB\],
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#E3F0FB\]\/45,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#E3F0FB\]\/50,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#E3F0FB\]\/70,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#E3F0FB\]\/75,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#E3F0FB\]\/80,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#E3F0FB\]\/85,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#E3F0FB\]\/90 {
+  background-color: var(--th-soft-4) !important;
+}
+
+/* --- Tailwind v4 Gradient Stops (Sidebar, Headers, Banners, KPI Cards, KDS, Display) --- */
+html[data-theme]:not([data-theme="vibrant_matcha"]) .from-\[\#E8F5EA\] {
+  --tw-gradient-from: var(--th-sidebar-from) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .via-\[\#E5F3E7\] {
+  --tw-gradient-via: var(--th-sidebar-via) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .to-\[\#DCEEE0\],
+html[data-theme]:not([data-theme="vibrant_matcha"]) .to-\[\#D9EEDC\],
+html[data-theme]:not([data-theme="vibrant_matcha"]) .to-\[\#D1EAD5\] {
+  --tw-gradient-to: var(--th-sidebar-to) !important;
+}
+
+html[data-theme]:not([data-theme="vibrant_matcha"]) .from-\[\#477A52\] {
+  --tw-gradient-from: var(--th-primary-dark) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .from-\[\#5D9668\],
+html[data-theme]:not([data-theme="vibrant_matcha"]) .from-\[\#2F855A\] {
+  --tw-gradient-from: var(--th-primary) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .via-\[\#5D9668\],
+html[data-theme]:not([data-theme="vibrant_matcha"]) .via-\[\#7AB383\] {
+  --tw-gradient-via: var(--th-primary) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .to-\[\#52895D\],
+html[data-theme]:not([data-theme="vibrant_matcha"]) .to-\[\#5D9668\],
+html[data-theme]:not([data-theme="vibrant_matcha"]) .to-\[\#7AB383\],
+html[data-theme]:not([data-theme="vibrant_matcha"]) .to-\[\#2F855A\] {
+  --tw-gradient-to: var(--th-primary-mid) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .to-\[\#477A52\] {
+  --tw-gradient-to: var(--th-primary-dark) !important;
+}
+
+html[data-theme]:not([data-theme="vibrant_matcha"]) .from-\[\#1F3A2B\],
+html[data-theme]:not([data-theme="vibrant_matcha"]) .from-\[\#13261C\] {
+  --tw-gradient-from: var(--th-dark-bg) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .from-\[\#1F3A2B\]\/70,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .from-\[\#1F3A2B\]\/80 {
+  --tw-gradient-from: var(--th-overlay) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .from-\[\#1D3B2B\] {
+  --tw-gradient-from: var(--th-dark-header) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .via-\[\#1F3A2B\],
+html[data-theme]:not([data-theme="vibrant_matcha"]) .via-\[\#264D38\],
+html[data-theme]:not([data-theme="vibrant_matcha"]) .via-\[\#2C523D\] {
+  --tw-gradient-via: var(--th-dark-surface) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .via-\[\#1F3A2B\]\/25 {
+  --tw-gradient-via: rgba(0, 0, 0, 0.25) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .to-\[\#1D3B2B\],
+html[data-theme]:not([data-theme="vibrant_matcha"]) .to-\[\#1F3A2B\],
+html[data-theme]:not([data-theme="vibrant_matcha"]) .to-\[\#2C523D\] {
+  --tw-gradient-to: var(--th-dark-header) !important;
+}
+
+html[data-theme]:not([data-theme="vibrant_matcha"]) .from-\[\#EE6C4D\] {
+  --tw-gradient-from: var(--th-accent) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .via-\[\#EE6C4D\] {
+  --tw-gradient-via: var(--th-accent) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .to-\[\#EE6C4D\],
+html[data-theme]:not([data-theme="vibrant_matcha"]) .to-\[\#DC5A3B\] {
+  --tw-gradient-to: var(--th-accent-hover) !important;
+}
+
+html[data-theme]:not([data-theme="vibrant_matcha"]) .from-\[\#E5F3E7\],
+html[data-theme]:not([data-theme="vibrant_matcha"]) .from-\[\#E5F3E7\]\/80 {
+  --tw-gradient-from: var(--th-soft-1) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .to-\[\#E5F3E7\] {
+  --tw-gradient-to: var(--th-soft-1) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .from-\[\#FDFCF6\] {
+  --tw-gradient-from: var(--th-canvas) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .via-\[\#FDFCF6\] {
+  --tw-gradient-via: var(--th-canvas) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .to-\[\#FDFCF6\] {
+  --tw-gradient-to: var(--th-canvas) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .from-\[\#FEF5D4\],
+html[data-theme]:not([data-theme="vibrant_matcha"]) .from-\[\#FEF5D4\]\/45,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .from-\[\#FEF5D4\]\/80 {
+  --tw-gradient-from: var(--th-soft-2) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .to-\[\#FEF5D4\] {
+  --tw-gradient-to: var(--th-soft-2) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .from-\[\#FFF6F3\] {
+  --tw-gradient-from: var(--th-soft-3) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .from-\[\#E3F0FB\]\/80 {
+  --tw-gradient-from: var(--th-soft-4) !important;
+}
+
+/* --- Text Colors (Light & Dark Harmonized) --- */
+html[data-theme]:not([data-theme="vibrant_matcha"]) .text-\[\#1F3A2B\],
+html[data-theme]:not([data-theme="vibrant_matcha"]) .hover\:text-\[\#1F3A2B\]:hover,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .group:hover .group-hover\:text-\[\#1F3A2B\] {
+  color: var(--th-text) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .text-\[\#5C7265\],
+html[data-theme]:not([data-theme="vibrant_matcha"]) .text-\[\#5C7265\]\/70,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .text-\[\#8A9B90\] {
+  color: var(--th-text-muted) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .text-\[\#5D9668\],
+html[data-theme]:not([data-theme="vibrant_matcha"]) .text-\[\#477A52\],
+html[data-theme]:not([data-theme="vibrant_matcha"]) .text-\[\#477A52\]\/80,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .text-\[\#2F855A\] {
+  color: var(--th-text-primary) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .text-\[\#EE6C4D\] {
+  color: var(--th-accent-text) !important;
+}
+
+/* Light-on-Dark Text Tokens (KDS, Display TV, Footer, Dark Banners) */
+html[data-theme]:not([data-theme="vibrant_matcha"]) .text-\[\#E5F3E7\],
+html[data-theme]:not([data-theme="vibrant_matcha"]) .text-\[\#E5F3E7\]\/80,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .text-\[\#E5F3E7\]\/85,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .text-\[\#E5F3E7\]\/90 {
+  color: var(--th-dark-tint-text) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .text-\[\#B8DABF\] {
+  color: var(--th-dark-badge-text) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .text-\[\#86A894\] {
+  color: var(--th-dark-muted-text) !important;
+}
+
+/* --- Borders, Dividers, Rings & Form Accents --- */
+html[data-theme]:not([data-theme="vibrant_matcha"]) .border-\[\#DCE7DD\],
+html[data-theme]:not([data-theme="vibrant_matcha"]) .border-\[\#DCE7DD\]\/80,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .border-\[\#E5F3E7\] {
+  border-color: var(--th-border) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .border-\[\#B8DABF\],
+html[data-theme]:not([data-theme="vibrant_matcha"]) .border-\[\#B8DABF\]\/80,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .border-\[\#B8DABF\]\/90,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .border-\[\#CBE2CF\],
+html[data-theme]:not([data-theme="vibrant_matcha"]) .border-\[\#8FC299\] {
+  border-color: var(--th-border-strong) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .border-\[\#5D9668\],
+html[data-theme]:not([data-theme="vibrant_matcha"]) .border-\[\#477A52\],
+html[data-theme]:not([data-theme="vibrant_matcha"]) .border-\[\#477A52\]\/20,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .focus\:border-\[\#5D9668\]:focus,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .hover\:border-\[\#5D9668\]:hover {
+  border-color: var(--th-primary) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .border-\[\#1F3A2B\] {
+  border-color: var(--th-primary-deep) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .border-\[\#EE6C4D\],
+html[data-theme]:not([data-theme="vibrant_matcha"]) .border-\[\#EE6C4D\]\/40,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .border-\[\#EE6C4D\]\/50,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .hover\:border-\[\#EE6C4D\]:hover {
+  border-color: var(--th-accent) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .border-\[\#F5DF98\],
+html[data-theme]:not([data-theme="vibrant_matcha"]) .border-\[\#F5DF98\]\/40,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .border-\[\#F5DF98\]\/60 {
+  border-color: var(--th-soft-2-border) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .border-\[\#F3BFC2\] {
+  border-color: var(--th-soft-3-border) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .border-\[\#B7D5F0\] {
+  border-color: var(--th-soft-4-border) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .border-\[\#2F5740\],
+html[data-theme]:not([data-theme="vibrant_matcha"]) .border-\[\#346147\],
+html[data-theme]:not([data-theme="vibrant_matcha"]) .border-\[\#3B6B4F\] {
+  border-color: var(--th-dark-border) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .hover\:border-\[\#B8DABF\]:hover,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .hover\:border-\[\#B8DABF\]\/70:hover {
+  border-color: var(--th-border-strong) !important;
+}
+
+html[data-theme]:not([data-theme="vibrant_matcha"]) .divide-\[\#DCE7DD\] > :not(:last-child),
+html[data-theme]:not([data-theme="vibrant_matcha"]) .divide-\[\#DCE7DD\]\/70 > :not(:last-child),
+html[data-theme]:not([data-theme="vibrant_matcha"]) .divide-\[\#E5ECE6\] > :not(:last-child) {
+  border-color: var(--th-border) !important;
+}
+
+html[data-theme]:not([data-theme="vibrant_matcha"]) .ring-\[\#5D9668\]\/25,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .ring-\[\#5D9668\]\/40 {
+  --tw-ring-color: var(--th-primary-soft) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .ring-\[\#EE6C4D\]\/25,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .ring-\[\#EE6C4D\]\/30,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .ring-\[\#EE6C4D\]\/35,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .ring-\[\#EE6C4D\]\/40,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .ring-\[\#EE6C4D\]\/50,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .ring-\[\#EE6C4D\]\/55 {
+  --tw-ring-color: var(--th-accent-soft) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .ring-\[\#B8DABF\]\/30 {
+  --tw-ring-color: var(--th-border-strong) !important;
+}
+
+html[data-theme]:not([data-theme="vibrant_matcha"]) .accent-\[\#5D9668\] {
+  accent-color: var(--th-primary) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .accent-\[\#EE6C4D\] {
+  accent-color: var(--th-accent) !important;
+}
+
+/* --- Hover States --- */
+html[data-theme]:not([data-theme="vibrant_matcha"]) .hover\:bg-\[\#477A52\]:hover,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .hover\:bg-\[\#276749\]:hover {
+  background-color: var(--th-primary-hover) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .hover\:bg-\[\#5D9668\]:hover {
+  background-color: var(--th-primary) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .hover\:bg-\[\#264D38\]:hover,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .hover\:bg-\[\#2C523D\]:hover {
+  background-color: var(--th-dark-surface-2) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .hover\:bg-\[\#DC5A3B\]:hover {
+  background-color: var(--th-accent-hover) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .hover\:bg-\[\#EE6C4D\]:hover {
+  background-color: var(--th-accent) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .hover\:bg-\[\#E5F3E7\]:hover,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .hover\:bg-\[\#E5F3E7\]\/60:hover,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .hover\:bg-\[\#D5ECDA\]:hover,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .hover\:bg-\[\#F5FAF6\]:hover,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .hover\:bg-\[\#B8DABF\]:hover,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .group:hover .group-hover\:bg-\[\#E5F3E7\] {
+  background-color: var(--th-soft-1-hover) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .hover\:bg-\[\#FDFCF6\]:hover {
+  background-color: var(--th-card-hover) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .hover\:bg-\[\#FEF5D4\]:hover,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .hover\:bg-\[\#F5DF98\]:hover {
+  background-color: var(--th-soft-2) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .hover\:bg-\[\#FCE4E4\]:hover,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .hover\:bg-\[\#FCE4E4\]\/40:hover,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .hover\:bg-\[\#F9D2D2\]:hover,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .hover\:bg-\[\#FFF9F8\]:hover {
+  background-color: var(--th-soft-3) !important;
+}
+
+/* ==========================================================================
+   HERITAGE BISTRO IVORY CARDS
+   ========================================================================== */
+html[data-theme="heritage_bistro"] .bg-white {
+  background-color: #FFFDF9 !important;
+}
+html[data-theme="heritage_bistro"] .bg-white\/90,
+html[data-theme="heritage_bistro"] .bg-white\/95 {
+  background-color: rgba(255, 253, 249, 0.94) !important;
+}
+
+/* ==========================================================================
+   DARK ROASTERY DEEP DARK-MODE CONTRAST PROTECTION
+   Guarantees ZERO white-on-white or dark-on-dark anywhere in the entire app
+   ========================================================================== */
+html[data-theme="dark_roastery"] .bg-white {
+  background-color: var(--th-card) !important;
+}
+html[data-theme="dark_roastery"] .bg-white\/95,
+html[data-theme="dark_roastery"] .bg-white\/90,
+html[data-theme="dark_roastery"] .bg-white\/85,
+html[data-theme="dark_roastery"] .bg-white\/80 {
+  background-color: var(--th-card-glass) !important;
+}
+html[data-theme="dark_roastery"] .bg-white\/75,
+html[data-theme="dark_roastery"] .bg-white\/45 {
+  background-color: rgba(37, 31, 26, 0.85) !important;
+}
+html[data-theme="dark_roastery"] .hover\:bg-white:hover,
+html[data-theme="dark_roastery"] .hover\:bg-white\/80:hover,
+html[data-theme="dark_roastery"] .hover\:bg-white\/60:hover {
+  background-color: var(--th-card-hover) !important;
+}
+html[data-theme="dark_roastery"] .focus\:bg-white:focus {
+  background-color: #16120F !important;
+}
+html[data-theme="dark_roastery"] .to-white {
+  --tw-gradient-to: var(--th-card) !important;
+}
+html[data-theme="dark_roastery"] .via-white {
+  --tw-gradient-via: var(--th-card) !important;
+}
+html[data-theme="dark_roastery"] .border-white {
+  border-color: var(--th-border-strong) !important;
+}
+
+/* Floor plan & semantic soft light boxes darkened cleanly in Dark Roastery */
+html[data-theme="dark_roastery"] .bg-\[\#F1F5F9\],
+html[data-theme="dark_roastery"] .bg-gray-100 {
+  background-color: #26211D !important;
+}
+html[data-theme="dark_roastery"] .bg-\[\#CCFBF1\],
+html[data-theme="dark_roastery"] .bg-\[\#CCFBF1\]\/50 {
+  background-color: #132F2C !important;
+}
+html[data-theme="dark_roastery"] .bg-\[\#D1FAE5\]\/90 {
+  background-color: #143025 !important;
+}
+html[data-theme="dark_roastery"] .bg-\[\#FFEDD5\] {
+  background-color: #362214 !important;
+}
+html[data-theme="dark_roastery"] .bg-\[\#FCE7F3\] {
+  background-color: #361A29 !important;
+}
+html[data-theme="dark_roastery"] .border-\[\#CBD5E1\],
+html[data-theme="dark_roastery"] .border-\[\#94A3B8\] {
+  border-color: #4A3E34 !important;
+}
+
+/* Brighten dark semantic text tokens so every badge, table cell & label pops on dark cards */
+html[data-theme="dark_roastery"] .text-\[\#DC2626\] {
+  color: #FCA5A5 !important;
+}
+html[data-theme="dark_roastery"] .text-\[\#C2410C\],
+html[data-theme="dark_roastery"] .text-\[\#9A3412\] {
+  color: #FDBA74 !important;
+}
+html[data-theme="dark_roastery"] .text-\[\#92400E\],
+html[data-theme="dark_roastery"] .text-\[\#B45309\],
+html[data-theme="dark_roastery"] .text-\[\#D97706\] {
+  color: #FCD34D !important;
+}
+html[data-theme="dark_roastery"] .text-\[\#1D4ED8\],
+html[data-theme="dark_roastery"] .text-\[\#1E40AF\],
+html[data-theme="dark_roastery"] .text-\[\#2563EB\],
+html[data-theme="dark_roastery"] .text-\[\#0369A1\] {
+  color: #93C5FD !important;
+}
+html[data-theme="dark_roastery"] .text-\[\#0F766E\],
+html[data-theme="dark_roastery"] .text-\[\#115E59\],
+html[data-theme="dark_roastery"] .text-\[\#065F46\] {
+  color: #5EEAD4 !important;
+}
+html[data-theme="dark_roastery"] .text-\[\#9D174D\] {
+  color: #F9A8D4 !important;
+}
+html[data-theme="dark_roastery"] .text-\[\#334155\],
+html[data-theme="dark_roastery"] .text-gray-700,
+html[data-theme="dark_roastery"] .text-black {
+  color: #E6DFD5 !important;
+}
+html[data-theme="dark_roastery"] .text-\[\#64748B\] {
+  color: #A89E92 !important;
+}
+
+/* Dark Roastery form controls */
+html[data-theme="dark_roastery"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+html[data-theme="dark_roastery"] select,
+html[data-theme="dark_roastery"] textarea {
+  background-color: #14100D !important;
+  color: #F5EFE6 !important;
+  border-color: #42372E !important;
+}
+html[data-theme="dark_roastery"] input::placeholder,
+html[data-theme="dark_roastery"] textarea::placeholder {
+  color: #8E8173 !important;
+}
+html[data-theme="dark_roastery"] option {
+  background-color: #1D1916;
+  color: #F5EFE6;
+}
+
+/* Ensure white text stays white on solid dark/accent hover buttons in Dark Roastery */
+html[data-theme="dark_roastery"] .hover\:bg-\[\#DC2626\]:hover.hover\:text-white:hover,
+html[data-theme="dark_roastery"] .text-white {
+  color: #FFFFFF !important;
+}
+
+/* ==========================================================================
+   THERMAL RECEIPT PAPER PROTECTION (Always Pure Black Ink on White Paper)
+   ========================================================================== */
+[data-receipt-paper="true"],
+#thermal-receipt-print-area {
+  background-color: #FFFFFF !important;
+  color: #000000 !important;
+  border-color: #94A3B8 !important;
+}
+[data-receipt-paper="true"] *,
+#thermal-receipt-print-area * {
+  color: #000000 !important;
+  border-color: #000000 !important;
+}
 
 @theme inline {
   --color-matcha: var(--color-matcha);
@@ -301,7 +912,7 @@ body {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(93, 150, 104, 0.35);
+  background: var(--th-scrollbar);
   border-radius: 9999px;
 }
 

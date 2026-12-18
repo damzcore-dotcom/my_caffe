@@ -89,6 +89,7 @@ export function ThermalReceiptPaper({
   return (
     <div
       id={printable ? "thermal-receipt-print-area" : undefined}
+      data-receipt-paper="true"
       style={
         {
           "--receipt-width": is80 ? "80mm" : "58mm",

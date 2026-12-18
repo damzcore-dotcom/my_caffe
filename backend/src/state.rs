@@ -148,6 +148,9 @@ impl DataStore {
                 theme_id: "vibrant_matcha".to_string(),
                 display_slide_seconds: 6,
                 display_items_per_page: 6,
+                display_mode: "menu_only".to_string(),
+                display_video_muted: true,
+                display_videos: vec![],
                 is_active: true,
             },
             Tenant {
@@ -165,6 +168,9 @@ impl DataStore {
                 theme_id: "dark_roastery".to_string(),
                 display_slide_seconds: 6,
                 display_items_per_page: 6,
+                display_mode: "menu_only".to_string(),
+                display_video_muted: true,
+                display_videos: vec![],
                 is_active: true,
             },
         ];

@@ -8,8 +8,8 @@ use uuid::Uuid;
 
 use crate::error::{AppError, AppResult};
 use crate::models::{
-    AuditLog, Branch, MerchantTier, NetworkSecurityConfig, PaymentGatewaySettings, RoleCode,
-    Tenant, WsEvent,
+    AuditLog, Branch, DisplayVideoItem, MerchantTier, NetworkSecurityConfig,
+    PaymentGatewaySettings, RoleCode, Tenant, WsEvent,
 };
 use crate::modules::auth::{ensure_roles, ensure_tenant_access, Claims};
 use crate::state::AppState;
@@ -40,6 +40,9 @@ pub struct UpdateAppearanceRequest {
     pub theme_id: Option<String>,
     pub display_slide_seconds: Option<u16>,
     pub display_items_per_page: Option<u8>,
+    pub display_mode: Option<String>,
+    pub display_video_muted: Option<bool>,
+    pub display_videos: Option<Vec<DisplayVideoItem>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -505,6 +508,44 @@ pub async fn update_appearance_settings(
         store.tenants[idx].display_items_per_page = if per_page <= 4 { 4 } else { 6 };
     }
 
+    if let Some(ref mode) = payload.display_mode {
+        let norm = mode.trim().to_lowercase();
+        if matches!(
+            norm.as_str(),
+            "menu_only" | "video_and_menu" | "video_fullscreen"
+        ) {
+            store.tenants[idx].display_mode = norm;
+        }
+    }
+
+    if let Some(muted) = payload.display_video_muted {
+        store.tenants[idx].display_video_muted = muted;
+    }
+
+    if let Some(videos) = payload.display_videos {
+        let sanitized: Vec<DisplayVideoItem> = videos
+            .into_iter()
+            .filter(|v| !v.video_url.trim().is_empty())
+            .take(12)
+            .map(|mut v| {
+                if v.id.trim().is_empty() {
+                    v.id = Uuid::new_v4().to_string();
+                }
+                v.title = v.title.trim().to_string();
+                v.subtitle = v.subtitle.trim().to_string();
+                v.video_url = v.video_url.trim().to_string();
+                v.price_label = v.price_label.trim().to_string();
+                v.badge_text = if v.badge_text.trim().is_empty() {
+                    "VIDEO PRODUK".into()
+                } else {
+                    v.badge_text.trim().to_string()
+                };
+                v
+            })
+            .collect();
+        store.tenants[idx].display_videos = sanitized;
+    }
+
     let updated = store.tenants[idx].clone();
     store.audit_logs.push(AuditLog {
         id: Uuid::new_v4(),
@@ -515,8 +556,11 @@ pub async fn update_appearance_settings(
         entity_type: "tenant".into(),
         entity_id: Some(tenant_id),
         details: format!(
-            "Tema & Display diperbarui: Tema '{}' • Slide TV {} detik ({} menu/halaman)",
-            updated.theme_id, updated.display_slide_seconds, updated.display_items_per_page
+            "Tema & Display diperbarui: Tema '{}' • Mode '{}' ({} video) • Slide {} dtk",
+            updated.theme_id,
+            updated.display_mode,
+            updated.display_videos.len(),
+            updated.display_slide_seconds
         ),
         created_at: Utc::now(),
     });

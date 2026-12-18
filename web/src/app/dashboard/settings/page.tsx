@@ -8,6 +8,7 @@ import {
   Building2,
   CheckCircle2,
   CreditCard,
+  Film,
   GitBranch,
   KeyRound,
   Lock,
@@ -18,13 +19,18 @@ import {
   ShieldCheck,
   Store,
   Tag,
+  Trash2,
+  Upload,
   Users,
+  Volume2,
+  VolumeX,
   Wifi,
   X,
 } from "lucide-react";
-import { authFetch, formatRp } from "@/lib/api";
+import { API_BASE, authFetch, formatRp } from "@/lib/api";
+import { getStoredSession } from "@/lib/auth";
 import { applyCafeTheme, CAFE_THEMES, type CafeThemeId } from "@/lib/themes";
-import type { Branch, Promo, Tenant } from "@/lib/types";
+import type { Branch, DisplayVideoItem, Promo, Tenant } from "@/lib/types";
 import { StaffGuard } from "@/components/StaffGuard";
 import { DashboardShell } from "@/components/DashboardShell";
 
@@ -83,6 +89,17 @@ function AdminSettingsContent({
   const [selectedTheme, setSelectedTheme] = useState<CafeThemeId>("vibrant_matcha");
   const [displaySeconds, setDisplaySeconds] = useState<number>(6);
   const [displayPerPage, setDisplayPerPage] = useState<4 | 6>(6);
+  const [displayMode, setDisplayMode] = useState<
+    "menu_only" | "video_and_menu" | "video_fullscreen"
+  >("menu_only");
+  const [displayVideoMuted, setDisplayVideoMuted] = useState<boolean>(true);
+  const [displayVideos, setDisplayVideos] = useState<DisplayVideoItem[]>([]);
+  const [uploadingVideo, setUploadingVideo] = useState<boolean>(false);
+  const [newVidTitle, setNewVidTitle] = useState("");
+  const [newVidSubtitle, setNewVidSubtitle] = useState("");
+  const [newVidUrl, setNewVidUrl] = useState("");
+  const [newVidPrice, setNewVidPrice] = useState("");
+  const [newVidBadge, setNewVidBadge] = useState("VIDEO PRODUK");
   const [localOnlyPosKds, setLocalOnlyPosKds] = useState(true);
   const [blockDashboardPublic, setBlockDashboardPublic] = useState(false);
   const [allowedIpsText, setAllowedIpsText] = useState("");
@@ -144,6 +161,15 @@ function AdminSettingsContent({
       }
       if (setRes.tenant.display_items_per_page) {
         setDisplayPerPage(setRes.tenant.display_items_per_page <= 4 ? 4 : 6);
+      }
+      if (setRes.tenant.display_mode) {
+        setDisplayMode(setRes.tenant.display_mode);
+      }
+      if (typeof setRes.tenant.display_video_muted === "boolean") {
+        setDisplayVideoMuted(setRes.tenant.display_video_muted);
+      }
+      if (Array.isArray(setRes.tenant.display_videos)) {
+        setDisplayVideos(setRes.tenant.display_videos);
       }
       setPrimaryBranchId(
         setRes.tenant.primary_branch_id || setRes.branches[0]?.id || ""
@@ -417,6 +443,81 @@ function AdminSettingsContent({
     }
   }
 
+  async function handleUploadProductVideo(file: File) {
+    if (file.size > 60 * 1024 * 1024) {
+      setNotice({
+        type: "err",
+        text: "Ukuran video terlalu besar! Maksimal 60 MB (.mp4 atau .webm).",
+      });
+      return;
+    }
+    setUploadingVideo(true);
+    try {
+      const sess = getStoredSession();
+      const res = await fetch(`${API_BASE}/admin/upload-video`, {
+        method: "POST",
+        headers: {
+          "Content-Type": file.type || "video/mp4",
+          ...(sess?.access_token
+            ? { Authorization: `Bearer ${sess.access_token}` }
+            : {}),
+        },
+        body: file,
+      });
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => null);
+        throw new Error(errJson?.error?.message || `Gagal upload video (HTTP ${res.status})`);
+      }
+      const uploaded = (await res.json()) as { url: string; filename: string };
+      setNewVidUrl(uploaded.url);
+      if (!newVidTitle.trim()) {
+        setNewVidTitle(file.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " "));
+      }
+      setNotice({
+        type: "ok",
+        text: `🎬 Video "${file.name}" berhasil diunggah! Klik "+ Tambah ke Playlist" lalu "Simpan Tema & Video".`,
+      });
+    } catch (err) {
+      setNotice({
+        type: "err",
+        text: err instanceof Error ? err.message : "Gagal mengunggah video",
+      });
+    } finally {
+      setUploadingVideo(false);
+    }
+  }
+
+  function handleAddVideoToPlaylist() {
+    if (!newVidUrl.trim()) {
+      setNotice({
+        type: "err",
+        text: "Unggah file video (.mp4/.webm) atau tempel URL video terlebih dahulu.",
+      });
+      return;
+    }
+    const item: DisplayVideoItem = {
+      id: `vid-${Date.now()}`,
+      title: newVidTitle.trim() || "Video Produk Spesial",
+      subtitle: newVidSubtitle.trim() || "Racikan segar barista kami hari ini",
+      video_url: newVidUrl.trim(),
+      price_label: newVidPrice.trim(),
+      badge_text: newVidBadge.trim() || "VIDEO PRODUK",
+      is_active: true,
+    };
+    setDisplayVideos((prev) => [...prev, item]);
+    if (displayMode === "menu_only") {
+      setDisplayMode("video_and_menu");
+    }
+    setNewVidTitle("");
+    setNewVidSubtitle("");
+    setNewVidUrl("");
+    setNewVidPrice("");
+    setNotice({
+      type: "ok",
+      text: `Video "${item.title}" ditambahkan ke playlist! Klik "Simpan Tema & Display" agar langsung tayang di TV.`,
+    });
+  }
+
   async function saveAppearanceSettings(e: React.FormEvent) {
     e.preventDefault();
     setSavingAppearance(true);
@@ -427,6 +528,9 @@ function AdminSettingsContent({
           theme_id: selectedTheme,
           display_slide_seconds: Number(displaySeconds) || 6,
           display_items_per_page: displayPerPage,
+          display_mode: displayMode,
+          display_video_muted: displayVideoMuted,
+          display_videos: displayVideos,
         }),
       });
       setTenant(updated);
@@ -439,7 +543,9 @@ function AdminSettingsContent({
       setSavedSection("appearance");
       setNotice({
         type: "ok",
-        text: `🎨 Tema "${themeName}" & kecepatan Display TV (${updated.display_slide_seconds} dtk • ${updated.display_items_per_page} menu/slide) berhasil disimpan & langsung berlaku di seluruh layar!`,
+        text: `🎨 Tema "${themeName}" & Display TV (${updated.display_slide_seconds} dtk • ${
+          updated.display_videos?.length || 0
+        } video produk) tersimpan & langsung tayang real-time!`,
       });
     } catch (err) {
       setNotice({
@@ -703,9 +809,223 @@ function AdminSettingsContent({
                 ? "Menyimpan..."
                 : savedSection === "appearance"
                 ? "Tersimpan!"
-                : "Simpan Tema"}
+                : "Simpan Semua"}
             </button>
           </div>
+        </div>
+
+        {/* Custom Product Video Settings for Counter Display TV (/display) */}
+        <div className="mt-4 rounded-2xl border-2 border-[#F5DF98] bg-[#FEF5D4]/30 p-4 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F5DF98] pb-3">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#EE6C4D] text-white">
+                <Film className="h-4 w-4" />
+              </div>
+              <div>
+                <h3 className="font-display text-sm font-extrabold text-[#1F3A2B]">
+                  Kostum Video Produk di Display Menu TV
+                </h3>
+                <p className="text-[11px] text-[#5C7265]">
+                  Putar video promosi kopi, pouring latte art, atau menu signature (.mp4 / .webm) berdampingan atau bergantian dengan daftar harga!
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDisplayVideoMuted((m) => !m)}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-[11px] font-extrabold transition ${
+                displayVideoMuted
+                  ? "border-[#B8DABF] bg-[#E5F3E7] text-[#1F3A2B]"
+                  : "border-[#EE6C4D] bg-[#EE6C4D] text-white"
+              }`}
+            >
+              {displayVideoMuted ? (
+                <>
+                  <VolumeX className="h-3.5 w-3.5" />
+                  Audio TV: Muted (Autoplay Aman)
+                </>
+              ) : (
+                <>
+                  <Volume2 className="h-3.5 w-3.5" />
+                  Audio TV: Bersuara
+                </>
+              )}
+            </button>
+          </div>
+
+          {/* Display Mode Selector */}
+          <div className="mt-3 grid gap-2 sm:grid-cols-3">
+            {[
+              {
+                id: "menu_only" as const,
+                title: "Menu Saja (Foto)",
+                desc: "Kiri: Foto sorotan menu • Kanan: Daftar harga",
+              },
+              {
+                id: "video_and_menu" as const,
+                title: "Split Video + Menu (Rekomendasi)",
+                desc: "Kiri: Video produk HD loop • Kanan: Daftar harga live",
+              },
+              {
+                id: "video_fullscreen" as const,
+                title: "Video Layar Penuh + Menu",
+                desc: "Bergantian cinematic video penuh & papan daftar menu",
+              },
+            ].map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => setDisplayMode(m.id)}
+                className={`rounded-xl border-2 p-3 text-left transition ${
+                  displayMode === m.id
+                    ? "border-[#5D9668] bg-[#E5F3E7]/85 shadow-2xs"
+                    : "border-[#DCE7DD] bg-white hover:border-[#B8DABF]"
+                }`}
+              >
+                <p className="font-extrabold text-[#1F3A2B]">{m.title}</p>
+                <p className="mt-0.5 text-[10px] text-[#5C7265]">{m.desc}</p>
+              </button>
+            ))}
+          </div>
+
+          {/* Add New Video Product Form */}
+          <div className="mt-4 rounded-xl border border-[#DCE7DD] bg-white p-3.5">
+            <p className="font-extrabold text-[#1F3A2B]">
+              Tambah Video Produk Baru (Upload File .MP4/.WebM atau Tempel URL)
+            </p>
+            <div className="mt-2.5 grid gap-2.5 sm:grid-cols-12">
+              <div className="flex flex-wrap gap-2 sm:col-span-12">
+                <input
+                  value={newVidUrl}
+                  onChange={(e) => setNewVidUrl(e.target.value)}
+                  placeholder="URL video .mp4 / .webm atau klik Upload Video dari komputer..."
+                  className="min-w-[200px] flex-1 rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] px-3 py-2 text-xs"
+                />
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#5D9668] px-3.5 py-2 text-xs font-extrabold text-white hover:bg-[#477A52]">
+                  <Upload className="h-3.5 w-3.5" />
+                  {uploadingVideo ? "Mengunggah..." : "Upload Video (.mp4/.webm)"}
+                  <input
+                    type="file"
+                    accept="video/mp4,video/webm,.mp4,.webm"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) handleUploadProductVideo(f);
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
+              </div>
+
+              <input
+                value={newVidTitle}
+                onChange={(e) => setNewVidTitle(e.target.value)}
+                placeholder="Judul produk (mis. Kopi Susu Warga Signature)"
+                className="rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] px-3 py-2 sm:col-span-4"
+              />
+              <input
+                value={newVidSubtitle}
+                onChange={(e) => setNewVidSubtitle(e.target.value)}
+                placeholder="Deskripsi singkat (mis. Espresso house blend + oat milk creamy)"
+                className="rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] px-3 py-2 sm:col-span-4"
+              />
+              <input
+                value={newVidPrice}
+                onChange={(e) => setNewVidPrice(e.target.value)}
+                placeholder="Label harga (mis. Rp28.000)"
+                className="rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] px-3 py-2 sm:col-span-2"
+              />
+              <input
+                value={newVidBadge}
+                onChange={(e) => setNewVidBadge(e.target.value)}
+                placeholder="Badge (VIDEO PRODUK)"
+                className="rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] px-3 py-2 sm:col-span-2"
+              />
+            </div>
+            <div className="mt-2.5 flex justify-end">
+              <button
+                type="button"
+                onClick={handleAddVideoToPlaylist}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#1F3A2B] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#2C523D]"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Tambah ke Playlist Video TV
+              </button>
+            </div>
+          </div>
+
+          {/* Current Playlist Preview */}
+          {displayVideos.length > 0 && (
+            <div className="mt-3 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+              {displayVideos.map((vid, idx) => (
+                <div
+                  key={vid.id}
+                  className={`flex flex-col overflow-hidden rounded-xl border-2 bg-white ${
+                    vid.is_active ? "border-[#B8DABF]" : "border-[#DCE7DD] opacity-60"
+                  }`}
+                >
+                  <div className="relative h-28 bg-black">
+                    <video
+                      src={vid.video_url}
+                      muted
+                      playsInline
+                      controls
+                      className="h-full w-full object-cover"
+                    />
+                    <span className="absolute left-2 top-2 rounded-full bg-black/70 px-2 py-0.5 text-[9px] font-extrabold text-[#FEF5D4]">
+                      #{idx + 1} • {vid.badge_text}
+                    </span>
+                  </div>
+                  <div className="flex flex-1 flex-col justify-between p-2.5">
+                    <div>
+                      <p className="line-clamp-1 font-extrabold text-[#1F3A2B]">
+                        {vid.title}
+                      </p>
+                      <p className="line-clamp-1 text-[10px] text-[#5C7265]">
+                        {vid.subtitle}
+                      </p>
+                      {vid.price_label && (
+                        <p className="mt-0.5 font-extrabold text-[#EE6C4D]">
+                          {vid.price_label}
+                        </p>
+                      )}
+                    </div>
+                    <div className="mt-2 flex items-center justify-between gap-2 border-t border-[#DCE7DD] pt-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDisplayVideos((prev) =>
+                            prev.map((v) =>
+                              v.id === vid.id ? { ...v, is_active: !v.is_active } : v
+                            )
+                          )
+                        }
+                        className={`rounded-lg px-2.5 py-1 text-[10px] font-extrabold ${
+                          vid.is_active
+                            ? "bg-[#E5F3E7] text-[#2F855A]"
+                            : "bg-[#FEF5D4] text-[#92400E]"
+                        }`}
+                      >
+                        {vid.is_active ? "● Tayang" : "○ Dijeda"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDisplayVideos((prev) =>
+                            prev.filter((v) => v.id !== vid.id)
+                          )
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg bg-[#FCE4E4] px-2 py-1 text-[10px] font-extrabold text-[#DC2626]"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        Hapus
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </form>
 

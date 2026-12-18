@@ -4,6 +4,16 @@ export type OrderStatus = "received" | "preparing" | "ready" | "served" | "cance
 export type PaymentStatus = "pending" | "paid" | "failed" | "expired" | "refunded";
 export type BookingStatus = "pending_payment" | "confirmed" | "checked_in" | "completed" | "cancelled" | "expired";
 
+export interface DisplayVideoItem {
+  id: string;
+  title: string;
+  subtitle: string;
+  video_url: string;
+  price_label: string;
+  badge_text: string;
+  is_active: boolean;
+}
+
 export interface Tenant {
   id: string;
   slug: string;
@@ -19,6 +29,9 @@ export interface Tenant {
   theme_id?: string;
   display_slide_seconds?: number;
   display_items_per_page?: number;
+  display_mode?: "menu_only" | "video_and_menu" | "video_fullscreen";
+  display_video_muted?: boolean;
+  display_videos?: DisplayVideoItem[];
   is_active: boolean;
 }
 

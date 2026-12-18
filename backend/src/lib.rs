@@ -292,6 +292,11 @@ pub fn build_router(state: AppState) -> Router {
             post(landing::upload_admin_image)
                 .layer(axum::extract::DefaultBodyLimit::max(12 * 1024 * 1024)),
         )
+        .route(
+            "/admin/upload-video",
+            post(landing::upload_admin_video)
+                .layer(axum::extract::DefaultBodyLimit::max(64 * 1024 * 1024)),
+        )
         .route("/uploads/{filename}", get(landing::serve_uploaded_image))
         .route(
             "/public/{cafe_slug}/{branch_slug}/menu",

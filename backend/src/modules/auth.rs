@@ -958,6 +958,9 @@ pub async fn bootstrap_first_owner(
             theme_id: "vibrant_matcha".into(),
             display_slide_seconds: 6,
             display_items_per_page: 6,
+            display_mode: "menu_only".into(),
+            display_video_muted: true,
+            display_videos: vec![],
             is_active: true,
         });
         tid

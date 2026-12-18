@@ -217,6 +217,18 @@ pub struct PaymentGatewaySettings {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct DisplayVideoItem {
+    pub id: String,
+    pub title: String,
+    pub subtitle: String,
+    pub video_url: String,
+    pub price_label: String,
+    pub badge_text: String,
+    #[serde(default = "default_true")]
+    pub is_active: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Tenant {
     pub id: Uuid,
     pub slug: String,
@@ -237,6 +249,12 @@ pub struct Tenant {
     pub display_slide_seconds: u16,
     #[serde(default = "default_display_per_page")]
     pub display_items_per_page: u8,
+    #[serde(default = "default_display_mode")]
+    pub display_mode: String, // "menu_only" | "video_and_menu" | "video_fullscreen"
+    #[serde(default = "default_true")]
+    pub display_video_muted: bool,
+    #[serde(default)]
+    pub display_videos: Vec<DisplayVideoItem>,
     pub is_active: bool,
 }
 
@@ -254,6 +272,10 @@ fn default_display_seconds() -> u16 {
 
 fn default_display_per_page() -> u8 {
     6
+}
+
+fn default_display_mode() -> String {
+    "menu_only".to_string()
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

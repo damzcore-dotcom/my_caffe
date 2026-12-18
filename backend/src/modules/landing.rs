@@ -3,8 +3,9 @@ use std::path::PathBuf;
 use std::process::Command;
 
 use axum::{
+    body::Bytes,
     extract::{Path, State},
-    http::{header, StatusCode},
+    http::{header, HeaderMap, StatusCode},
     response::IntoResponse,
     Json,
 };
@@ -255,8 +256,51 @@ pub async fn upload_admin_image(
     }))
 }
 
-/// GET /uploads/{filename} — Serves uploaded images immediately with proper Content-Type
-pub async fn serve_uploaded_image(Path(filename): Path<String>) -> impl IntoResponse {
+/// POST /admin/upload-video — Direct MP4/WebM product video upload (up to 60MB) with strict magic-byte check
+pub async fn upload_admin_video(
+    claims: Claims,
+    body: Bytes,
+) -> AppResult<Json<UploadImageResponse>> {
+    ensure_roles(&claims, &[RoleCode::Owner, RoleCode::BranchManager])?;
+
+    if body.is_empty() {
+        return Err(AppError::BadRequest("File video kosong".into()));
+    }
+    if body.len() > 60 * 1024 * 1024 {
+        return Err(AppError::BadRequest(
+            "Ukuran video maksimal 60 MB agar lancar diputar di TV Display".into(),
+        ));
+    }
+
+    // Strict binary magic-byte validation for MP4/MOV (ISO-BMFF 'ftyp') and WebM/MKV (EBML)
+    let ext = if body.len() >= 12 && &body[4..8] == b"ftyp" {
+        "mp4"
+    } else if body.len() >= 4 && body[..4] == [0x1A, 0x45, 0xDF, 0xA3] {
+        "webm"
+    } else {
+        return Err(AppError::BadRequest(
+            "Format video ditolak demi keamanan: unggah file video MP4 atau WebM asli.".into(),
+        ));
+    };
+
+    let dir = uploads_dir();
+    fs::create_dir_all(&dir).map_err(|e| AppError::Internal(e.to_string()))?;
+
+    let filename = format!("vid-{}.{}", Uuid::new_v4(), ext);
+    let file_path = dir.join(&filename);
+    fs::write(&file_path, &body).map_err(|e| AppError::Internal(e.to_string()))?;
+
+    Ok(Json(UploadImageResponse {
+        url: format!("http://127.0.0.1:8080/uploads/{}", filename),
+        filename,
+    }))
+}
+
+/// GET /uploads/{filename} — Serves uploaded images & MP4/WebM videos with Range (206 Partial Content) support
+pub async fn serve_uploaded_image(
+    Path(filename): Path<String>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
     // Prevent path traversal
     if filename.contains("..") || filename.contains('/') || filename.contains('\\') {
         return (StatusCode::BAD_REQUEST, "Invalid filename").into_response();
@@ -269,14 +313,56 @@ pub async fn serve_uploaded_image(Path(filename): Path<String>) -> impl IntoResp
                 "image/png"
             } else if filename.ends_with(".webp") {
                 "image/webp"
+            } else if filename.ends_with(".mp4") {
+                "video/mp4"
+            } else if filename.ends_with(".webm") {
+                "video/webm"
             } else {
                 "image/jpeg"
             };
+
+            let total_len = bytes.len();
+            if let Some(range_hdr) = headers.get(header::RANGE).and_then(|v| v.to_str().ok()) {
+                if let Some(spec) = range_hdr.strip_prefix("bytes=") {
+                    let mut parts = spec.splitn(2, '-');
+                    let start = parts
+                        .next()
+                        .and_then(|s| s.parse::<usize>().ok())
+                        .unwrap_or(0);
+                    let end = parts
+                        .next()
+                        .filter(|s| !s.is_empty())
+                        .and_then(|s| s.parse::<usize>().ok())
+                        .unwrap_or_else(|| total_len.saturating_sub(1))
+                        .min(total_len.saturating_sub(1));
+
+                    if start <= end && start < total_len {
+                        let slice = bytes[start..=end].to_vec();
+                        let content_range = format!("bytes {}-{}/{}", start, end, total_len);
+                        let content_len = slice.len().to_string();
+                        return (
+                            StatusCode::PARTIAL_CONTENT,
+                            [
+                                (header::CONTENT_TYPE, content_type.to_string()),
+                                (header::ACCEPT_RANGES, "bytes".to_string()),
+                                (header::CONTENT_RANGE, content_range),
+                                (header::CONTENT_LENGTH, content_len),
+                                (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
+                            ],
+                            slice,
+                        )
+                            .into_response();
+                    }
+                }
+            }
+
             (
                 StatusCode::OK,
                 [
-                    (header::CONTENT_TYPE, content_type),
-                    (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+                    (header::CONTENT_TYPE, content_type.to_string()),
+                    (header::ACCEPT_RANGES, "bytes".to_string()),
+                    (header::CONTENT_LENGTH, total_len.to_string()),
+                    (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
                 ],
                 bytes,
             )

@@ -7,7 +7,6 @@ import {
   CheckCircle2,
   Edit3,
   Plus,
-  Sparkles,
   Trash2,
   Upload,
   X,
@@ -236,11 +235,11 @@ function AdminMenusContent({
       title="Kelola Daftar Menu & Harga Cabang"
       subtitle="Tambah menu baru, atur harga induk atau harga khusus per cabang, porsi harian, dan label Best Seller."
       headerRight={
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
           <select
             value={branchId}
             onChange={(e) => setBranchId(e.target.value)}
-            className="rounded-xl border border-[#B8DABF] bg-[#E5F3E7] px-3.5 py-2 text-xs font-bold text-[#1F3A2B]"
+            className="w-full max-w-full rounded-lg border border-[#DCE7DD] bg-[#FDFCF6] px-3 py-2 text-xs font-semibold text-[#1F3A2B] sm:w-auto"
           >
             {BRANCHES.map((b) => (
               <option key={b.id} value={b.id}>
@@ -250,7 +249,7 @@ function AdminMenusContent({
           </select>
           <button
             onClick={openCreate}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#EE6C4D] px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#DC5A3B]"
+            className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#5D9668] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#477A52] sm:w-auto"
           >
             <Plus className="h-4 w-4" />
             Tambah Menu Baru
@@ -260,14 +259,21 @@ function AdminMenusContent({
     >
       {notice && (
         <div
-          className={`mb-5 flex items-center justify-between rounded-xl border px-4 py-3 text-xs font-bold ${
+          className={`mb-5 flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs font-semibold ${
             notice.type === "ok"
               ? "border-[#B8DABF] bg-[#E5F3E7] text-[#1F3A2B]"
               : "border-[#F3BFC2] bg-[#FCE4E4] text-[#DC2626]"
           }`}
         >
           <span>{notice.text}</span>
-          <button onClick={() => setNotice(null)}>✕</button>
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            aria-label="Tutup notifikasi"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg hover:bg-black/5"
+          >
+            <X className="h-4 w-4" />
+          </button>
         </div>
       )}
 
@@ -382,9 +388,8 @@ function AdminMenusContent({
                           <div className="flex items-center gap-1.5">
                             <p className="font-bold text-[#1F3A2B]">{m.name}</p>
                             {m.is_best_seller_pinned && (
-                              <span className="inline-flex items-center gap-0.5 rounded-full bg-[#FEF5D4] px-2 py-0.5 text-[10px] font-bold text-[#B45309]">
-                                <Sparkles className="h-2.5 w-2.5" />
-                                Top
+                              <span className="rounded bg-[#FEF5D4] px-1.5 py-0.5 text-[10px] font-semibold text-[#92400E]">
+                                Unggulan
                               </span>
                             )}
                           </div>
@@ -466,14 +471,19 @@ function AdminMenusContent({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F3A2B]/60 p-4 backdrop-blur-xs">
           <form
             onSubmit={handleSave}
-            className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border-2 border-[#B8DABF] bg-[#FDFCF6] p-5 shadow-2xl sm:p-6"
+            className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#DCE7DD] bg-[#FDFCF6] p-5 shadow-2xl sm:p-6"
           >
             <div className="flex items-center justify-between border-b border-[#DCE7DD] pb-3">
-              <h2 className="font-display text-lg font-extrabold sm:text-xl">
+              <h2 className="font-display text-lg font-bold sm:text-xl">
                 {editing ? `Edit Menu: ${editing.name}` : "Tambah Menu Baru"}
               </h2>
-              <button type="button" onClick={() => setModalOpen(false)}>
-                <X className="h-5 w-5 text-[#5C7265]" />
+              <button
+                type="button"
+                aria-label="Tutup modal"
+                onClick={() => setModalOpen(false)}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#5C7265] hover:bg-[#E5F3E7]"
+              >
+                <X className="h-4 w-4" />
               </button>
             </div>
 
@@ -550,27 +560,28 @@ function AdminMenusContent({
                 />
               </label>
 
-              <label className="font-bold">
-                Stok Porsi Cabang / Waktu Masak (mnt)
-                <div className="mt-1 grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <label className="font-bold">
+                  Stok Porsi Cabang
                   <input
                     type="number"
                     min={0}
                     value={stockPortion}
                     onChange={(e) => setStockPortion(Number(e.target.value))}
-                    className="tabular-nums w-full rounded-xl border border-[#DCE7DD] bg-white px-3 py-2.5"
-                    title="Porsi tersedia"
+                    className="tabular-nums mt-1 w-full rounded-xl border border-[#DCE7DD] bg-white px-3 py-2.5"
                   />
+                </label>
+                <label className="font-bold">
+                  Waktu Masak (mnt)
                   <input
                     type="number"
                     min={1}
                     value={prepMins}
                     onChange={(e) => setPrepMins(Number(e.target.value))}
-                    className="tabular-nums w-full rounded-xl border border-[#DCE7DD] bg-white px-3 py-2.5"
-                    title="Menit masak"
+                    className="tabular-nums mt-1 w-full rounded-xl border border-[#DCE7DD] bg-white px-3 py-2.5"
                   />
-                </div>
-              </label>
+                </label>
+              </div>
 
               <label className="font-bold sm:col-span-2">
                 Deskripsi Menu
@@ -584,15 +595,15 @@ function AdminMenusContent({
 
               <div className="space-y-1.5 font-bold sm:col-span-2">
                 <p>Foto Menu (Upload dari Komputer atau URL)</p>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <input
                     type="text"
                     placeholder="https://... atau upload file"
                     value={imageUrl}
                     onChange={(e) => setImageUrl(e.target.value)}
-                    className="flex-1 rounded-xl border border-[#DCE7DD] bg-white px-3 py-2 font-normal"
+                    className="min-w-[180px] flex-1 rounded-xl border border-[#DCE7DD] bg-white px-3 py-2 font-normal"
                   />
-                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#5D9668] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#477A52]">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#5D9668] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#477A52]">
                     <Upload className="h-3.5 w-3.5" />
                     Upload Foto
                     <input
@@ -645,7 +656,7 @@ function AdminMenusContent({
               <button
                 disabled={saving}
                 type="submit"
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#EE6C4D] px-5 py-2 text-xs font-bold text-white hover:bg-[#DC5A3B]"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#5D9668] px-5 py-2 text-xs font-semibold text-white hover:bg-[#477A52]"
               >
                 <CheckCircle2 className="h-4 w-4" />
                 {saving ? "Menyimpan..." : "Simpan Menu"}

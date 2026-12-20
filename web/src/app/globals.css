@@ -336,8 +336,13 @@ html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#FDFCF6\]\/95 {
 }
 html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#F8FAF6\],
 html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#F7FAF5\],
-html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#F3F8F4\] {
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#F3F8F4\],
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#F3F8F4\]\/70 {
   background-color: var(--th-canvas-alt) !important;
+}
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#DCE7DD\],
+html[data-theme]:not([data-theme="vibrant_matcha"]) .bg-\[\#DCE7DD\]\/60 {
+  background-color: var(--th-border) !important;
 }
 
 /* --- Brand Primary & Deep Backgrounds --- */
@@ -596,6 +601,7 @@ html[data-theme]:not([data-theme="vibrant_matcha"]) .text-\[\#86A894\] {
 
 /* --- Borders, Dividers, Rings & Form Accents --- */
 html[data-theme]:not([data-theme="vibrant_matcha"]) .border-\[\#DCE7DD\],
+html[data-theme]:not([data-theme="vibrant_matcha"]) .border-\[\#DCE7DD\]\/60,
 html[data-theme]:not([data-theme="vibrant_matcha"]) .border-\[\#DCE7DD\]\/80,
 html[data-theme]:not([data-theme="vibrant_matcha"]) .border-\[\#E5F3E7\] {
   border-color: var(--th-border) !important;
@@ -699,7 +705,8 @@ html[data-theme]:not([data-theme="vibrant_matcha"]) .hover\:bg-\[\#B8DABF\]:hove
 html[data-theme]:not([data-theme="vibrant_matcha"]) .group:hover .group-hover\:bg-\[\#E5F3E7\] {
   background-color: var(--th-soft-1-hover) !important;
 }
-html[data-theme]:not([data-theme="vibrant_matcha"]) .hover\:bg-\[\#FDFCF6\]:hover {
+html[data-theme]:not([data-theme="vibrant_matcha"]) .hover\:bg-\[\#FDFCF6\]:hover,
+html[data-theme]:not([data-theme="vibrant_matcha"]) .hover\:bg-\[\#F8FAF6\]:hover {
   background-color: var(--th-card-hover) !important;
 }
 html[data-theme]:not([data-theme="vibrant_matcha"]) .hover\:bg-\[\#FEF5D4\]:hover,
@@ -783,8 +790,12 @@ html[data-theme="dark_roastery"] .border-\[\#94A3B8\] {
 }
 
 /* Brighten dark semantic text tokens so every badge, table cell & label pops on dark cards */
-html[data-theme="dark_roastery"] .text-\[\#DC2626\] {
+html[data-theme="dark_roastery"] .text-\[\#DC2626\],
+html[data-theme="dark_roastery"] .hover\:text-\[\#DC2626\]:hover {
   color: #FCA5A5 !important;
+}
+html[data-theme="dark_roastery"] .hover\:border-\[\#DC2626\]:hover {
+  border-color: #F87171 !important;
 }
 html[data-theme="dark_roastery"] .text-\[\#C2410C\],
 html[data-theme="dark_roastery"] .text-\[\#9A3412\] {

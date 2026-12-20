@@ -170,6 +170,11 @@ pub async fn create_ingredient(
     if payload.name.trim().is_empty() {
         return Err(AppError::BadRequest("Nama bahan baku wajib diisi".into()));
     }
+    if !payload.current_stock.is_finite() || !payload.min_threshold.is_finite() {
+        return Err(AppError::BadRequest(
+            "Nilai stok dan batas minimum harus angka valid".into(),
+        ));
+    }
     let mut store = state.store.write().await;
     let branch = store
         .branches
@@ -237,7 +242,12 @@ pub async fn update_ingredient(
         }
     }
     if let Some(v) = payload.min_threshold {
-        store.ingredients[idx].min_threshold = v.max(0.0);
+        if !v.is_finite() || v < 0.0 {
+            return Err(AppError::BadRequest(
+                "Batas minimum stok harus angka non-negatif valid".into(),
+            ));
+        }
+        store.ingredients[idx].min_threshold = v;
     }
     if let Some(v) = payload.unit_cost {
         store.ingredients[idx].unit_cost = v.max(0);
@@ -327,6 +337,30 @@ pub async fn record_stock_movement(
         &claims,
         &[RoleCode::Owner, RoleCode::BranchManager, RoleCode::Kitchen],
     )?;
+    if !payload.quantity_delta.is_finite() || payload.quantity_delta == 0.0 {
+        return Err(AppError::BadRequest(
+            "Jumlah pergerakan stok harus angka valid dan tidak nol".into(),
+        ));
+    }
+    let mtype = payload.movement_type.trim();
+    if !matches!(
+        mtype,
+        "purchase" | "waste" | "opname_adjustment" | "transfer_in" | "transfer_out"
+    ) {
+        return Err(AppError::BadRequest(
+            "Tipe pergerakan stok tidak valid".into(),
+        ));
+    }
+    if matches!(mtype, "purchase" | "transfer_in") && payload.quantity_delta < 0.0 {
+        return Err(AppError::BadRequest(
+            "Pembelian / transfer masuk harus bernilai positif".into(),
+        ));
+    }
+    if matches!(mtype, "waste" | "transfer_out") && payload.quantity_delta > 0.0 {
+        return Err(AppError::BadRequest(
+            "Waste / transfer keluar harus bernilai negatif".into(),
+        ));
+    }
     let mut store = state.store.write().await;
 
     let idx = store
@@ -418,6 +452,11 @@ pub async fn close_current_shift(
         &claims,
         &[RoleCode::Cashier, RoleCode::BranchManager, RoleCode::Owner],
     )?;
+    if payload.actual_cash < 0 {
+        return Err(AppError::BadRequest(
+            "Kas aktual penutupan shift tidak boleh negatif".into(),
+        ));
+    }
     let mut store = state.store.write().await;
 
     let idx = store

@@ -13,7 +13,6 @@ import {
   Mic,
   Plus,
   Save,
-  Sparkles,
   Trash2,
   Upload,
   Users,
@@ -26,14 +25,14 @@ import { StaffGuard } from "@/components/StaffGuard";
 import { DashboardShell } from "@/components/DashboardShell";
 
 const FACILITY_PRESETS = [
-  { label: "Karaoke", emoji: "🎤" },
-  { label: "Billiard", emoji: "🎱" },
-  { label: "Meeting Room", emoji: "💼" },
-  { label: "VIP Room", emoji: "👑" },
-  { label: "Gaming / PS5", emoji: "🎮" },
-  { label: "Coworking Space", emoji: "💻" },
-  { label: "Kids Playground", emoji: "🎠" },
-  { label: "Photo Studio", emoji: "📸" },
+  "Karaoke",
+  "Billiard",
+  "Meeting Room",
+  "VIP Room",
+  "Gaming / PS5",
+  "Coworking Space",
+  "Kids Playground",
+  "Photo Studio",
 ];
 
 export default function AdminFacilitiesPage() {
@@ -291,11 +290,11 @@ function AdminFacilitiesContent({
       title="Kelola Fasilitas Kafe (Karaoke, Billiard, Meeting Room, dll.)"
       subtitle="Tambahkan fasilitas hiburan atau ruangan apa pun yang dimiliki kafe Anda — atur paket harga, tampilkan di Landing Page, dan sinkronkan ke Menu Kasir (POS)."
       headerRight={
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
           <Link
             href="/#fasilitas"
             target="_blank"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[#B8DABF] bg-[#E5F3E7] px-3.5 py-2 text-xs font-extrabold text-[#1F3A2B] hover:bg-[#D5ECDA]"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#DCE7DD] bg-[#FDFCF6] px-3.5 py-2 text-xs font-semibold text-[#1F3A2B] transition-colors hover:bg-[#E5F3E7]"
           >
             <Eye className="h-3.5 w-3.5 text-[#477A52]" />
             Lihat di Website
@@ -303,64 +302,65 @@ function AdminFacilitiesContent({
           <button
             type="button"
             onClick={() => openCreate("Karaoke")}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#EE6C4D] px-4 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-[#DC5A3B]"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#5D9668] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#477A52]"
           >
             <Plus className="h-4 w-4" />
-            Tambah Fasilitas Baru
+            Tambah Fasilitas
           </button>
         </div>
       }
     >
-      {/* Floating Confirmation Toast */}
+      {/* Mobile-Safe Floating Confirmation Toast */}
       {notice && (
         <div
           role="status"
           aria-live="polite"
-          className={`fixed bottom-5 right-5 z-50 flex max-w-md items-start gap-3 rounded-2xl border-2 px-4 py-3.5 text-xs font-extrabold shadow-2xl ${
+          className={`fixed bottom-4 left-4 right-4 z-50 flex items-start gap-3 rounded-xl border px-4 py-3 text-xs font-medium shadow-lg sm:bottom-5 sm:left-auto sm:right-5 sm:max-w-md ${
             notice.type === "ok"
               ? "border-[#5D9668] bg-[#1F3A2B] text-white"
               : "border-[#DC2626] bg-[#991B1B] text-white"
           }`}
         >
           {notice.type === "ok" ? (
-            <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[#86EFAC]" />
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-300" />
           ) : (
-            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[#FEF5D4]" />
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-200" />
           )}
           <div className="min-w-0 flex-1">
-            <p className="text-[10px] uppercase tracking-wider text-[#FEF5D4]">
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-white/80">
               {notice.type === "ok" ? "Tersimpan" : "Perhatian"}
             </p>
             <p className="mt-0.5 leading-snug text-white">{notice.text}</p>
           </div>
           <button
             type="button"
+            aria-label="Tutup notifikasi"
             onClick={() => setNotice(null)}
-            className="rounded-lg p-1 text-white/80 hover:bg-white/15"
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-white/80 hover:bg-white/15"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
       )}
 
-      {/* Quick SaaS Template Bar: Easily add ANY facility type for any cafe */}
-      <div className="mb-6 rounded-2xl border-2 border-[#B8DABF] bg-white p-4 shadow-2xs">
-        <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#477A52]">
-          ✨ Tambah Cepat Berbagai Jenis Fasilitas Kafe (Multi-Kafe SaaS)
+      {/* Clean Quick Template Bar (Zero Emojis) */}
+      <div className="mb-6 rounded-2xl border border-[#DCE7DD] bg-white p-4">
+        <p className="text-xs font-semibold text-[#1F3A2B]">
+          Tambah Cepat Jenis Fasilitas
         </p>
         <p className="mt-0.5 text-xs text-[#5C7265]">
-          Pilih jenis fasilitas di bawah untuk langsung menambahkan layanan baru ke Landing Page &amp; Menu Kasir:
+          Pilih kategori di bawah untuk menambahkan fasilitas baru ke Landing Page dan Menu Kasir.
         </p>
         <div className="mt-3 flex flex-wrap gap-2">
-          {FACILITY_PRESETS.map((p) => (
+          {FACILITY_PRESETS.map((label) => (
             <button
-              key={p.label}
+              key={label}
               type="button"
-              onClick={() => openCreate(p.label)}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[#B8DABF] bg-[#E5F3E7]/70 px-3 py-1.5 text-xs font-extrabold text-[#1F3A2B] transition hover:bg-[#5D9668] hover:text-white"
+              onClick={() => openCreate(label)}
+              className="inline-flex items-center gap-1 rounded-lg border border-[#DCE7DD] bg-[#FDFCF6] px-3 py-1.5 text-xs font-semibold text-[#1F3A2B] transition-colors hover:bg-[#E5F3E7]"
             >
-              <span>{p.emoji}</span>
-              <span>+ {p.label}</span>
+              <Plus className="h-3 w-3 text-[#477A52]" />
+              <span>{label}</span>
             </button>
           ))}
         </div>
@@ -372,18 +372,18 @@ function AdminFacilitiesContent({
           Memuat daftar fasilitas kafe...
         </div>
       ) : facilities.length === 0 ? (
-        <div className="rounded-3xl border-2 border-dashed border-[#B8DABF] bg-white p-10 text-center">
-          <Mic className="mx-auto h-10 w-10 text-[#5D9668]" />
-          <h3 className="font-display mt-3 text-lg font-extrabold">
-            Belum Ada Fasilitas Kafe Ditambahkan
+        <div className="rounded-2xl border border-dashed border-[#DCE7DD] bg-white p-10 text-center">
+          <Mic className="mx-auto h-9 w-9 text-[#5C7265]" strokeWidth={1.75} />
+          <h3 className="font-display mt-3 text-base font-bold text-[#1F3A2B]">
+            Belum Ada Fasilitas Ditambahkan
           </h3>
           <p className="mx-auto mt-1 max-w-md text-xs text-[#5C7265]">
-            Tambahkan Karaoke Room, Billiard, Ruang Meeting, atau fasilitas unggulan kafe Anda agar pelanggan bisa melihat paket harga dan booking langsung dari Landing Page.
+            Tambahkan Karaoke Room, Billiard, Ruang Meeting, atau fasilitas unggulan lainnya agar pelanggan bisa melihat paket harga dan booking langsung.
           </p>
           <button
             type="button"
             onClick={() => openCreate("Karaoke")}
-            className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[#EE6C4D] px-5 py-2.5 text-xs font-extrabold text-white hover:bg-[#DC5A3B]"
+            className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#5D9668] px-4 py-2 text-xs font-semibold text-white hover:bg-[#477A52]"
           >
             <Plus className="h-4 w-4" />
             Tambah Fasilitas Pertama
@@ -394,8 +394,8 @@ function AdminFacilitiesContent({
           {facilities.map((f) => (
             <div
               key={f.id}
-              className={`flex flex-col overflow-hidden rounded-3xl border-2 bg-white shadow-xs transition ${
-                f.is_published ? "border-[#B8DABF]" : "border-[#DCE7DD] opacity-75"
+              className={`flex flex-col overflow-hidden rounded-2xl border bg-white transition-colors ${
+                f.is_published ? "border-[#DCE7DD]" : "border-[#DCE7DD] opacity-75"
               }`}
             >
               <div className="relative h-48 w-full overflow-hidden bg-[#1F3A2B]">
@@ -407,39 +407,33 @@ function AdminFacilitiesContent({
                 <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-transparent" />
 
                 <div className="absolute left-3 top-3 flex flex-wrap gap-1.5">
-                  <span className="rounded-full bg-[#FEF5D4] px-2.5 py-0.5 text-[10px] font-extrabold text-[#92400E]">
+                  <span className="rounded-md bg-black/65 px-2.5 py-0.5 text-[10px] font-semibold text-white backdrop-blur-xs">
                     {f.category}
                   </span>
-                  {f.is_featured && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-[#EE6C4D] px-2.5 py-0.5 text-[10px] font-extrabold text-white">
-                      <Sparkles className="h-2.5 w-2.5" />
-                      Unggulan
-                    </span>
-                  )}
                   {f.show_in_menu && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-[#5D9668] px-2.5 py-0.5 text-[10px] font-extrabold text-white">
+                    <span className="inline-flex items-center gap-1 rounded-md bg-[#5D9668]/90 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur-xs">
                       <UtensilsCrossed className="h-2.5 w-2.5" />
-                      Sinkron Menu POS
+                      Sinkron POS
                     </span>
                   )}
                 </div>
 
                 <div className="absolute bottom-3 left-3 right-3 flex items-end justify-between gap-2">
                   <div className="min-w-0">
-                    <h3 className="font-display truncate text-lg font-extrabold text-white drop-shadow">
+                    <h3 className="font-display truncate text-lg font-bold text-white">
                       {f.name}
                     </h3>
                     {f.tagline && (
-                      <p className="truncate text-[11px] font-semibold text-white/85">
+                      <p className="truncate text-[11px] text-white/85">
                         {f.tagline}
                       </p>
                     )}
                   </div>
-                  <div className="shrink-0 rounded-xl bg-[#EE6C4D] px-3 py-1.5 text-right text-white shadow">
-                    <p className="tabular-nums text-xs font-extrabold">
+                  <div className="shrink-0 rounded-lg bg-black/75 px-3 py-1.5 text-right text-white backdrop-blur-xs">
+                    <p className="tabular-nums text-xs font-bold">
                       {f.base_price === 0 ? "Gratis" : formatRp(f.base_price)}
                     </p>
-                    <p className="text-[9px] font-bold text-white/90">{f.pricing_unit}</p>
+                    <p className="text-[9px] text-white/80">{f.pricing_unit}</p>
                   </div>
                 </div>
               </div>

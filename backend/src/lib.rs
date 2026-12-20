@@ -28,10 +28,10 @@ fn is_private_or_local_ip(ip_str: &str, allowed_extra: &[String]) -> bool {
     if trimmed.is_empty() || trimmed == "localhost" {
         return true;
     }
-    if allowed_extra
-        .iter()
-        .any(|rule| !rule.is_empty() && (trimmed == rule || trimmed.starts_with(rule)))
-    {
+    if allowed_extra.iter().any(|rule| {
+        let r = rule.trim();
+        !r.is_empty() && (trimmed == r || (r.ends_with('.') && trimmed.starts_with(r)))
+    }) {
         return true;
     }
     match trimmed.parse::<IpAddr>() {
@@ -56,30 +56,52 @@ fn is_private_or_local_ip(ip_str: &str, allowed_extra: &[String]) -> bool {
 }
 
 fn extract_client_ip(req: &Request) -> String {
-    if let Some(cf_ip) = req
-        .headers()
-        .get("cf-connecting-ip")
-        .and_then(|v| v.to_str().ok())
-    {
-        return cf_ip.trim().to_string();
-    }
-    if let Some(xff) = req
-        .headers()
-        .get("x-forwarded-for")
-        .and_then(|v| v.to_str().ok())
-    {
-        if let Some(first) = xff.split(',').next() {
-            let trimmed = first.trim();
+    // Only trust proxy headers (CF-Connecting-IP / X-Forwarded-For / X-Real-IP) when the direct TCP
+    // peer is a local/private reverse proxy (or test harness without ConnectInfo). Public peers cannot spoof IP!
+    let peer_ip = req
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|ConnectInfo(addr)| addr.ip());
+
+    let peer_is_trusted_proxy = match peer_ip {
+        None => true, // Tower oneshot in tests
+        Some(IpAddr::V4(v4)) => v4.is_loopback() || v4.is_private() || v4.is_link_local(),
+        Some(IpAddr::V6(v6)) => v6.is_loopback(),
+    };
+
+    if peer_is_trusted_proxy {
+        if let Some(cf_ip) = req
+            .headers()
+            .get("cf-connecting-ip")
+            .and_then(|v| v.to_str().ok())
+        {
+            let trimmed = cf_ip.trim();
+            if !trimmed.is_empty() {
+                return trimmed.to_string();
+            }
+        }
+        if let Some(xff) = req
+            .headers()
+            .get("x-forwarded-for")
+            .and_then(|v| v.to_str().ok())
+        {
+            if let Some(first) = xff.split(',').next() {
+                let trimmed = first.trim();
+                if !trimmed.is_empty() {
+                    return trimmed.to_string();
+                }
+            }
+        }
+        if let Some(real_ip) = req.headers().get("x-real-ip").and_then(|v| v.to_str().ok()) {
+            let trimmed = real_ip.trim();
             if !trimmed.is_empty() {
                 return trimmed.to_string();
             }
         }
     }
-    if let Some(real_ip) = req.headers().get("x-real-ip").and_then(|v| v.to_str().ok()) {
-        return real_ip.trim().to_string();
-    }
-    if let Some(ConnectInfo(addr)) = req.extensions().get::<ConnectInfo<SocketAddr>>() {
-        return addr.ip().to_string();
+
+    if let Some(ip) = peer_ip {
+        return ip.to_string();
     }
     "127.0.0.1".to_string()
 }
@@ -87,7 +109,8 @@ fn extract_client_ip(req: &Request) -> String {
 fn is_pos_or_kds_path(path: &str) -> bool {
     path.starts_with("/pos/")
         || path == "/payments/cash"
-        || path.ends_with("/orders")
+        // Match staff GET /branches/{id}/orders specifically, NEVER public customer POST /orders!
+        || (path.starts_with("/branches/") && path.ends_with("/orders"))
         || (path.starts_with("/orders/") && (path.ends_with("/status") || path.ends_with("/void")))
         || path.contains("/shifts/")
         || (path.starts_with("/table-sessions") && !path.ends_with("/call-waiter"))
@@ -2387,5 +2410,202 @@ mod tests {
             expected_payroll
         );
         assert!(rep["operational_expense_total"].as_i64().unwrap() > 0);
+    }
+
+    #[tokio::test]
+    async fn test_web_and_qr_transaction_security_hardening() {
+        let (app, state) = test_app();
+
+        // 1. Public table endpoint NEVER leaks 4-digit session_pin
+        let pub_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/public/pendopo-coffee/purwakarta/tables/M12")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(pub_res.status(), StatusCode::OK);
+        let pub_json = read_json(pub_res).await;
+        assert_eq!(
+            pub_json["active_session"]["session_pin"].as_str().unwrap_or(""),
+            ""
+        );
+
+        // 2. Unauthenticated floor-layout endpoint strips sensitive live_summaries
+        let fl_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/branches/{}/floor-layout", BRANCH_KEMANG))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(fl_res.status(), StatusCode::OK);
+        let fl_json = read_json(fl_res).await;
+        assert!(fl_json["live_summaries"].as_array().unwrap().is_empty());
+
+        // 3. Unauthenticated admin table creation MUST be rejected (401)
+        let unauth_tbl = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/admin/branches/{}/tables", BRANCH_KEMANG))
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "code": "HACK1",
+                            "label": "Rogue Table",
+                            "floor": "Area Utama",
+                            "capacity": 4,
+                            "shape": "rect",
+                            "pos_x": 100,
+                            "pos_y": 100
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(unauth_tbl.status(), StatusCode::UNAUTHORIZED);
+
+        // 4. Takeaway order cannot inject another table's active table_session_id
+        let (sess_id, menu_id) = {
+            let store = state.store.read().await;
+            let s = store
+                .table_sessions
+                .iter()
+                .find(|s| s.table_code == "M12")
+                .unwrap();
+            let m = store.menus.iter().find(|m| m.sku == "PND-SIG-01").unwrap();
+            (s.id, m.id)
+        };
+        let inj_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/orders")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "branch_id": BRANCH_KEMANG,
+                            "order_type": "takeaway",
+                            "table_session_id": sess_id,
+                            "items": [{"menu_id": menu_id, "quantity": 1}]
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(inj_res.status(), StatusCode::OK);
+        let inj_json = read_json(inj_res).await;
+        assert!(inj_json["table_session_id"].is_null());
+
+        // 5. KDS PATCH /orders/{id}/status CANNOT bypass void_order by setting status=cancelled
+        let order_id = inj_json["id"].as_str().unwrap().to_string();
+        let kitchen_login = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/auth/login")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "email": "dapur@kopibotani.id",
+                            "password": "password123"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(kitchen_login.status(), StatusCode::OK);
+        let kitchen_token = read_json(kitchen_login).await["access_token"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        let bypass_void = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("PATCH")
+                    .uri(format!("/orders/{}/status", order_id))
+                    .header("authorization", format!("Bearer {}", kitchen_token))
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({ "status": "cancelled" }).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bypass_void.status(), StatusCode::FORBIDDEN);
+
+        // 6. Kitchen role CANNOT modify branch menu price_override
+        let price_tamper = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("PATCH")
+                    .uri(format!("/menus/{}/availability", menu_id))
+                    .header("authorization", format!("Bearer {}", kitchen_token))
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "branch_id": BRANCH_KEMANG,
+                            "is_available": true,
+                            "price_override": 0
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(price_tamper.status(), StatusCode::FORBIDDEN);
+
+        // 7. Booking in the past or with negative DP MUST be rejected (400)
+        let table_id = {
+            let store = state.store.read().await;
+            store.tables.iter().find(|t| t.code == "M01").unwrap().id
+        };
+        let bad_booking = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/bookings")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "branch_id": BRANCH_KEMANG,
+                            "table_id": table_id,
+                            "customer_name": "Tester",
+                            "customer_phone": "08123456789",
+                            "guest_count": 2,
+                            "start_time": Utc::now() + Duration::hours(3),
+                            "dp_amount": -50000
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bad_booking.status(), StatusCode::BAD_REQUEST);
     }
 }

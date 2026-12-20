@@ -765,22 +765,22 @@ function AdminReportsContent({
     <DashboardShell
       session={session}
       onLogout={onLogout}
-      title="Laporan Keuangan Eksekutif & Laba Rugi (P&L)"
-      subtitle="100% transaksi nyata tanpa data simulasi — lengkap dengan HPP resep, pajak PBJT terpisah, pengeluaran operasional, payroll karyawan, audit void & export 5-sheet."
+      title="Laporan Keuangan & Laba Rugi"
+      subtitle="Berdasarkan transaksi nyata: HPP resep, pajak PBJT terpisah, pengeluaran operasional, payroll, audit void, dan export 5-sheet."
       headerRight={
         <div className="flex flex-wrap items-center gap-2">
           <button
             disabled={!report}
             onClick={handleExportExcel}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#2F855A] px-3.5 py-2 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#276749] disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#DCE7DD] bg-[#FDFCF6] px-3.5 py-2 text-xs font-semibold text-[#1F3A2B] transition-colors hover:bg-[#E5F3E7] disabled:opacity-50"
           >
-            <FileSpreadsheet className="h-4 w-4" />
-            Export Excel (5 Sheet)
+            <FileSpreadsheet className="h-4 w-4 text-[#477A52]" />
+            Export Excel
           </button>
           <button
             disabled={!report}
             onClick={handleExportPdf}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#EE6C4D] px-3.5 py-2 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#DC5A3B] disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#5D9668] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#477A52] disabled:opacity-50"
           >
             <FileText className="h-4 w-4" />
             Cetak / PDF A4
@@ -792,27 +792,27 @@ function AdminReportsContent({
       {notice && (
         <div
           role="status"
-          className={`fixed bottom-5 right-5 z-50 flex max-w-md items-start gap-3 rounded-2xl border-2 px-4 py-3.5 text-xs font-extrabold shadow-2xl ${
+          className={`fixed bottom-4 left-4 right-4 z-50 flex items-start gap-3 rounded-xl border px-4 py-3 text-xs font-medium shadow-lg sm:bottom-5 sm:left-auto sm:right-5 sm:max-w-md ${
             notice.type === "ok"
               ? "border-[#5D9668] bg-[#1F3A2B] text-white"
               : "border-[#DC2626] bg-[#991B1B] text-white"
           }`}
         >
-          <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[#86EFAC]" />
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-300" />
           <p className="flex-1 leading-snug text-white">{notice.text}</p>
-          <button type="button" onClick={() => setNotice(null)} className="p-0.5 text-white/80">
+          <button type="button" aria-label="Tutup" onClick={() => setNotice(null)} className="inline-flex h-7 w-7 shrink-0 items-center justify-center text-white/80">
             <X className="h-4 w-4" />
           </button>
         </div>
       )}
 
       {/* Filter Bar + Custom Date Range Picker */}
-      <div className="mb-5 space-y-3 rounded-2xl border-2 border-[#B8DABF] bg-white p-4 shadow-2xs">
+      <div className="mb-5 space-y-3 rounded-2xl border border-[#DCE7DD] bg-white p-4 shadow-2xs">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="mr-1 inline-flex items-center gap-1.5 text-xs font-extrabold text-[#477A52]">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <span className="mr-1 inline-flex items-center gap-1.5 text-xs font-semibold text-[#5C7265]">
               <Calendar className="h-4 w-4" />
-              Periode:
+              Periode
             </span>
             {[
               { id: "today", label: "Hari Ini" },
@@ -827,9 +827,9 @@ function AdminReportsContent({
                 onClick={() =>
                   setPeriod(p.id as "today" | "7d" | "30d" | "month" | "all" | "custom")
                 }
-                className={`rounded-xl px-3 py-1.5 text-xs font-extrabold transition ${
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
                   period === p.id
-                    ? "bg-[#5D9668] text-white shadow-xs"
+                    ? "bg-[#5D9668] text-white"
                     : "border border-[#DCE7DD] bg-[#FDFCF6] text-[#5C7265] hover:bg-[#E5F3E7]"
                 }`}
               >
@@ -838,12 +838,12 @@ function AdminReportsContent({
             ))}
           </div>
 
-          <div className="flex items-center gap-2">
-            <Building2 className="h-4 w-4 text-[#5D9668]" />
+          <div className="flex w-full items-center gap-2 sm:w-auto">
+            <Building2 className="h-4 w-4 shrink-0 text-[#5C7265]" />
             <select
               value={branchId}
               onChange={(e) => setBranchId(e.target.value)}
-              className="rounded-xl border border-[#B8DABF] bg-[#E5F3E7] px-3 py-1.5 text-xs font-extrabold text-[#1F3A2B]"
+              className="w-full min-w-0 max-w-full rounded-lg border border-[#DCE7DD] bg-[#FDFCF6] px-3 py-1.5 text-xs font-semibold text-[#1F3A2B] sm:w-auto"
             >
               <option value="all">Semua Cabang ({branches.length || 3} Outlet)</option>
               {branches.map((b) => (
@@ -856,7 +856,7 @@ function AdminReportsContent({
         </div>
 
         {period === "custom" && (
-          <div className="flex flex-wrap items-end gap-3 border-t border-[#DCE7DD] pt-3 text-xs">
+          <div className="flex flex-col gap-3 border-t border-[#DCE7DD] pt-3 text-xs sm:flex-row sm:flex-wrap sm:items-end">
             <label className="font-bold">
               Dari Tanggal
               <input
@@ -878,7 +878,7 @@ function AdminReportsContent({
             <button
               type="button"
               onClick={loadReport}
-              className="rounded-xl bg-[#EE6C4D] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#DC5A3B]"
+              className="rounded-lg bg-[#5D9668] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#477A52]"
             >
               Terapkan Periode
             </button>
@@ -887,21 +887,21 @@ function AdminReportsContent({
       </div>
 
       {loading || !report ? (
-        <div className="rounded-2xl border-2 border-[#B8DABF] bg-white p-12 text-center text-sm font-bold text-[#5C7265]">
+        <div className="rounded-2xl border border-[#DCE7DD] bg-white p-12 text-center text-sm font-bold text-[#5C7265]">
           Menghitung laporan keuangan &amp; rekonsiliasi akuntansi real-time...
         </div>
       ) : (
         <div className="space-y-5">
           {/* 4 Executive P&L KPI Cards */}
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <div className="rounded-2xl border-2 border-[#EE6C4D]/40 bg-gradient-to-br from-[#FFF6F3] to-white p-5 shadow-2xs">
+            <div className="rounded-2xl border border-[#DCE7DD] bg-white p-5">
               <div className="flex items-center justify-between">
-                <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#C2410C]">
+                <p className="text-xs font-medium text-[#5C7265]">
                   Penjualan Bersih (Net Sales)
                 </p>
-                <TrendingUp className="h-4 w-4 text-[#EE6C4D]" />
+                <TrendingUp className="h-4 w-4 text-[#477A52]" strokeWidth={1.75} />
               </div>
-              <p className="font-display tabular-nums mt-2 text-2xl font-extrabold text-[#1F3A2B]">
+              <p className="font-display tabular-nums mt-2 text-2xl font-bold tracking-tight text-[#1F3A2B]">
                 {formatRp(report.net_sales)}
               </p>
               <p className="mt-1 text-[11px] font-semibold text-[#5C7265]">
@@ -910,16 +910,16 @@ function AdminReportsContent({
               </p>
             </div>
 
-            <div className="rounded-2xl border-2 border-[#B8DABF] bg-gradient-to-br from-[#E5F3E7]/80 to-white p-5 shadow-2xs">
-              <div className="flex items-center justify-between">
-                <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#2F855A]">
+            <div className="rounded-2xl border border-[#DCE7DD] bg-white p-5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-medium text-[#5C7265]">
                   Laba Kotor (Gross Profit)
                 </p>
-                <span className="rounded-full bg-[#2F855A] px-2 py-0.5 text-[10px] font-extrabold text-white">
+                <span className="tabular-nums text-[11px] font-semibold text-[#477A52]">
                   Margin {report.gross_margin_pct}%
                 </span>
               </div>
-              <p className="font-display tabular-nums mt-2 text-2xl font-extrabold text-[#1F3A2B]">
+              <p className="font-display tabular-nums mt-2 text-2xl font-bold tracking-tight text-[#1F3A2B]">
                 {formatRpSigned(report.estimated_gross_profit)}
               </p>
               <p className="mt-1 text-[11px] font-semibold text-[#5C7265]">
@@ -927,14 +927,14 @@ function AdminReportsContent({
               </p>
             </div>
 
-            <div className="rounded-2xl border-2 border-[#F5DF98] bg-gradient-to-br from-[#FEF5D4]/80 to-white p-5 shadow-2xs">
+            <div className="rounded-2xl border border-[#DCE7DD] bg-white p-5">
               <div className="flex items-center justify-between">
-                <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#92400E]">
+                <p className="text-xs font-medium text-[#5C7265]">
                   Beban Gaji &amp; Operasional
                 </p>
-                <Wallet className="h-4 w-4 text-[#B45309]" />
+                <Wallet className="h-4 w-4 text-[#5C7265]" strokeWidth={1.75} />
               </div>
-              <p className="font-display tabular-nums mt-2 text-2xl font-extrabold text-[#1F3A2B]">
+              <p className="font-display tabular-nums mt-2 text-2xl font-bold tracking-tight text-[#1F3A2B]">
                 {formatRp(report.payroll_expense_total + report.operational_expense_total)}
               </p>
               <p className="mt-1 text-[11px] font-semibold text-[#5C7265]">
@@ -943,13 +943,13 @@ function AdminReportsContent({
               </p>
             </div>
 
-            <div className="rounded-2xl border-2 border-[#5D9668] bg-gradient-to-br from-[#E3F0FB]/80 to-white p-5 shadow-2xs">
+            <div className="rounded-2xl border border-[#5D9668] bg-white p-5">
               <div className="flex items-center justify-between">
-                <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#1D4ED8]">
+                <p className="text-xs font-medium text-[#5C7265]">
                   Laba Bersih Operasional
                 </p>
                 {report.net_operating_profit >= 0 ? (
-                  <span className="rounded-full bg-[#5D9668] px-2 py-0.5 text-[10px] font-extrabold text-white">
+                  <span className="tabular-nums text-[11px] font-semibold text-[#477A52]">
                     Net {report.net_margin_pct}%
                   </span>
                 ) : (
@@ -957,7 +957,7 @@ function AdminReportsContent({
                 )}
               </div>
               <p
-                className={`font-display tabular-nums mt-2 text-2xl font-extrabold ${
+                className={`font-display tabular-nums mt-2 text-2xl font-bold tracking-tight ${
                   report.net_operating_profit >= 0 ? "text-[#1F3A2B]" : "text-[#DC2626]"
                 }`}
               >
@@ -971,7 +971,7 @@ function AdminReportsContent({
           </div>
 
           {/* Executive Section Tabs */}
-          <div className="flex gap-1.5 overflow-x-auto rounded-2xl border border-[#DCE7DD] bg-white p-1.5 shadow-2xs">
+          <div className="flex gap-1 overflow-x-auto border-b border-[#DCE7DD]">
             {[
               { id: "pnl", label: "Ringkasan & Laba Rugi (P&L)", icon: BarChart3 },
               { id: "cash_shift", label: "Arus Kas, Pajak & Shift", icon: CreditCard },
@@ -983,10 +983,10 @@ function AdminReportsContent({
                 key={id}
                 type="button"
                 onClick={() => setActiveTab(id as ReportTab)}
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold transition ${
+                className={`-mb-px inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-3.5 py-2.5 text-xs font-semibold transition-colors ${
                   activeTab === id
-                    ? "bg-[#5D9668] text-white shadow-xs"
-                    : "text-[#5C7265] hover:bg-[#E5F3E7] hover:text-[#1F3A2B]"
+                    ? "border-[#5D9668] text-[#1F3A2B]"
+                    : "border-transparent text-[#5C7265] hover:border-[#B8DABF] hover:text-[#1F3A2B]"
                 }`}
               >
                 <Icon className="h-3.5 w-3.5" />
@@ -999,7 +999,7 @@ function AdminReportsContent({
           {activeTab === "pnl" && (
             <div className="grid gap-6 lg:grid-cols-12">
               {/* Formal P&L Statement Waterfall */}
-              <section className="rounded-2xl border-2 border-[#B8DABF] bg-white p-5 shadow-2xs lg:col-span-7">
+              <section className="rounded-2xl border border-[#DCE7DD] bg-white p-5 shadow-2xs lg:col-span-7">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DCE7DD] pb-3">
                   <div>
                     <h2 className="font-display text-base font-extrabold">
@@ -1072,7 +1072,7 @@ function AdminReportsContent({
                       ({formatRp(report.operational_expense_total)})
                     </span>
                   </div>
-                  <div className="mt-2 flex justify-between rounded-2xl border-2 border-[#5D9668] bg-[#E5F3E7] px-4 py-3 text-sm font-extrabold">
+                  <div className="mt-2 flex justify-between rounded-xl border border-[#5D9668] bg-[#E5F3E7] px-4 py-3 text-sm font-bold">
                     <span>10. (=) LABA BERSIH OPERASIONAL</span>
                     <span
                       className={`tabular-nums ${
@@ -1087,7 +1087,7 @@ function AdminReportsContent({
 
               {/* Right Column: Daily Trend Chart + Order Types */}
               <div className="space-y-5 lg:col-span-5">
-                <section className="rounded-2xl border-2 border-[#B7D5F0] bg-white p-5 shadow-2xs">
+                <section className="rounded-2xl border border-[#DCE7DD] bg-white p-5 shadow-2xs">
                   <h2 className="font-display text-base font-extrabold">
                     Tren Omzet Bersih Harian
                   </h2>
@@ -1117,7 +1117,7 @@ function AdminReportsContent({
                             </div>
                             <div className="h-2.5 overflow-hidden rounded-full bg-[#E5F3E7]">
                               <div
-                                className="h-full rounded-full bg-gradient-to-r from-[#5D9668] to-[#EE6C4D]"
+                                className="h-full rounded-full bg-[#5D9668]"
                                 style={{ width: `${pct}%` }}
                               />
                             </div>
@@ -1128,7 +1128,7 @@ function AdminReportsContent({
                   )}
                 </section>
 
-                <section className="rounded-2xl border-2 border-[#F5DF98] bg-white p-5 shadow-2xs">
+                <section className="rounded-2xl border border-[#DCE7DD] bg-white p-5 shadow-2xs">
                   <h2 className="font-display text-base font-extrabold">
                     Distribusi Tipe Layanan
                   </h2>
@@ -1157,7 +1157,7 @@ function AdminReportsContent({
           {activeTab === "cash_shift" && (
             <div className="space-y-5">
               <div className="grid gap-4 sm:grid-cols-3">
-                <div className="rounded-2xl border-2 border-[#B8DABF] bg-white p-4">
+                <div className="rounded-2xl border border-[#DCE7DD] bg-white p-4">
                   <p className="text-[10px] font-extrabold uppercase text-[#5C7265]">
                     Kas Masuk Terealisasi (Lunas)
                   </p>
@@ -1166,7 +1166,7 @@ function AdminReportsContent({
                   </p>
                   <p className="text-[11px] text-[#5C7265]">{report.paid_orders} transaksi lunas</p>
                 </div>
-                <div className="rounded-2xl border-2 border-[#F5DF98] bg-white p-4">
+                <div className="rounded-2xl border border-[#DCE7DD] bg-white p-4">
                   <p className="text-[10px] font-extrabold uppercase text-[#5C7265]">
                     Piutang Open Bill (Belum Bayar)
                   </p>
@@ -1175,7 +1175,7 @@ function AdminReportsContent({
                   </p>
                   <p className="text-[11px] text-[#5C7265]">{report.unpaid_orders} meja berjalan</p>
                 </div>
-                <div className="rounded-2xl border-2 border-[#B7D5F0] bg-white p-4">
+                <div className="rounded-2xl border border-[#DCE7DD] bg-white p-4">
                   <p className="text-[10px] font-extrabold uppercase text-[#5C7265]">
                     Titipan Pajak PBJT (Kewajiban Pemda)
                   </p>
@@ -1187,7 +1187,7 @@ function AdminReportsContent({
               </div>
 
               <div className="grid gap-6 lg:grid-cols-2">
-                <section className="rounded-2xl border-2 border-[#B8DABF] bg-white p-5">
+                <section className="rounded-2xl border border-[#DCE7DD] bg-white p-5">
                   <h2 className="font-display text-base font-extrabold">
                     Komposisi Metode Pembayaran
                   </h2>
@@ -1206,7 +1206,7 @@ function AdminReportsContent({
                           </div>
                           <div className="h-2.5 overflow-hidden rounded-full bg-[#E5F3E7]">
                             <div
-                              className="h-full rounded-full bg-gradient-to-r from-[#5D9668] to-[#EE6C4D]"
+                              className="h-full rounded-full bg-[#5D9668]"
                               style={{ width: `${Math.max(4, pct)}%` }}
                             />
                           </div>
@@ -1216,7 +1216,7 @@ function AdminReportsContent({
                   </div>
                 </section>
 
-                <section className="rounded-2xl border-2 border-[#B7D5F0] bg-white p-5">
+                <section className="rounded-2xl border border-[#DCE7DD] bg-white p-5">
                   <h2 className="font-display mb-3 text-base font-extrabold">
                     Rekonsiliasi Tutup Shift Kasir (Selisih Kas)
                   </h2>
@@ -1270,7 +1270,7 @@ function AdminReportsContent({
           {/* TAB 3: Menu & Kategori */}
           {activeTab === "menu_cat" && (
             <div className="space-y-5">
-              <section className="rounded-2xl border-2 border-[#F5DF98] bg-white p-5">
+              <section className="rounded-2xl border border-[#DCE7DD] bg-white p-5">
                 <h2 className="font-display mb-3 text-base font-extrabold">
                   Kontribusi Penjualan per Kategori (Kopi, Makanan, Fasilitas &amp; Karaoke)
                 </h2>
@@ -1301,7 +1301,7 @@ function AdminReportsContent({
                 )}
               </section>
 
-              <section className="rounded-2xl border-2 border-[#B8DABF] bg-white p-5">
+              <section className="rounded-2xl border border-[#DCE7DD] bg-white p-5">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
                   <h2 className="font-display flex items-center gap-2 text-base font-extrabold">
                     <UtensilsCrossed className="h-4 w-4 text-[#5D9668]" />
@@ -1358,7 +1358,7 @@ function AdminReportsContent({
           {/* TAB 4: Pengeluaran Operasional (OPEX) & Beban Payroll Karyawan */}
           {activeTab === "opex_payroll" && (
             <div className="grid gap-6 lg:grid-cols-12">
-              <section className="rounded-2xl border-2 border-[#B8DABF] bg-white p-5 lg:col-span-5">
+              <section className="rounded-2xl border border-[#DCE7DD] bg-white p-5 lg:col-span-5">
                 <h2 className="font-display text-base font-extrabold">
                   Catat Pengeluaran Operasional (OPEX)
                 </h2>
@@ -1392,7 +1392,7 @@ function AdminReportsContent({
                       className="mt-1 w-full rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] px-3 py-2"
                     />
                   </label>
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <label className="block font-bold">
                       Nominal (Rp) *
                       <input
@@ -1429,7 +1429,7 @@ function AdminReportsContent({
                   <button
                     disabled={savingExp}
                     type="submit"
-                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#EE6C4D] py-2.5 text-xs font-extrabold text-white hover:bg-[#DC5A3B] disabled:opacity-50"
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#5D9668] py-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#477A52] disabled:opacity-50"
                   >
                     <Plus className="h-4 w-4" />
                     {savingExp ? "Menyimpan..." : "Simpan Pengeluaran ke P&L"}
@@ -1438,7 +1438,7 @@ function AdminReportsContent({
               </section>
 
               <div className="space-y-5 lg:col-span-7">
-                <section className="rounded-2xl border-2 border-[#F5DF98] bg-white p-5">
+                <section className="rounded-2xl border border-[#DCE7DD] bg-white p-5">
                   <div className="flex items-center justify-between gap-2">
                     <h2 className="font-display text-base font-extrabold">
                       Daftar Biaya Operasional ({report.expenses.length})
@@ -1484,7 +1484,7 @@ function AdminReportsContent({
                   </div>
                 </section>
 
-                <section className="rounded-2xl border-2 border-[#B7D5F0] bg-white p-5">
+                <section className="rounded-2xl border border-[#DCE7DD] bg-white p-5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h2 className="font-display flex items-center gap-2 text-base font-extrabold">
                       <Users className="h-4 w-4 text-[#1D4ED8]" />
@@ -1536,12 +1536,12 @@ function AdminReportsContent({
           {/* TAB 5: Rincian Transaksi, Audit Void & Stok Kritis */}
           {activeTab === "tx_audit" && (
             <div className="space-y-5">
-              <section className="rounded-2xl border-2 border-[#B8DABF] bg-white p-5">
+              <section className="rounded-2xl border border-[#DCE7DD] bg-white p-5">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                   <h2 className="font-display text-base font-extrabold">
                     Rincian Transaksi Real ({filteredTx.length})
                   </h2>
-                  <div className="flex gap-1.5 text-[11px] font-extrabold">
+                  <div className="flex flex-wrap gap-1.5 text-[11px] font-semibold">
                     {[
                       { id: "all", label: "Semua" },
                       { id: "paid", label: `Lunas (${report.paid_orders})` },
@@ -1658,7 +1658,7 @@ function AdminReportsContent({
               )}
 
               {report.low_stock_items.length > 0 && (
-                <section className="rounded-2xl border-2 border-[#F5DF98] bg-white p-5">
+                <section className="rounded-2xl border border-[#DCE7DD] bg-white p-5">
                   <h2 className="font-display flex items-center gap-2 text-base font-extrabold text-[#92400E]">
                     <AlertTriangle className="h-4 w-4" />
                     Peringatan Bahan Baku Menipis ({report.low_stock_items.length})

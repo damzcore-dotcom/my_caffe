@@ -202,17 +202,17 @@ function AdminInventoryContent({
       title="Kelola Stok Bahan, Pembelian & Opname"
       subtitle="Stok berkurang otomatis dari resep saat ada penjualan. Catat pembelian, bahan terbuang (waste), atau stok opname di sini."
       headerRight={
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
           <Link
             href="/dashboard/recipes"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[#B8DABF] bg-[#E5F3E7] px-3.5 py-2 text-xs font-extrabold text-[#1F3A2B] hover:bg-[#D5ECDA]"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#DCE7DD] bg-[#FDFCF6] px-3.5 py-2 text-xs font-semibold text-[#1F3A2B] transition-colors hover:bg-[#E5F3E7]"
           >
             <BookOpen className="h-3.5 w-3.5 text-[#477A52]" />
             Atur Resep &amp; HPP
           </Link>
           <button
             onClick={() => setAddOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#EE6C4D] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#DC5A3B]"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#5D9668] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#477A52]"
           >
             <Plus className="h-4 w-4" />
             Tambah Bahan Baku
@@ -221,41 +221,48 @@ function AdminInventoryContent({
       }
     >
       {notice && (
-        <div className="mb-5 flex items-center justify-between rounded-xl border border-[#B8DABF] bg-[#E5F3E7] px-4 py-3 text-xs font-bold text-[#1F3A2B]">
+        <div className="mb-5 flex items-center justify-between gap-3 rounded-xl border border-[#B8DABF] bg-[#E5F3E7] px-4 py-3 text-xs font-semibold text-[#1F3A2B]">
           <span>{notice}</span>
-          <button onClick={() => setNotice(null)}>✕</button>
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            aria-label="Tutup notifikasi"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg hover:bg-black/5"
+          >
+            <X className="h-4 w-4" />
+          </button>
         </div>
       )}
 
       {/* Top Inventory KPI Strip */}
       <div className="mb-5 grid gap-3 sm:grid-cols-3">
-        <div className="rounded-2xl border-2 border-[#B8DABF] bg-white p-4 shadow-2xs">
-          <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#5C7265]">
+        <div className="rounded-2xl border border-[#DCE7DD] bg-white p-4">
+          <p className="text-xs font-medium text-[#5C7265]">
             Total Valuasi Stok Gudang
           </p>
-          <p className="font-display tabular-nums mt-1 text-xl font-extrabold text-[#1F3A2B]">
+          <p className="font-display tabular-nums mt-1.5 text-xl font-bold text-[#1F3A2B]">
             {formatRp(totalInventoryValue)}
           </p>
           <p className="mt-0.5 text-[11px] text-[#5C7265]">
             {ingredients.length} bahan baku aktif terlacak
           </p>
         </div>
-        <div className="rounded-2xl border-2 border-[#F3BFC2] bg-white p-4 shadow-2xs">
-          <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#5C7265]">
+        <div className="rounded-2xl border border-[#DCE7DD] bg-white p-4">
+          <p className="text-xs font-medium text-[#5C7265]">
             Bahan Stok Kritis
           </p>
-          <p className="font-display tabular-nums mt-1 text-xl font-extrabold text-[#DC2626]">
+          <p className="font-display tabular-nums mt-1.5 text-xl font-bold text-[#DC2626]">
             {ingredients.filter((i) => i.current_stock <= i.min_threshold).length} Bahan
           </p>
           <p className="mt-0.5 text-[11px] text-[#5C7265]">
             Segera lakukan restok pembelian
           </p>
         </div>
-        <div className="rounded-2xl border-2 border-[#B7D5F0] bg-white p-4 shadow-2xs">
-          <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#5C7265]">
+        <div className="rounded-2xl border border-[#DCE7DD] bg-white p-4">
+          <p className="text-xs font-medium text-[#5C7265]">
             Pemotongan Otomatis Resep
           </p>
-          <p className="font-display tabular-nums mt-1 text-xl font-extrabold text-[#1D4ED8]">
+          <p className="font-display tabular-nums mt-1.5 text-xl font-bold text-[#1F3A2B]">
             {movements.filter((m) => m.movement_type === "sale_deduction").length} Transaksi
           </p>
           <p className="mt-0.5 text-[11px] text-[#5C7265]">
@@ -273,10 +280,10 @@ function AdminInventoryContent({
             return (
               <div
                 key={ing.id}
-                className={`flex flex-wrap items-center justify-between gap-4 rounded-2xl border-2 p-4 shadow-2xs ${
+                className={`flex flex-wrap items-center justify-between gap-4 rounded-2xl border p-4 ${
                   low
-                    ? "border-[#F3BFC2] bg-[#FCE4E4]/60"
-                    : "border-[#B8DABF] bg-white"
+                    ? "border-[#F3BFC2] bg-[#FCE4E4]/35"
+                    : "border-[#DCE7DD] bg-white"
                 }`}
               >
                 <div className="min-w-0 flex-1">
@@ -323,7 +330,7 @@ function AdminInventoryContent({
                   )}
                 </div>
 
-                <div className="grid w-full grid-cols-4 gap-1.5 sm:flex sm:w-auto">
+                <div className="grid w-full grid-cols-2 gap-1.5 sm:flex sm:w-auto">
                   <button
                     onClick={() => openEditIngredient(ing)}
                     title="Edit harga modal & batas minimum"
@@ -460,7 +467,7 @@ function AdminInventoryContent({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F3A2B]/60 p-4 backdrop-blur-xs">
           <form
             onSubmit={handleAddIngredient}
-            className="w-full max-w-md rounded-2xl border-2 border-[#B8DABF] bg-[#FDFCF6] p-6 shadow-2xl"
+            className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-[#DCE7DD] bg-[#FDFCF6] p-5 shadow-2xl sm:p-6"
           >
             <div className="flex items-center justify-between border-b border-[#DCE7DD] pb-3">
               <h3 className="font-display text-xl font-extrabold">Tambah Bahan Baku</h3>
@@ -479,7 +486,7 @@ function AdminInventoryContent({
                   className="mt-1 w-full rounded-xl border border-[#DCE7DD] bg-white px-3 py-2.5"
                 />
               </label>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <label className="block font-bold">
                   Satuan
                   <select
@@ -502,7 +509,7 @@ function AdminInventoryContent({
                   />
                 </label>
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <label className="block font-bold">
                   Stok Awal
                   <input
@@ -533,7 +540,7 @@ function AdminInventoryContent({
               </button>
               <button
                 type="submit"
-                className="rounded-xl bg-[#EE6C4D] px-5 py-2 text-xs font-bold text-white"
+                className="rounded-lg bg-[#5D9668] px-5 py-2 text-xs font-semibold text-white hover:bg-[#477A52]"
               >
                 Simpan Bahan
               </button>
@@ -547,7 +554,7 @@ function AdminInventoryContent({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F3A2B]/60 p-4 backdrop-blur-xs">
           <form
             onSubmit={handleUpdateIngredient}
-            className="w-full max-w-md rounded-2xl border-2 border-[#B8DABF] bg-[#FDFCF6] p-6 shadow-2xl"
+            className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-[#DCE7DD] bg-[#FDFCF6] p-5 shadow-2xl sm:p-6"
           >
             <div className="flex items-center justify-between border-b border-[#DCE7DD] pb-3">
               <h3 className="font-display text-lg font-extrabold">Edit Bahan &amp; Harga Modal</h3>
@@ -565,7 +572,7 @@ function AdminInventoryContent({
                   className="mt-1 w-full rounded-xl border border-[#DCE7DD] bg-white px-3 py-2.5"
                 />
               </label>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <label className="block font-bold">
                   Satuan
                   <select
@@ -632,7 +639,7 @@ function AdminInventoryContent({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F3A2B]/60 p-4 backdrop-blur-xs">
           <form
             onSubmit={handleRecordMovement}
-            className="w-full max-w-md rounded-2xl border-2 border-[#B8DABF] bg-[#FDFCF6] p-6 shadow-2xl"
+            className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-[#DCE7DD] bg-[#FDFCF6] p-5 shadow-2xl sm:p-6"
           >
             <h3 className="font-display text-xl font-extrabold">
               Catat {moveType === "purchase" ? "Pembelian" : moveType === "waste" ? "Bahan Terbuang" : "Stok Opname"}

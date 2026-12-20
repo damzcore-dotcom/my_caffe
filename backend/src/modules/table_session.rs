@@ -14,7 +14,7 @@ use crate::models::{
 };
 use crate::modules::auth::{
     check_rate_limit, clear_failed_attempts, ensure_roles, ensure_tenant_access,
-    record_failed_attempt, verify_secret, Claims,
+    record_failed_attempt, verify_secret, Claims, OptionalClaims,
 };
 use crate::modules::payment::compute_qris_mdr;
 use crate::state::{AppState, DataStore};
@@ -325,7 +325,12 @@ pub async fn get_public_table_session(
         .table_sessions
         .iter()
         .find(|s| s.table_id == table.id && s.status == "active")
-        .cloned();
+        .cloned()
+        .map(|mut s| {
+            // Security: NEVER expose 4-digit table session PIN on unauthenticated public endpoint!
+            s.session_pin = String::new();
+            s
+        });
 
     let orders: Vec<Order> = match &active_session {
         Some(sess) => store
@@ -846,6 +851,8 @@ pub async fn settle_table_session(
                 amount: ord_total,
                 mdr_fee: 0,
                 status: PaymentStatus::Paid,
+                settled_order_ids: vec![ord_id],
+                dp_credit_applied: 0,
                 paid_at: Some(now),
                 created_at: now,
             };
@@ -964,6 +971,8 @@ pub async fn settle_table_session(
         amount: net_payable,
         mdr_fee,
         status: PaymentStatus::Pending,
+        settled_order_ids: settled_order_ids.clone(),
+        dp_credit_applied,
         paid_at: None,
         created_at: now,
     };
@@ -1057,8 +1066,9 @@ pub struct SaveBranchFloorLayoutRequest {
     pub landmarks: Vec<SaveLayoutLandmarkInput>,
 }
 
-/// GET /branches/{branch_id}/floor-layout — Full floor map (floors, tables, landmarks) for Admin Editor & POS Map View
+/// GET /branches/{branch_id}/floor-layout — Full floor map; sensitive live_summaries only returned to authenticated staff!
 pub async fn get_branch_floor_layout(
+    OptionalClaims(maybe_claims): OptionalClaims,
     Path(branch_id): Path<Uuid>,
     State(state): State<AppState>,
 ) -> AppResult<Json<BranchFloorLayoutResponse>> {
@@ -1093,7 +1103,11 @@ pub async fn get_branch_floor_layout(
         floors.push("Area Utama".to_string());
     }
 
-    let live_summaries = build_live_summaries(&store, &tables);
+    let live_summaries = if maybe_claims.is_some() {
+        build_live_summaries(&store, &tables)
+    } else {
+        Vec::new()
+    };
 
     Ok(Json(BranchFloorLayoutResponse {
         branch_id,
@@ -1104,12 +1118,14 @@ pub async fn get_branch_floor_layout(
     }))
 }
 
-/// POST /admin/branches/{branch_id}/tables — Create a new table on the floor map
+/// POST /admin/branches/{branch_id}/tables — Create a new table on the floor map (Owner/Manager JWT required)
 pub async fn create_branch_table(
+    claims: Claims,
     Path(branch_id): Path<Uuid>,
     State(state): State<AppState>,
     Json(payload): Json<CreateTableRequest>,
 ) -> AppResult<Json<CafeTable>> {
+    ensure_roles(&claims, &[RoleCode::Owner, RoleCode::BranchManager])?;
     let code = payload.code.trim().to_uppercase();
     let label = payload.label.trim().to_string();
     let floor = payload.floor.trim().to_string();
@@ -1127,6 +1143,7 @@ pub async fn create_branch_table(
         .find(|b| b.id == branch_id)
         .cloned()
         .ok_or_else(|| AppError::NotFound("Cabang tidak ditemukan".into()))?;
+    ensure_tenant_access(&claims, branch.tenant_id)?;
 
     if store
         .tables
@@ -1174,12 +1191,14 @@ pub async fn create_branch_table(
     Ok(Json(table))
 }
 
-/// PATCH /admin/branches/{branch_id}/tables/{table_id} — Update table metadata/layout
+/// PATCH /admin/branches/{branch_id}/tables/{table_id} — Update table metadata/layout (Owner/Manager JWT required)
 pub async fn update_branch_table(
+    claims: Claims,
     Path((branch_id, table_id)): Path<(Uuid, Uuid)>,
     State(state): State<AppState>,
     Json(payload): Json<UpdateTableRequest>,
 ) -> AppResult<Json<CafeTable>> {
+    ensure_roles(&claims, &[RoleCode::Owner, RoleCode::BranchManager])?;
     let mut store = state.store.write().await;
 
     let idx = store
@@ -1187,6 +1206,7 @@ pub async fn update_branch_table(
         .iter()
         .position(|t| t.id == table_id && t.branch_id == branch_id)
         .ok_or_else(|| AppError::NotFound("Meja tidak ditemukan".into()))?;
+    ensure_tenant_access(&claims, store.tables[idx].tenant_id)?;
 
     if let Some(ref c) = payload.code {
         let code = c.trim().to_uppercase();
@@ -1250,11 +1270,13 @@ pub async fn update_branch_table(
     Ok(Json(updated))
 }
 
-/// DELETE /admin/branches/{branch_id}/tables/{table_id} — Delete an idle table from floor layout
+/// DELETE /admin/branches/{branch_id}/tables/{table_id} — Delete an idle table (Owner/Manager JWT required)
 pub async fn delete_branch_table(
+    claims: Claims,
     Path((branch_id, table_id)): Path<(Uuid, Uuid)>,
     State(state): State<AppState>,
 ) -> AppResult<Json<serde_json::Value>> {
+    ensure_roles(&claims, &[RoleCode::Owner, RoleCode::BranchManager])?;
     let mut store = state.store.write().await;
 
     let idx = store
@@ -1262,6 +1284,7 @@ pub async fn delete_branch_table(
         .iter()
         .position(|t| t.id == table_id && t.branch_id == branch_id)
         .ok_or_else(|| AppError::NotFound("Meja tidak ditemukan".into()))?;
+    ensure_tenant_access(&claims, store.tables[idx].tenant_id)?;
 
     if store.tables[idx].status == TableStatus::Occupied {
         return Err(AppError::Conflict(
@@ -1290,13 +1313,22 @@ pub async fn delete_branch_table(
     })))
 }
 
-/// PUT /admin/branches/{branch_id}/floor-layout — Batch save entire floor plan (positions, sizes, rotations, landmarks)
+/// PUT /admin/branches/{branch_id}/floor-layout — Batch save entire floor plan (Owner/Manager JWT required)
 pub async fn save_branch_floor_layout(
+    claims: Claims,
     Path(branch_id): Path<Uuid>,
     State(state): State<AppState>,
     Json(payload): Json<SaveBranchFloorLayoutRequest>,
 ) -> AppResult<Json<BranchFloorLayoutResponse>> {
+    ensure_roles(&claims, &[RoleCode::Owner, RoleCode::BranchManager])?;
     let mut store = state.store.write().await;
+    let branch_tenant = store
+        .branches
+        .iter()
+        .find(|b| b.id == branch_id)
+        .map(|b| b.tenant_id)
+        .ok_or_else(|| AppError::NotFound("Cabang tidak ditemukan".into()))?;
+    ensure_tenant_access(&claims, branch_tenant)?;
 
     for patch in &payload.tables {
         if let Some(tbl) = store

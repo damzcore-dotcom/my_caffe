@@ -94,8 +94,41 @@ pub async fn create_qris_payment(
     if store.orders[order_idx].payment_status == PaymentStatus::Paid {
         return Err(AppError::Conflict("Pesanan ini sudah lunas".into()));
     }
+    if matches!(
+        store.orders[order_idx].status,
+        crate::models::OrderStatus::Cancelled | crate::models::OrderStatus::Refunded
+    ) {
+        return Err(AppError::BadRequest(
+            "Pesanan yang sudah dibatalkan/void tidak dapat dibayar".into(),
+        ));
+    }
 
-    // Apply active table session DP credit ONLY if authorized staff requested it
+    let order_tenant_id = store.orders[order_idx].tenant_id;
+    if let Some(pg) = store
+        .payment_settings
+        .iter()
+        .find(|s| s.tenant_id == order_tenant_id)
+    {
+        if !pg.qris_enabled {
+            return Err(AppError::BadRequest(
+                "Pembayaran QRIS sedang dinonaktifkan oleh Owner".into(),
+            ));
+        }
+    }
+
+    // Expire any prior pending QRIS payment for the same order to prevent double-settlement
+    let target_order_id = store.orders[order_idx].id;
+    for prev in store.payments.iter_mut() {
+        if prev.order_id == target_order_id
+            && prev.method == PaymentMethod::Qris
+            && prev.status == PaymentStatus::Pending
+        {
+            prev.status = PaymentStatus::Expired;
+        }
+    }
+
+    // Preview active table session DP credit ONLY if authorized staff requested it.
+    // Do NOT deduct sess.dp_credit until the payment is actually settled (avoids losing DP if QRIS expires!).
     let mut dp_applied: i64 = 0;
     let cur_order_total = store.orders[order_idx].grand_total;
     if payload.apply_dp_credit.unwrap_or(false) {
@@ -106,30 +139,39 @@ pub async fn create_qris_payment(
             claims,
             &[RoleCode::Cashier, RoleCode::BranchManager, RoleCode::Owner],
         )?;
-        ensure_tenant_access(claims, store.orders[order_idx].tenant_id)?;
+        ensure_tenant_access(claims, order_tenant_id)?;
+        if let Some(sess_id) = store.orders[order_idx].table_session_id {
+            if let Some(sess) = store
+                .table_sessions
+                .iter()
+                .find(|s| s.id == sess_id && s.status == "active")
+            {
+                dp_applied = sess.dp_credit.min(cur_order_total).max(0);
+            }
+        }
+    }
+
+    let payable = (cur_order_total - dp_applied).max(0);
+
+    // Only apply DP immediately when payable == 0 (settled instantly via DP without pending QRIS)
+    if payable == 0 && dp_applied > 0 {
         if let Some(sess_id) = store.orders[order_idx].table_session_id {
             if let Some(sess) = store
                 .table_sessions
                 .iter_mut()
                 .find(|s| s.id == sess_id && s.status == "active")
             {
-                dp_applied = sess.dp_credit.min(cur_order_total).max(0);
-                if dp_applied > 0 {
-                    sess.dp_credit -= dp_applied;
-                }
+                sess.dp_credit = (sess.dp_credit - dp_applied).max(0);
             }
-            if dp_applied > 0 {
-                store.orders[order_idx].discount_amount += dp_applied;
-                store.orders[order_idx].grand_total -= dp_applied;
-                if store.orders[order_idx].promo_code.is_none() {
-                    store.orders[order_idx].promo_code = Some("DP-RESERVASI".into());
-                }
-            }
+        }
+        store.orders[order_idx].discount_amount += dp_applied;
+        store.orders[order_idx].grand_total = 0;
+        if store.orders[order_idx].promo_code.is_none() {
+            store.orders[order_idx].promo_code = Some("DP-RESERVASI".into());
         }
     }
 
     let order = store.orders[order_idx].clone();
-    let payable = order.grand_total.max(0);
 
     let tier = store
         .tenants
@@ -166,6 +208,8 @@ pub async fn create_qris_payment(
         } else {
             PaymentStatus::Pending
         },
+        settled_order_ids: vec![order.id],
+        dp_credit_applied: dp_applied,
         paid_at: if payable == 0 { Some(Utc::now()) } else { None },
         created_at: Utc::now(),
     };
@@ -201,6 +245,26 @@ pub async fn create_cash_payment(
 
     if store.orders[order_idx].payment_status == PaymentStatus::Paid {
         return Err(AppError::Conflict("Pesanan sudah lunas".into()));
+    }
+    if matches!(
+        store.orders[order_idx].status,
+        crate::models::OrderStatus::Cancelled | crate::models::OrderStatus::Refunded
+    ) {
+        return Err(AppError::BadRequest(
+            "Pesanan yang sudah dibatalkan/void tidak dapat dibayar".into(),
+        ));
+    }
+    let cash_tenant_id = store.orders[order_idx].tenant_id;
+    if let Some(pg) = store
+        .payment_settings
+        .iter()
+        .find(|s| s.tenant_id == cash_tenant_id)
+    {
+        if !pg.cash_enabled {
+            return Err(AppError::BadRequest(
+                "Pembayaran tunai sedang dinonaktifkan oleh Owner".into(),
+            ));
+        }
     }
 
     let mut dp_credit_applied: i64 = 0;
@@ -271,6 +335,8 @@ pub async fn create_cash_payment(
         amount: net_payable,
         mdr_fee: 0,
         status: PaymentStatus::Paid,
+        settled_order_ids: vec![order.id],
+        dp_credit_applied,
         paid_at: Some(now),
         created_at: now,
     };
@@ -337,6 +403,13 @@ pub async fn handle_payment_webhook(
         })));
     }
 
+    // Strict state transition guard: only Pending payments may transition
+    if store.payments[pay_idx].status != PaymentStatus::Pending {
+        return Err(AppError::Conflict(
+            "Transaksi QRIS ini sudah kedaluwarsa atau gagal dan tidak dapat diproses ulang".into(),
+        ));
+    }
+
     if payload.amount != store.payments[pay_idx].amount {
         return Err(AppError::BadRequest(
             "Nominal webhook tidak sesuai nominal transaksi".into(),
@@ -344,11 +417,43 @@ pub async fn handle_payment_webhook(
     }
 
     let now = Utc::now();
-    let new_status = match payload.status.as_str() {
+    let new_status = match payload.status.to_lowercase().as_str() {
         "paid" | "settlement" => PaymentStatus::Paid,
-        "expired" => PaymentStatus::Expired,
+        "expired" | "expire" => PaymentStatus::Expired,
+        "pending" => {
+            return Ok(Json(serde_json::json!({
+                "ok": true,
+                "idempotent_duplicate": false,
+                "status": "pending"
+            })));
+        }
         _ => PaymentStatus::Failed,
     };
+
+    if new_status == PaymentStatus::Paid {
+        // Guard against settling a cancelled/refunded or already-paid order
+        if let Some(ord) = store
+            .orders
+            .iter()
+            .find(|o| o.id == store.payments[pay_idx].order_id)
+        {
+            if matches!(
+                ord.status,
+                crate::models::OrderStatus::Cancelled | crate::models::OrderStatus::Refunded
+            ) {
+                return Err(AppError::Conflict(
+                    "Pesanan sudah dibatalkan/void sehingga pembayaran ditolak".into(),
+                ));
+            }
+            if !store.payments[pay_idx].external_ref.starts_with("QRIS-TAB-")
+                && ord.payment_status == PaymentStatus::Paid
+            {
+                return Err(AppError::Conflict(
+                    "Pesanan ini sudah lunas melalui metode pembayaran lain".into(),
+                ));
+            }
+        }
+    }
 
     store.payments[pay_idx].status = new_status.clone();
     if new_status == PaymentStatus::Paid {
@@ -359,31 +464,60 @@ pub async fn handle_payment_webhook(
 
     if new_status == PaymentStatus::Paid {
         if payment.external_ref.starts_with("QRIS-TAB-") {
-            // Combined Open Bill settlement: mark all unpaid non-void orders in the same table session as Paid
+            // Combined Open Bill settlement: mark ONLY the exact snapshotted settled_order_ids as Paid
+            // so orders added AFTER QRIS generation are never marked paid for free!
             let target_session_id = store
                 .orders
                 .iter()
                 .find(|o| o.id == payment.order_id)
                 .and_then(|o| o.table_session_id);
 
-            if let Some(sess_id) = target_session_id {
-                for ord in store.orders.iter_mut() {
-                    if ord.table_session_id == Some(sess_id)
-                        && ord.status != crate::models::OrderStatus::Cancelled
-                        && ord.status != crate::models::OrderStatus::Refunded
-                        && ord.payment_status != PaymentStatus::Paid
-                    {
-                        ord.payment_status = PaymentStatus::Paid;
-                        ord.updated_at = now;
-                    }
+            let has_snapshot = !payment.settled_order_ids.is_empty();
+            for ord in store.orders.iter_mut() {
+                let is_target = if has_snapshot {
+                    payment.settled_order_ids.contains(&ord.id)
+                } else {
+                    target_session_id.is_some() && ord.table_session_id == target_session_id
+                };
+                if is_target
+                    && ord.status != crate::models::OrderStatus::Cancelled
+                    && ord.status != crate::models::OrderStatus::Refunded
+                    && ord.payment_status != PaymentStatus::Paid
+                {
+                    ord.payment_status = PaymentStatus::Paid;
+                    ord.updated_at = now;
                 }
+            }
+
+            if let Some(sess_id) = target_session_id {
                 if let Some(sess) = store.table_sessions.iter_mut().find(|s| s.id == sess_id) {
-                    sess.dp_credit = 0;
+                    if payment.dp_credit_applied > 0 {
+                        sess.dp_credit = (sess.dp_credit - payment.dp_credit_applied).max(0);
+                    }
                 }
             }
         } else if let Some(order) = store.orders.iter_mut().find(|o| o.id == payment.order_id) {
+            let sess_id = order.table_session_id;
+            if payment.dp_credit_applied > 0 {
+                order.discount_amount += payment.dp_credit_applied;
+                order.grand_total = (order.grand_total - payment.dp_credit_applied).max(0);
+                if order.promo_code.is_none() {
+                    order.promo_code = Some("DP-RESERVASI".into());
+                }
+            }
             order.payment_status = PaymentStatus::Paid;
             order.updated_at = now;
+            if payment.dp_credit_applied > 0 {
+                if let Some(sid) = sess_id {
+                    if let Some(sess) = store
+                        .table_sessions
+                        .iter_mut()
+                        .find(|s| s.id == sid && s.status == "active")
+                    {
+                        sess.dp_credit = (sess.dp_credit - payment.dp_credit_applied).max(0);
+                    }
+                }
+            }
         }
     }
     drop(store);
@@ -422,6 +556,10 @@ pub async fn simulate_qris_paid(
         .ok_or_else(|| AppError::BadRequest("external_ref wajib diisi".into()))?
         .to_string();
 
+    let app_env_prod = std::env::var("APP_ENV")
+        .map(|v| v.eq_ignore_ascii_case("production"))
+        .unwrap_or(false);
+
     let (amount, is_production) = {
         let store = state.store.read().await;
         let pay = store
@@ -429,12 +567,14 @@ pub async fn simulate_qris_paid(
             .iter()
             .find(|p| p.external_ref == external_ref)
             .ok_or_else(|| AppError::NotFound("Transaksi QRIS tidak ditemukan".into()))?;
-        let prod = store
-            .payment_settings
-            .iter()
-            .find(|s| s.tenant_id == pay.tenant_id)
-            .map(|s| s.environment.eq_ignore_ascii_case("production"))
-            .unwrap_or(false);
+        // Fail-closed: if payment settings are missing, assume production and block simulation!
+        let prod = app_env_prod
+            || store
+                .payment_settings
+                .iter()
+                .find(|s| s.tenant_id == pay.tenant_id)
+                .map(|s| s.environment.eq_ignore_ascii_case("production"))
+                .unwrap_or(true);
         (pay.amount, prod)
     };
 

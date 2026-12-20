@@ -291,34 +291,34 @@ function DisplayBoardContent({ onLogout }: { onLogout: () => void }) {
     displayMode === "video_and_menu" && hasActiveVideos && currentVideo !== null;
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-[#13261C] text-[#FDFCF6]">
+    <div className="flex min-h-screen flex-col overflow-x-clip bg-[#13261C] text-[#FDFCF6] lg:h-screen lg:overflow-hidden">
       {/* Broadcast-Grade Clean TV Header */}
-      <header className="shrink-0 border-b border-white/10 bg-[#1F3A2B] px-5 py-2.5 shadow-md">
-        <div className="mx-auto flex max-w-[1840px] items-center justify-between gap-3">
-          <div className="flex items-center gap-3.5">
+      <header className="shrink-0 border-b border-white/10 bg-[#1F3A2B] px-4 py-2.5 shadow-md sm:px-5">
+        <div className="mx-auto flex max-w-[1840px] flex-wrap items-center justify-between gap-2.5">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
             <CafeBrandLogo
               logoUrl={brand.logo_url}
               cafeName={brand.name || brandName}
               size="md"
               variant="matcha"
             />
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="font-display text-xl font-extrabold tracking-tight text-white sm:text-2xl">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="font-display truncate text-lg font-extrabold tracking-tight text-white sm:text-2xl">
                   {brand.name || brandName}
                 </h1>
-                <span className="inline-flex items-center gap-1 rounded-full bg-[#FEF5D4] px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#1F3A2B]">
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#FEF5D4] px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#1F3A2B]">
                   <Sparkles className="h-3 w-3 text-[#D97706]" />
                   Menu Display
                 </span>
               </div>
-              <p className="text-[11px] font-semibold text-white/75">
+              <p className="truncate text-[11px] font-semibold text-white/75">
                 {brandSubtitle} • {taxCaption}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <div className="tabular-nums inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-black/25 px-3.5 py-2 text-sm font-extrabold text-[#FEF5D4]">
               <Clock className="h-4 w-4 text-[#EE6C4D]" />
               {nowClock || "--:--"} WIB

@@ -52,7 +52,7 @@ export function QrisModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F3A2B]/60 p-4 backdrop-blur-xs">
-      <div className="w-full max-w-md rounded-2xl border-2 border-[#B8DABF] bg-[#FDFCF6] p-6 shadow-2xl">
+      <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-[#DCE7DD] bg-[#FDFCF6] p-5 shadow-2xl sm:p-6">
         <div className="flex items-start justify-between border-b border-[#DCE7DD] pb-4">
           <div>
             <span className="inline-block rounded-full bg-[#E5F3E7] px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[#477A52]">

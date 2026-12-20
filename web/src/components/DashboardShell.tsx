@@ -7,7 +7,6 @@ import {
   BarChart3,
   BookOpen,
   ChefHat,
-  Coffee,
   CreditCard,
   Fingerprint,
   IdCard,
@@ -23,7 +22,6 @@ import {
   Receipt,
   Settings,
   Smartphone,
-  Sparkles,
   Users,
   UtensilsCrossed,
   X,
@@ -46,6 +44,7 @@ const NAV_GROUPS: Array<{
   items: Array<{
     href: string;
     label: string;
+    shortLabel?: string;
     icon: typeof LayoutDashboard;
     moduleKey?: keyof import("@/lib/types").EnabledModules;
   }>;
@@ -53,44 +52,42 @@ const NAV_GROUPS: Array<{
   {
     group: "Utama",
     items: [
-      { href: "/dashboard", label: "Ringkasan Owner", icon: LayoutDashboard },
-      { href: "/dashboard/reports", label: "Laporan Keuangan (P&L)", icon: BarChart3 },
-      { href: "/dashboard/employees", label: "Karyawan, Absen & Gaji", icon: IdCard, moduleKey: "hr_payroll" },
-      { href: "/dashboard/tables", label: "Denah & Layout Meja", icon: MapPin },
+      { href: "/dashboard", label: "Ringkasan", shortLabel: "Ringkasan", icon: LayoutDashboard },
+      { href: "/dashboard/reports", label: "Laporan Keuangan", shortLabel: "Laporan", icon: BarChart3 },
+      { href: "/dashboard/employees", label: "Karyawan & Gaji", shortLabel: "Karyawan", icon: IdCard, moduleKey: "hr_payroll" },
+      { href: "/dashboard/tables", label: "Denah Meja", shortLabel: "Meja", icon: MapPin },
     ],
   },
   {
     group: "Katalog & Konten",
     items: [
-      { href: "/dashboard/landing", label: "Tampilan Landing Page", icon: Palette },
-      { href: "/dashboard/facilities", label: "Fasilitas & Karaoke", icon: Mic, moduleKey: "facilities" },
-      { href: "/dashboard/events", label: "Event & Live Music", icon: Music, moduleKey: "events" },
-      { href: "/dashboard/menus", label: "Kelola Menu & Harga", icon: UtensilsCrossed },
-      { href: "/dashboard/recipes", label: "Resep & HPP (BOM)", icon: BookOpen, moduleKey: "recipes_bom" },
-      { href: "/dashboard/inventory", label: "Kelola Stok Bahan", icon: Package },
+      { href: "/dashboard/menus", label: "Menu & Harga", shortLabel: "Menu", icon: UtensilsCrossed },
+      { href: "/dashboard/recipes", label: "Resep & HPP", shortLabel: "Resep", icon: BookOpen, moduleKey: "recipes_bom" },
+      { href: "/dashboard/inventory", label: "Stok Bahan", shortLabel: "Stok", icon: Package },
+      { href: "/dashboard/landing", label: "Landing Page", shortLabel: "Landing", icon: Palette },
+      { href: "/dashboard/facilities", label: "Fasilitas & Karaoke", shortLabel: "Fasilitas", icon: Mic, moduleKey: "facilities" },
+      { href: "/dashboard/events", label: "Event & Acara", shortLabel: "Event", icon: Music, moduleKey: "events" },
     ],
   },
   {
     group: "Konfigurasi",
     items: [
-      { href: "/dashboard/users", label: "Pengaturan User & Staf", icon: Users },
-      { href: "/dashboard/devices", label: "Kunci Perangkat POS/KDS", icon: Smartphone },
-      { href: "/dashboard/receipt", label: "Tampilan Struk", icon: Receipt },
-      { href: "/dashboard/settings", label: "Pengaturan & Payment", icon: Settings },
+      { href: "/dashboard/users", label: "User & Staf", shortLabel: "User", icon: Users },
+      { href: "/dashboard/devices", label: "Perangkat POS/KDS", shortLabel: "Perangkat", icon: Smartphone },
+      { href: "/dashboard/receipt", label: "Format Struk", shortLabel: "Struk", icon: Receipt },
+      { href: "/dashboard/settings", label: "Pengaturan", shortLabel: "Pengaturan", icon: Settings },
     ],
   },
   {
     group: "Operasional Live",
     items: [
-      { href: "/pos", label: "Layar Kasir (POS)", icon: CreditCard },
-      { href: "/kds", label: "Layar Dapur (KDS)", icon: ChefHat },
-      { href: "/display", label: "Display Menu TV", icon: Monitor, moduleKey: "display_tv" },
-      { href: "/attendance", label: "Portal Absen & Slip Gaji", icon: Fingerprint, moduleKey: "hr_payroll" },
+      { href: "/pos", label: "Kasir (POS)", shortLabel: "POS", icon: CreditCard },
+      { href: "/kds", label: "Dapur (KDS)", shortLabel: "KDS", icon: ChefHat },
+      { href: "/display", label: "Display TV", shortLabel: "TV", icon: Monitor, moduleKey: "display_tv" },
+      { href: "/attendance", label: "Portal Absensi", shortLabel: "Absen", icon: Fingerprint, moduleKey: "hr_payroll" },
     ],
   },
 ];
-
-const ALL_NAV_ITEMS = NAV_GROUPS.flatMap((g) => g.items);
 
 export function DashboardShell({
   session,
@@ -114,67 +111,78 @@ export function DashboardShell({
     ),
   })).filter((g) => g.items.length > 0);
 
+  const visibleMobileQuickNav = visibleNavGroups
+    .filter((g) => g.group !== "Operasional Live")
+    .flatMap((g) => g.items);
+
+  const initials = session.user.full_name
+    .split(" ")
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0])
+    .join("")
+    .toUpperCase() || "OW";
+
   return (
     <div className="flex min-h-screen overflow-x-clip bg-[#F8FAF6] text-[#1F3A2B]">
-      {/* Desktop Vibrant Matcha Sidebar */}
-      <aside className="sticky top-0 hidden h-screen w-[268px] shrink-0 flex-col border-r border-[#CBE2CF] bg-gradient-to-b from-[#E8F5EA] via-[#E5F3E7] to-[#DCEEE0] lg:flex">
-        {/* Brand Header */}
-        <div className="relative overflow-hidden border-b border-[#477A52]/20 bg-gradient-to-br from-[#477A52] via-[#5D9668] to-[#52895D] px-5 py-4 text-white shadow-sm">
-          <div className="pointer-events-none absolute -right-6 -top-6 h-20 w-20 rounded-full bg-white/10 blur-xl" />
-          <div className="relative flex items-center gap-3">
-            <CafeBrandLogo
-              logoUrl={brand.logo_url}
-              cafeName={brand.name}
-              size="md"
-              variant="light"
-            />
-            <div className="min-w-0">
-              <p className="font-display truncate text-base font-extrabold leading-tight tracking-tight">
-                {brand.name}
-              </p>
-              <p className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#E5F3E7]">
-                <Sparkles className="h-3 w-3 text-[#FEF5D4]" />
-                CMS • Caffe Management System
-              </p>
-            </div>
+      {/* Desktop Editorial Minimalist Sidebar (Option A — Theme Harmonized) */}
+      <aside className="sticky top-0 hidden h-screen w-[252px] shrink-0 flex-col border-r border-[#DCE7DD] bg-white lg:flex">
+        {/* Brand Identity Header */}
+        <div className="flex h-16 shrink-0 items-center gap-3 border-b border-[#DCE7DD] px-4">
+          <CafeBrandLogo
+            logoUrl={brand.logo_url}
+            cafeName={brand.name}
+            size="sm"
+            variant="matcha"
+          />
+          <div className="min-w-0 flex-1">
+            <p className="font-display truncate text-sm font-bold tracking-tight text-[#1F3A2B]">
+              {brand.name}
+            </p>
+            <p className="truncate text-[11px] font-medium text-[#5C7265]">
+              CMS Manajemen Kafe
+            </p>
           </div>
         </div>
 
         {/* Grouped Navigation */}
-        <nav className="flex-1 space-y-4 overflow-y-auto px-3 py-4">
+        <nav
+          aria-label="Navigasi Manajemen"
+          className="flex-1 space-y-5 overflow-y-auto px-3 py-4"
+        >
           {visibleNavGroups.map((section) => (
             <div key={section.group}>
-              <p className="mb-1.5 px-3 text-[10px] font-extrabold uppercase tracking-widest text-[#477A52]/80">
+              <p className="mb-1.5 px-2.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#5C7265]/70">
                 {section.group}
               </p>
-              <div className="space-y-1 text-[13px] font-bold">
+              <div className="space-y-0.5">
                 {section.items.map(({ href, label, icon: Icon }) => {
                   const active = isActive(href);
                   return (
                     <Link
                       key={href}
                       href={href}
-                      className={`group flex items-center justify-between rounded-xl px-3 py-2.5 transition-all ${
+                      className={`group relative flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] transition-colors ${
                         active
-                          ? "bg-[#5D9668] text-white shadow-sm shadow-[#5D9668]/30"
-                          : "text-[#1F3A2B] hover:bg-white/80 hover:shadow-2xs"
+                          ? "bg-[#E5F3E7] font-semibold text-[#1F3A2B]"
+                          : "font-medium text-[#5C7265] hover:bg-[#FDFCF6] hover:text-[#1F3A2B]"
                       }`}
                     >
-                      <span className="flex items-center gap-2.5">
-                        <span
-                          className={`flex h-7 w-7 items-center justify-center rounded-lg transition ${
-                            active
-                              ? "bg-white/20 text-white"
-                              : "bg-white/75 text-[#477A52] group-hover:bg-[#E5F3E7]"
-                          }`}
-                        >
-                          <Icon className="h-4 w-4" />
-                        </span>
-                        <span className="truncate">{label}</span>
-                      </span>
                       {active && (
-                        <span className="h-2 w-2 shrink-0 rounded-full bg-[#FEF5D4]" />
+                        <span
+                          aria-hidden="true"
+                          className="absolute bottom-1.5 left-0 top-1.5 w-[3px] rounded-r-full bg-[#5D9668]"
+                        />
                       )}
+                      <Icon
+                        className={`h-4 w-4 shrink-0 transition-colors ${
+                          active
+                            ? "text-[#477A52]"
+                            : "text-[#5C7265] group-hover:text-[#1F3A2B]"
+                        }`}
+                        strokeWidth={active ? 2 : 1.75}
+                      />
+                      <span className="truncate">{label}</span>
                     </Link>
                   );
                 })}
@@ -183,68 +191,75 @@ export function DashboardShell({
           ))}
         </nav>
 
-        {/* Bottom Profile & Logout Card */}
-        <div className="space-y-2.5 border-t border-[#CBE2CF] bg-white/45 p-3.5 backdrop-blur-xs">
-          <div className="flex items-center gap-3 rounded-2xl border border-[#CBE2CF] bg-white p-2.5 shadow-2xs">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#EE6C4D] to-[#DC5A3B] text-xs font-extrabold text-white shadow-xs">
-              {session.user.full_name.slice(0, 2).toUpperCase()}
+        {/* Compact Account Footer */}
+        <div className="shrink-0 border-t border-[#DCE7DD] p-3">
+          <div className="flex items-center gap-2.5 rounded-xl px-2 py-1.5">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#DCE7DD] bg-[#E5F3E7] text-[11px] font-bold text-[#477A52]">
+              {initials}
             </div>
             <div className="min-w-0 flex-1">
-              <p className="truncate text-xs font-extrabold text-[#1F3A2B]">
+              <p className="truncate text-xs font-semibold text-[#1F3A2B]">
                 {session.user.full_name}
               </p>
-              <p className="truncate text-[10px] font-bold text-[#5D9668]">
+              <p className="truncate text-[11px] text-[#5C7265]">
                 {getRoleLabel(session.user.role)}
               </p>
             </div>
+            <button
+              type="button"
+              onClick={onLogout}
+              title="Keluar Akun"
+              aria-label="Keluar Akun"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#5C7265] transition-colors hover:bg-[#FCE4E4] hover:text-[#DC2626]"
+            >
+              <LogOut className="h-4 w-4" strokeWidth={1.75} />
+            </button>
           </div>
-          <button
-            onClick={onLogout}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[#F3BFC2] bg-[#FCE4E4] py-2 text-xs font-extrabold text-[#DC2626] transition hover:bg-[#DC2626] hover:text-white"
-          >
-            <LogOut className="h-3.5 w-3.5" />
-            Keluar Akun
-          </button>
         </div>
       </aside>
 
-      {/* Mobile Full Admin Slide-Over Drawer */}
+      {/* Mobile Slide-Over Navigation Drawer */}
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
           <div
             onClick={() => setMobileMenuOpen(false)}
-            className="fixed inset-0 bg-[#1F3A2B]/65 backdrop-blur-xs"
+            className="fixed inset-0 bg-[#1F3A2B]/60 backdrop-blur-xs"
           />
-          <aside className="relative z-10 flex h-full w-72 max-w-[85vw] flex-col bg-[#E8F5EA] shadow-2xl">
-            <div className="flex items-center justify-between bg-gradient-to-r from-[#477A52] to-[#5D9668] px-4 py-4 text-white">
-              <div className="flex items-center gap-2.5">
+          <aside className="relative z-10 flex h-full w-[280px] max-w-[85vw] flex-col border-r border-[#DCE7DD] bg-white shadow-xl">
+            <div className="flex h-16 shrink-0 items-center justify-between border-b border-[#DCE7DD] px-4">
+              <div className="flex min-w-0 items-center gap-2.5">
                 <CafeBrandLogo
                   logoUrl={brand.logo_url}
                   cafeName={brand.name}
                   size="sm"
-                  variant="light"
+                  variant="matcha"
                 />
                 <div className="min-w-0">
-                  <p className="font-display truncate text-sm font-extrabold">{brand.name}</p>
-                  <p className="truncate text-[11px] text-[#E5F3E7]">{session.user.full_name}</p>
+                  <p className="font-display truncate text-sm font-bold text-[#1F3A2B]">
+                    {brand.name}
+                  </p>
+                  <p className="truncate text-[11px] text-[#5C7265]">
+                    {session.user.full_name}
+                  </p>
                 </div>
               </div>
               <button
+                type="button"
                 onClick={() => setMobileMenuOpen(false)}
                 aria-label="Tutup Menu"
-                className="rounded-lg bg-white/20 p-1.5 text-white"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#DCE7DD] text-[#5C7265] transition-colors hover:bg-[#FDFCF6] hover:text-[#1F3A2B]"
               >
-                <X className="h-5 w-5" />
+                <X className="h-4 w-4" />
               </button>
             </div>
 
-            <nav className="flex-1 space-y-4 overflow-y-auto p-3">
+            <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
               {visibleNavGroups.map((section) => (
                 <div key={section.group}>
-                  <p className="mb-1 px-2.5 text-[10px] font-extrabold uppercase tracking-widest text-[#477A52]/80">
+                  <p className="mb-1.5 px-2.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#5C7265]/70">
                     {section.group}
                   </p>
-                  <div className="space-y-1 text-sm font-bold">
+                  <div className="space-y-0.5">
                     {section.items.map(({ href, label, icon: Icon }) => {
                       const active = isActive(href);
                       return (
@@ -252,16 +267,25 @@ export function DashboardShell({
                           key={href}
                           href={href}
                           onClick={() => setMobileMenuOpen(false)}
-                          className={`flex items-center gap-3 rounded-xl px-3 py-2.5 transition ${
+                          className={`relative flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-colors ${
                             active
-                              ? "bg-[#5D9668] text-white shadow-xs"
-                              : "text-[#1F3A2B] hover:bg-white/80"
+                              ? "bg-[#E5F3E7] font-semibold text-[#1F3A2B]"
+                              : "font-medium text-[#5C7265] hover:bg-[#FDFCF6] hover:text-[#1F3A2B]"
                           }`}
                         >
+                          {active && (
+                            <span
+                              aria-hidden="true"
+                              className="absolute bottom-2 left-0 top-2 w-[3px] rounded-r-full bg-[#5D9668]"
+                            />
+                          )}
                           <Icon
-                            className={`h-4 w-4 ${active ? "text-white" : "text-[#477A52]"}`}
+                            className={`h-4 w-4 shrink-0 ${
+                              active ? "text-[#477A52]" : "text-[#5C7265]"
+                            }`}
+                            strokeWidth={active ? 2 : 1.75}
                           />
-                          <span>{label}</span>
+                          <span className="truncate">{label}</span>
                         </Link>
                       );
                     })}
@@ -270,13 +294,14 @@ export function DashboardShell({
               ))}
             </nav>
 
-            <div className="border-t border-[#CBE2CF] p-4">
+            <div className="shrink-0 border-t border-[#DCE7DD] p-3">
               <button
+                type="button"
                 onClick={() => {
                   setMobileMenuOpen(false);
                   onLogout();
                 }}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[#F3BFC2] bg-[#FCE4E4] py-2.5 text-xs font-extrabold text-[#DC2626]"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-[#DCE7DD] bg-[#FDFCF6] py-2.5 text-xs font-semibold text-[#DC2626] transition-colors hover:bg-[#FCE4E4]"
               >
                 <LogOut className="h-4 w-4" />
                 Keluar ({getRoleLabel(session.user.role)})
@@ -288,32 +313,26 @@ export function DashboardShell({
 
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-20 border-b border-[#DCE7DD] bg-white/90 px-4 py-3.5 shadow-[0_6px_24px_-12px_rgba(31,58,43,0.12)] backdrop-blur-xl sm:px-6 sm:py-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex min-w-0 items-center gap-3">
+        <header className="sticky top-0 z-20 border-b border-[#DCE7DD] bg-white/95 backdrop-blur-md">
+          <div className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6 sm:py-3.5">
+            <div className="flex min-w-0 flex-1 items-center gap-3">
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(true)}
-                aria-label="Buka Menu Admin"
-                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#B8DABF] bg-[#E5F3E7] text-[#1F3A2B] lg:hidden"
+                aria-label="Buka Menu Navigasi"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#DCE7DD] bg-[#FDFCF6] text-[#1F3A2B] transition-colors hover:bg-[#E5F3E7] lg:hidden"
               >
-                <Menu className="h-5 w-5" />
+                <Menu className="h-4 w-4" />
               </button>
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="inline-flex items-center gap-1 rounded-full bg-[#E5F3E7] px-2 py-0.5 text-[10px] font-extrabold text-[#2F855A]">
-                    <span className="h-1.5 w-1.5 rounded-full bg-[#2F855A]" />
-                    Live
-                  </span>
-                  <p className="text-[10px] font-extrabold uppercase tracking-widest text-[#5D9668] sm:text-[11px]">
-                    Pendopo Coffee Admin
-                  </p>
-                </div>
-                <h1 className="font-display mt-0.5 truncate text-lg font-extrabold tracking-tight text-[#1F3A2B] sm:text-2xl">
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[11px] font-medium text-[#5C7265]">
+                  {brand.name}
+                </p>
+                <h1 className="font-display truncate text-base font-bold tracking-tight text-[#1F3A2B] sm:text-xl">
                   {title}
                 </h1>
                 {subtitle && (
-                  <p className="mt-0.5 hidden text-xs text-[#5C7265] sm:block">
+                  <p className="mt-0.5 hidden truncate text-xs text-[#5C7265] sm:block">
                     {subtitle}
                   </p>
                 )}
@@ -321,34 +340,34 @@ export function DashboardShell({
             </div>
 
             {headerRight && (
-              <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+              <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:justify-end">
                 {headerRight}
               </div>
             )}
           </div>
 
-          {/* Mobile Quick Scroll Pills */}
-          <div className="mt-3 flex gap-1.5 overflow-x-auto pb-1 lg:hidden">
-            {ALL_NAV_ITEMS.slice(0, 7).map(({ href, label }) => {
+          {/* Mobile Compact Section Tabs — Strictly Synced with Active CMS Modules */}
+          <div className="flex items-center gap-1 overflow-x-auto border-t border-[#DCE7DD]/60 px-4 py-1.5 lg:hidden">
+            {visibleMobileQuickNav.map(({ href, label, shortLabel }) => {
               const active = isActive(href);
               return (
                 <Link
                   key={href}
                   href={href}
-                  className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1.5 text-[11px] font-bold transition ${
+                  className={`shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 text-xs transition-colors ${
                     active
-                      ? "bg-[#5D9668] text-white shadow-2xs"
-                      : "bg-[#E5F3E7] text-[#1F3A2B]"
+                      ? "bg-[#E5F3E7] font-semibold text-[#1F3A2B]"
+                      : "font-medium text-[#5C7265] hover:text-[#1F3A2B]"
                   }`}
                 >
-                  {label}
+                  {shortLabel || label}
                 </Link>
               );
             })}
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-[1440px] flex-1 p-4 sm:p-6">
+        <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-5 sm:px-6 sm:py-6">
           {children}
         </main>
       </div>

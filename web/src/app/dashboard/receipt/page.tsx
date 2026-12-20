@@ -229,11 +229,11 @@ function AdminReceiptSettingsContent({
       title="Pengaturan Tampilan Struk Thermal"
       subtitle="Sesuaikan ukuran kertas (58mm / 80mm), header toko, logo, info Wi-Fi, rincian pajak, dan pesan footer struk kasir."
       headerRight={
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
           <button
             disabled={testingPrint}
             onClick={handleDirectTestPrint}
-            className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#B8DABF] bg-[#E5F3E7] px-3.5 py-2 text-xs font-bold text-[#1F3A2B] hover:bg-[#D5ECDA] disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#DCE7DD] bg-[#FDFCF6] px-3.5 py-2 text-xs font-semibold text-[#1F3A2B] transition-colors hover:bg-[#E5F3E7] disabled:opacity-50"
           >
             <Printer className="h-3.5 w-3.5 text-[#477A52]" />
             {testingPrint ? "Mencetak..." : "Test Print Langsung"}
@@ -241,11 +241,7 @@ function AdminReceiptSettingsContent({
           <button
             disabled={saving}
             onClick={handleSave}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold text-white shadow-xs transition disabled:opacity-50 ${
-              savedOk
-                ? "bg-[#2F855A]"
-                : "bg-[#EE6C4D] hover:bg-[#DC5A3B]"
-            }`}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#5D9668] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#477A52] disabled:opacity-50"
           >
             {savedOk ? (
               <CheckCircle2 className="h-4 w-4" />
@@ -255,38 +251,39 @@ function AdminReceiptSettingsContent({
             {saving
               ? "Menyimpan..."
               : savedOk
-              ? "Tersimpan!"
+              ? "Tersimpan"
               : "Simpan Struk"}
           </button>
         </div>
       }
     >
-      {/* Floating Fixed Toast — Always visible even when scrolled down */}
+      {/* Mobile-Safe Floating Toast */}
       {notice && (
         <div
           role="status"
           aria-live="polite"
-          className={`fixed bottom-5 right-5 z-50 flex max-w-md items-start gap-3 rounded-2xl border-2 px-4 py-3.5 text-xs font-extrabold shadow-2xl ${
+          className={`fixed bottom-4 left-4 right-4 z-50 flex items-start gap-3 rounded-xl border px-4 py-3 text-xs font-medium shadow-lg sm:bottom-5 sm:left-auto sm:right-5 sm:max-w-md ${
             notice.type === "ok"
               ? "border-[#5D9668] bg-[#1F3A2B] text-white"
               : "border-[#DC2626] bg-[#991B1B] text-white"
           }`}
         >
           {notice.type === "ok" ? (
-            <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[#86EFAC]" />
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-300" />
           ) : (
-            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[#FEF5D4]" />
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-200" />
           )}
           <div className="min-w-0 flex-1">
-            <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#FEF5D4]">
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-white/80">
               {notice.type === "ok" ? "Berhasil" : "Perhatian"}
             </p>
             <p className="mt-0.5 leading-snug text-white">{notice.text}</p>
           </div>
           <button
             type="button"
+            aria-label="Tutup notifikasi"
             onClick={() => setNotice(null)}
-            className="rounded-lg p-1 text-white/80 hover:bg-white/15 hover:text-white"
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-white/80 hover:bg-white/15 hover:text-white"
           >
             <X className="h-4 w-4" />
           </button>
@@ -297,7 +294,7 @@ function AdminReceiptSettingsContent({
         {/* LEFT: Settings Form */}
         <div className="space-y-5 lg:col-span-7">
           {/* 0. Direct Silent Printing & Printer Selection */}
-          <section className="rounded-2xl border-2 border-[#B7D5F0] bg-white p-5 space-y-3.5 text-xs">
+          <section className="space-y-3.5 rounded-2xl border border-[#DCE7DD] bg-white p-5 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#E3F0FB] text-[#1D4ED8]">
@@ -351,7 +348,7 @@ function AdminReceiptSettingsContent({
                 {printerList.printers.map((p) => (
                   <option key={p.name} value={p.name}>
                     {p.name}
-                    {p.is_default ? " ★ (Default Windows)" : ""}
+                    {p.is_default ? " (Default Windows)" : ""}
                     {p.is_virtual ? " [Virtual/PDF]" : " [Printer Fisik]"}
                   </option>
                 ))}
@@ -381,14 +378,14 @@ function AdminReceiptSettingsContent({
           </section>
 
           {/* Paper Width & Logo */}
-          <section className="rounded-2xl border-2 border-[#B8DABF] bg-white p-5 space-y-4 text-xs">
-            <h2 className="font-display text-lg font-extrabold">
+          <section className="space-y-4 rounded-2xl border border-[#DCE7DD] bg-white p-5 text-xs">
+            <h2 className="font-display text-base font-bold text-[#1F3A2B]">
               1. Ukuran Kertas &amp; Header Struk
             </h2>
 
             <div>
-              <p className="mb-1.5 font-bold">Lebar Kertas Printer Thermal</p>
-              <div className="grid grid-cols-2 gap-2.5">
+              <p className="mb-1.5 font-semibold">Lebar Kertas Printer Thermal</p>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 {[
                   { mm: 58 as const, label: "58 mm (Kecil Standar Kasir)" },
                   { mm: 80 as const, label: "80 mm (Sedang / Resto)" },
@@ -397,7 +394,7 @@ function AdminReceiptSettingsContent({
                     key={opt.mm}
                     type="button"
                     onClick={() => setCfg({ ...cfg, paper_width_mm: opt.mm })}
-                    className={`rounded-xl border-2 py-2.5 px-3 font-extrabold transition ${
+                    className={`rounded-lg border px-3 py-2.5 font-semibold transition-colors ${
                       cfg.paper_width_mm === opt.mm
                         ? "border-[#5D9668] bg-[#5D9668] text-white"
                         : "border-[#DCE7DD] bg-[#FDFCF6] text-[#1F3A2B]"
@@ -489,8 +486,8 @@ function AdminReceiptSettingsContent({
           </section>
 
           {/* Visibility Toggles */}
-          <section className="rounded-2xl border-2 border-[#F5DF98] bg-white p-5 space-y-3 text-xs">
-            <h2 className="font-display text-lg font-extrabold">
+          <section className="space-y-3 rounded-2xl border border-[#DCE7DD] bg-white p-5 text-xs">
+            <h2 className="font-display text-base font-bold text-[#1F3A2B]">
               2. Elemen Informasi di Struk
             </h2>
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
@@ -520,8 +517,8 @@ function AdminReceiptSettingsContent({
           </section>
 
           {/* Wi-Fi & Footer */}
-          <section className="rounded-2xl border-2 border-[#F3BFC2] bg-white p-5 space-y-3.5 text-xs">
-            <h2 className="font-display text-lg font-extrabold">
+          <section className="space-y-3.5 rounded-2xl border border-[#DCE7DD] bg-white p-5 text-xs">
+            <h2 className="font-display text-base font-bold text-[#1F3A2B]">
               3. Info Wi-Fi &amp; Pesan Footer
             </h2>
 
@@ -580,8 +577,8 @@ function AdminReceiptSettingsContent({
 
         {/* RIGHT: Live Thermal Receipt Preview */}
         <aside className="lg:col-span-5">
-          <div className="flex flex-col items-center rounded-3xl border-2 border-[#B8DABF] bg-[#E5F3E7]/60 p-6 lg:sticky lg:top-6">
-            <span className="mb-3 rounded-full bg-white px-3.5 py-1 text-xs font-extrabold text-[#477A52] shadow-2xs">
+          <div className="flex flex-col items-center overflow-x-auto rounded-2xl border border-[#DCE7DD] bg-[#FDFCF6] p-3 sm:p-6 lg:sticky lg:top-6">
+            <span className="mb-3 rounded-md border border-[#DCE7DD] bg-white px-3 py-1 text-xs font-semibold text-[#1F3A2B]">
               Live Preview Struk ({cfg.paper_width_mm}mm)
             </span>
 

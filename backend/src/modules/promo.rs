@@ -58,6 +58,23 @@ pub async fn create_promo(
     if code.is_empty() || payload.name.trim().is_empty() {
         return Err(AppError::BadRequest("Kode dan nama promo wajib diisi".into()));
     }
+    if payload.discount_value < 0 {
+        return Err(AppError::BadRequest("Nilai diskon tidak boleh negatif".into()));
+    }
+    if matches!(payload.promo_type, PromoType::Percent | PromoType::HappyHour)
+        && payload.discount_value > 100
+    {
+        return Err(AppError::BadRequest(
+            "Diskon persen maksimal 100%".into(),
+        ));
+    }
+    if let Some(q) = payload.quota_total {
+        if q <= 0 {
+            return Err(AppError::BadRequest(
+                "Kuota promo harus lebih dari 0".into(),
+            ));
+        }
+    }
 
     let mut store = state.store.write().await;
     if store
@@ -167,11 +184,13 @@ pub fn calculate_promo_discount(
     }
 
     let discount = match promo.promo_type {
-        PromoType::Percent | PromoType::HappyHour => (subtotal * promo.discount_value) / 100,
-        PromoType::Fixed | PromoType::Voucher | PromoType::Bundle => promo.discount_value,
+        PromoType::Percent | PromoType::HappyHour => {
+            (((subtotal as i128) * (promo.discount_value.clamp(0, 100) as i128)) / 100) as i64
+        }
+        PromoType::Fixed | PromoType::Voucher | PromoType::Bundle => promo.discount_value.max(0),
         PromoType::Bogo => {
             if total_qty >= 2 {
-                cheapest_item_price
+                cheapest_item_price.max(0)
             } else {
                 0
             }

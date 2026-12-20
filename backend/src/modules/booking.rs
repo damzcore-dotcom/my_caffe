@@ -62,16 +62,41 @@ pub async fn create_booking(
     State(state): State<AppState>,
     Json(payload): Json<CreateBookingRequest>,
 ) -> AppResult<Json<Booking>> {
-    if payload.customer_name.trim().is_empty() {
-        return Err(AppError::BadRequest("Nama pemesan wajib diisi".into()));
+    if payload.customer_name.trim().is_empty() || payload.customer_name.trim().len() > 120 {
+        return Err(AppError::BadRequest(
+            "Nama pemesan wajib diisi (maksimal 120 karakter)".into(),
+        ));
+    }
+    if payload.customer_phone.trim().is_empty() || payload.customer_phone.trim().len() > 32 {
+        return Err(AppError::BadRequest(
+            "Nomor WhatsApp/telepon pemesan wajib diisi".into(),
+        ));
     }
     if payload.guest_count <= 0 {
         return Err(AppError::BadRequest("Jumlah tamu minimal 1 orang".into()));
+    }
+    if let Some(ref pre) = payload.preorder_summary {
+        if pre.len() > 500 {
+            return Err(AppError::BadRequest(
+                "Ringkasan pre-order maksimal 500 karakter".into(),
+            ));
+        }
     }
 
     let duration_mins = payload.duration_minutes.unwrap_or(120).clamp(30, 360);
     let end_time = payload.start_time + Duration::minutes(duration_mins);
     let now = Utc::now();
+
+    if payload.start_time < now - Duration::minutes(15) {
+        return Err(AppError::BadRequest(
+            "Waktu reservasi tidak boleh di masa lalu".into(),
+        ));
+    }
+    if payload.start_time > now + Duration::days(90) {
+        return Err(AppError::BadRequest(
+            "Reservasi hanya dapat dibuat maksimal 90 hari ke depan".into(),
+        ));
+    }
 
     let mut store = state.store.write().await;
 
@@ -89,12 +114,30 @@ pub async fn create_booking(
         )));
     }
 
-    // Expire any stale 10-minute holds before checking overlap
+    // Expire any stale 10-minute holds before checking overlap & free idle reserved tables
+    let mut expired_table_ids: Vec<Uuid> = Vec::new();
     for b in &mut store.bookings {
         if b.status == BookingStatus::PendingPayment {
             if let Some(exp) = b.hold_expires_at {
                 if exp < now {
                     b.status = BookingStatus::Expired;
+                    expired_table_ids.push(b.table_id);
+                }
+            }
+        }
+    }
+    for tid in expired_table_ids {
+        let still_booked = store.bookings.iter().any(|b| {
+            b.table_id == tid
+                && matches!(
+                    b.status,
+                    BookingStatus::PendingPayment | BookingStatus::Confirmed | BookingStatus::CheckedIn
+                )
+        });
+        if !still_booked {
+            if let Some(t) = store.tables.iter_mut().find(|t| t.id == tid) {
+                if t.status == TableStatus::Reserved {
+                    t.status = TableStatus::Available;
                 }
             }
         }
@@ -118,7 +161,14 @@ pub async fn create_booking(
         )));
     }
 
-    let dp_amount = payload.dp_amount.unwrap_or(100_000);
+    // Validate DP amount: never accept negative or absurd values (max Rp 50.000.000)
+    let raw_dp = payload.dp_amount.unwrap_or(100_000);
+    if !(0..=50_000_000).contains(&raw_dp) {
+        return Err(AppError::BadRequest(
+            "Nominal DP booking tidak valid".into(),
+        ));
+    }
+    let dp_amount = raw_dp;
     let booking_code = format!(
         "BK-{}-{:04}",
         table.code.to_uppercase(),
@@ -139,6 +189,7 @@ pub async fn create_booking(
         end_time,
         dp_amount,
         dp_paid: dp_amount == 0,
+        dp_credit_transferred: false,
         hold_expires_at: if dp_amount > 0 {
             Some(now + Duration::minutes(10))
         } else {
@@ -207,10 +258,36 @@ pub async fn checkin_booking(
             "Booking sudah dibatalkan atau kedaluwarsa".into(),
         ));
     }
+    if matches!(b_status, BookingStatus::CheckedIn | BookingStatus::Completed) {
+        return Err(AppError::Conflict(
+            "Booking ini sudah di-check-in sebelumnya".into(),
+        ));
+    }
+    if b_status == BookingStatus::PendingPayment {
+        if let Some(exp) = store.bookings[idx].hold_expires_at {
+            if exp < Utc::now() {
+                store.bookings[idx].status = BookingStatus::Expired;
+                return Err(AppError::BadRequest(
+                    "Masa tahan pembayaran DP booking (10 menit) telah kedaluwarsa".into(),
+                ));
+            }
+        }
+    }
+
+    // Staff check-in confirms arrival & DP payment once; dp_credit_transferred guarantees zero double-credit!
+    let eligible_dp_credit =
+        if !store.bookings[idx].dp_credit_transferred && store.bookings[idx].dp_amount > 0 {
+            store.bookings[idx].dp_amount
+        } else {
+            0
+        };
 
     store.bookings[idx].status = BookingStatus::CheckedIn;
     store.bookings[idx].dp_paid = true;
     store.bookings[idx].hold_expires_at = None;
+    if eligible_dp_credit > 0 {
+        store.bookings[idx].dp_credit_transferred = true;
+    }
     let booking = store.bookings[idx].clone();
 
     let table_code = store
@@ -223,15 +300,15 @@ pub async fn checkin_booking(
         })
         .unwrap_or_else(|| "M00".to_string());
 
-    // Open active table session if none exists (carrying over DP credit from web booking!)
+    // Open active table session if none exists (carrying over verified DP credit exactly once!)
     let session = if let Some(s) = store
         .table_sessions
         .iter_mut()
         .find(|s| s.table_id == booking.table_id && s.status == "active")
     {
         s.booking_id = Some(booking.id);
-        if booking.dp_paid && booking.dp_amount > 0 && s.dp_credit == 0 {
-            s.dp_credit = booking.dp_amount;
+        if eligible_dp_credit > 0 {
+            s.dp_credit += eligible_dp_credit;
         }
         s.clone()
     } else {
@@ -247,7 +324,7 @@ pub async fn checkin_booking(
             guest_count: booking.guest_count,
             status: "active".to_string(),
             booking_id: Some(booking.id),
-            dp_credit: if booking.dp_paid { booking.dp_amount } else { 0 },
+            dp_credit: eligible_dp_credit,
             opened_at: Utc::now(),
             closed_at: None,
         };

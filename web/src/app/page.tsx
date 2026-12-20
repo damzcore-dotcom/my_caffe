@@ -168,6 +168,12 @@ export default function PublicLandingPage() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [quickBookOpen, setQuickBookOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
+  const [lightboxPhoto, setLightboxPhoto] = useState<{
+    src: string;
+    title: string;
+    tag?: string;
+    desc?: string;
+  } | null>(null);
 
   const [bookingTime, setBookingTime] = useState("16:00 WIB (Golden Hour)");
   const [guestCount, setGuestCount] = useState(4);
@@ -515,6 +521,81 @@ export default function PublicLandingPage() {
         )}
       </header>
 
+      {/* 2B. Mobile Visual Cafe Tour Strip (Direct Visual Preview for Phone Visitors) */}
+      <section
+        aria-label="Jelajahi Visual Kafe di Ponsel"
+        className="border-b border-[#DCE7DD]/80 bg-white/90 px-4 py-3 md:hidden"
+      >
+        <div className="mb-2 flex items-center justify-between">
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-[#1F3A2B]">
+            <Camera className="h-3.5 w-3.5 text-[#5D9668]" />
+            Lihat Suasana &amp; Area Kafe
+          </span>
+          <a
+            href="#galeri"
+            className="text-[11px] font-bold text-[#477A52] hover:underline"
+          >
+            Semua Foto →
+          </a>
+        </div>
+        <div className="flex snap-x snap-mandatory gap-2.5 overflow-x-auto pb-1">
+          {[
+            {
+              id: "hero-spot",
+              src: landing.hero_image_url || "/images/pendopo/hero-pendopo.jpg",
+              title: landing.brand_name || "Area Utama",
+              tag: "Suasana Utama",
+              desc: landing.hero_description,
+            },
+            ...landing.gallery_items.map((g) => ({
+              id: g.id,
+              src: g.src,
+              title: g.title,
+              tag: g.tag,
+              desc: g.desc,
+            })),
+            ...(brand.modules.facilities
+              ? facilities.slice(0, 3).map((f) => ({
+                  id: `fac-${f.id}`,
+                  src: f.image_url,
+                  title: f.name,
+                  tag: f.category,
+                  desc: f.tagline || f.description,
+                }))
+              : []),
+          ].map((spot) => (
+            <button
+              key={spot.id}
+              type="button"
+              onClick={() =>
+                setLightboxPhoto({
+                  src: spot.src,
+                  title: spot.title,
+                  tag: spot.tag,
+                  desc: spot.desc,
+                })
+              }
+              className="group relative h-24 w-32 shrink-0 snap-start overflow-hidden rounded-2xl border border-[#DCE7DD] bg-[#E5F3E7] text-left shadow-2xs"
+            >
+              <img
+                src={spot.src}
+                alt={spot.title}
+                className="h-full w-full object-cover transition duration-300 group-active:scale-105"
+              />
+              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
+              {spot.tag && (
+                <span className="absolute left-1.5 top-1.5 max-w-[90%] truncate rounded-full bg-white/90 px-1.5 py-0.5 text-[9px] font-extrabold text-[#1F3A2B]">
+                  {spot.tag}
+                </span>
+              )}
+              <p className="absolute bottom-1.5 left-2 right-2 line-clamp-1 text-[10px] font-extrabold text-white">
+                {spot.title}
+              </p>
+            </button>
+          ))}
+        </div>
+      </section>
+
       {/* 3. Elevated Botanical Hero Section */}
       <section className="relative overflow-hidden">
         {/* Soft Ambient Pastel Matcha & Butter Glow */}
@@ -574,39 +655,39 @@ export default function PublicLandingPage() {
               </div>
 
               {/* Balanced 3-Card Trust Highlights */}
-              <div className="mt-7 grid grid-cols-3 gap-2.5 sm:mt-9 sm:gap-3.5">
-                <div className="rounded-2xl border border-[#B8DABF] bg-[#E5F3E7]/75 p-3 shadow-2xs">
-                  <div className="flex items-center gap-1.5 text-[#477A52]">
-                    <UtensilsCrossed className="h-4 w-4 shrink-0" />
-                    <span className="tabular-nums font-display text-base font-extrabold text-[#1F3A2B] sm:text-lg">
+              <div className="mt-7 grid grid-cols-3 gap-2 sm:mt-9 sm:gap-3.5">
+                <div className="rounded-2xl border border-[#B8DABF] bg-[#E5F3E7]/75 p-2.5 shadow-2xs sm:p-3">
+                  <div className="flex items-center gap-1 text-[#477A52] sm:gap-1.5">
+                    <UtensilsCrossed className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
+                    <span className="tabular-nums font-display text-sm font-extrabold text-[#1F3A2B] sm:text-lg">
                       {menuItems.length || 109}+
                     </span>
                   </div>
-                  <p className="mt-0.5 text-[10px] font-bold text-[#5C7265] sm:text-[11px]">
+                  <p className="mt-0.5 text-[10px] font-bold leading-tight text-[#5C7265] sm:text-[11px]">
                     Menu Kopi &amp; Kuliner
                   </p>
                 </div>
 
-                <div className="rounded-2xl border border-[#F5DF98] bg-[#FEF5D4]/80 p-3 shadow-2xs">
-                  <div className="flex items-center gap-1.5 text-[#B45309]">
-                    <Trees className="h-4 w-4 shrink-0" />
-                    <span className="font-display text-base font-extrabold text-[#1F3A2B] sm:text-lg">
+                <div className="rounded-2xl border border-[#F5DF98] bg-[#FEF5D4]/80 p-2.5 shadow-2xs sm:p-3">
+                  <div className="flex items-center gap-1 text-[#B45309] sm:gap-1.5">
+                    <Trees className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
+                    <span className="font-display text-sm font-extrabold text-[#1F3A2B] sm:text-lg">
                       Joglo
                     </span>
                   </div>
-                  <p className="mt-0.5 text-[10px] font-bold text-[#5C7265] sm:text-[11px]">
+                  <p className="mt-0.5 text-[10px] font-bold leading-tight text-[#5C7265] sm:text-[11px]">
                     Taman &amp; Gazebo Asri
                   </p>
                 </div>
 
-                <div className="rounded-2xl border border-[#B7D5F0] bg-[#E3F0FB]/80 p-3 shadow-2xs">
-                  <div className="flex items-center gap-1.5 text-[#1D4ED8]">
-                    <QrCode className="h-4 w-4 shrink-0" />
-                    <span className="font-display text-base font-extrabold text-[#1F3A2B] sm:text-lg">
+                <div className="rounded-2xl border border-[#B7D5F0] bg-[#E3F0FB]/80 p-2.5 shadow-2xs sm:p-3">
+                  <div className="flex items-center gap-1 text-[#1D4ED8] sm:gap-1.5">
+                    <QrCode className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
+                    <span className="font-display text-sm font-extrabold text-[#1F3A2B] sm:text-lg">
                       QR Fast
                     </span>
                   </div>
-                  <p className="mt-0.5 text-[10px] font-bold text-[#5C7265] sm:text-[11px]">
+                  <p className="mt-0.5 text-[10px] font-bold leading-tight text-[#5C7265] sm:text-[11px]">
                     Pesan Tanpa Antre
                   </p>
                 </div>
@@ -745,7 +826,15 @@ export default function PublicLandingPage() {
               return (
                 <article
                   key={photo.id}
-                  className={`group w-[82vw] max-w-[310px] shrink-0 snap-center overflow-hidden rounded-3xl border-2 p-3 shadow-xs transition duration-300 hover:-translate-y-1 hover:shadow-xl sm:w-auto sm:max-w-none ${tint}`}
+                  onClick={() =>
+                    setLightboxPhoto({
+                      src: photo.src,
+                      title: photo.title,
+                      tag: photo.tag,
+                      desc: photo.desc,
+                    })
+                  }
+                  className={`group w-[82vw] max-w-[310px] shrink-0 cursor-pointer snap-center overflow-hidden rounded-3xl border-2 p-3 shadow-xs transition duration-300 hover:-translate-y-1 hover:shadow-xl sm:w-auto sm:max-w-none ${tint}`}
                 >
                   <div className="relative overflow-hidden rounded-2xl border-2 border-white bg-white shadow-2xs">
                     <img
@@ -758,6 +847,10 @@ export default function PublicLandingPage() {
                         {photo.tag}
                       </span>
                     )}
+                    <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-full bg-black/60 px-2 py-0.5 text-[9px] font-bold text-white backdrop-blur-xs">
+                      <Camera className="h-2.5 w-2.5" />
+                      Perbesar
+                    </span>
                   </div>
                   <div className="mt-3.5 px-1 pb-1">
                     <h3 className="font-display text-base font-extrabold leading-snug text-[#1F3A2B]">
@@ -1480,15 +1573,113 @@ export default function PublicLandingPage() {
         </div>
 
         {landing.footer_copyright && (
-          <div className="border-t border-white/10 bg-[#172D21] px-4 py-4 pb-20 text-center text-xs font-semibold text-[#B8DABF] sm:pb-4">
+          <div className="border-t border-white/10 bg-[#172D21] px-4 py-4 pb-24 text-center text-xs font-semibold text-[#B8DABF] md:pb-4">
             {landing.footer_copyright}
           </div>
         )}
       </footer>
 
-      {/* Floating Bottom-Right Booking Cepat Widget (Follows Scroll, Never Blocks Center/Hero) */}
+      {/* Mobile Full-Screen Photo Lightbox (Tap any cafe photo to inspect clearly) */}
+      {lightboxPhoto && (
+        <div
+          onClick={() => setLightboxPhoto(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-3xl border border-white/15 bg-[#1F3A2B] text-white shadow-2xl"
+          >
+            <div className="relative">
+              <img
+                src={lightboxPhoto.src}
+                alt={lightboxPhoto.title}
+                className="max-h-[55vh] w-full object-cover"
+              />
+              <button
+                type="button"
+                aria-label="Tutup foto"
+                onClick={() => setLightboxPhoto(null)}
+                className="absolute right-3 top-3 inline-flex h-9 w-9 items-center justify-center rounded-full bg-black/65 text-white backdrop-blur-xs"
+              >
+                <X className="h-4 w-4" />
+              </button>
+              {lightboxPhoto.tag && (
+                <span className="absolute bottom-3 left-3 rounded-full bg-white/95 px-3 py-1 text-[11px] font-extrabold text-[#1F3A2B]">
+                  {lightboxPhoto.tag}
+                </span>
+              )}
+            </div>
+            <div className="p-5">
+              <h3 className="font-display text-lg font-extrabold text-white">
+                {lightboxPhoto.title}
+              </h3>
+              {lightboxPhoto.desc && (
+                <p className="mt-1.5 text-xs leading-relaxed text-[#E5F3E7]">
+                  {lightboxPhoto.desc}
+                </p>
+              )}
+              <div className="mt-4 flex flex-wrap gap-2">
+                <Link
+                  href={`/booking?branch=${selectedSlug}`}
+                  onClick={() => setLightboxPhoto(null)}
+                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#EE6C4D] px-4 py-2.5 text-xs font-extrabold text-white"
+                >
+                  <CalendarCheck className="h-4 w-4" />
+                  Booking Area Ini
+                </Link>
+                <a
+                  href="#menu-favorit"
+                  onClick={() => setLightboxPhoto(null)}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 px-4 py-2.5 text-xs font-bold text-white"
+                >
+                  Lihat Menu
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Mobile Native-Feel Bottom Exploration Dock (md:hidden, zero overlap with content) */}
+      <nav
+        aria-label="Navigasi Cepat Ponsel"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-[#DCE7DD] bg-white/95 px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 shadow-[0_-6px_24px_-8px_rgba(31,58,43,0.16)] backdrop-blur-lg md:hidden"
+      >
+        <div className="mx-auto grid max-w-md grid-cols-4 gap-1 text-[10px] font-bold text-[#5C7265]">
+          <a
+            href="#galeri"
+            className="flex flex-col items-center justify-center gap-1 rounded-xl py-1.5 transition hover:bg-[#E5F3E7] hover:text-[#1F3A2B]"
+          >
+            <Camera className="h-4 w-4 text-[#477A52]" />
+            <span>Suasana</span>
+          </a>
+          <a
+            href="#menu-favorit"
+            className="flex flex-col items-center justify-center gap-1 rounded-xl py-1.5 transition hover:bg-[#E5F3E7] hover:text-[#1F3A2B]"
+          >
+            <UtensilsCrossed className="h-4 w-4 text-[#477A52]" />
+            <span>Menu</span>
+          </a>
+          <Link
+            href={`/m/${selectedSlug}/M12`}
+            className="flex flex-col items-center justify-center gap-1 rounded-xl py-1.5 transition hover:bg-[#E5F3E7] hover:text-[#1F3A2B]"
+          >
+            <QrCode className="h-4 w-4 text-[#477A52]" />
+            <span>Pesan QR</span>
+          </Link>
+          <Link
+            href={`/booking?branch=${selectedSlug}`}
+            className="flex flex-col items-center justify-center gap-1 rounded-xl bg-[#EE6C4D] py-1.5 text-white shadow-xs"
+          >
+            <CalendarCheck className="h-4 w-4" />
+            <span>Booking</span>
+          </Link>
+        </div>
+      </nav>
+
+      {/* Desktop & Tablet Floating Bottom-Right Booking Cepat Widget */}
       {landing.booking_widget_enabled && (
-        <div className="fixed bottom-4 right-4 z-40 sm:bottom-6 sm:right-6">
+        <div className="fixed bottom-6 right-6 z-40 hidden md:block">
           {quickBookOpen ? (
             <div className="w-[calc(100vw-2rem)] max-w-[320px] overflow-hidden rounded-3xl border-2 border-[#B8DABF] bg-white shadow-2xl">
               <div className="flex items-center justify-between bg-[#5D9668] px-4 py-3 text-white">

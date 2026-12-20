@@ -575,25 +575,25 @@ export default function EmployeeSelfServicePortalPage() {
 
       {/* Top Mobile-Friendly CMS Header */}
       <header className="sticky top-0 z-20 border-b border-[#B8DABF] bg-[#1F3A2B] px-4 py-3 text-white shadow-md">
-        <div className="mx-auto flex max-w-2xl items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
+        <div className="mx-auto flex max-w-2xl items-center justify-between gap-2.5">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
             <CafeBrandLogo
               logoUrl={tenantLogoUrl || brand.logo_url}
               cafeName={tenantName || brand.name}
               size="sm"
               variant="matcha"
             />
-            <div>
-              <p className="font-display text-sm font-extrabold leading-tight">
+            <div className="min-w-0 flex-1">
+              <p className="font-display truncate text-sm font-extrabold leading-tight">
                 {tenantName || brand.name} — Portal Karyawan
               </p>
-              <p className="text-[10px] font-semibold text-[#B8DABF]">
-                CMS (Caffe Management System) • Absensi GPS/Wajah &amp; Slip Gaji
+              <p className="truncate text-[10px] font-semibold text-[#B8DABF]">
+                CMS • Absensi GPS/Wajah &amp; Slip Gaji
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
-            <span className="tabular-nums rounded-xl bg-black/25 px-2.5 py-1 text-xs font-extrabold text-[#FEF5D4]">
+          <div className="flex shrink-0 items-center gap-1.5">
+            <span className="tabular-nums rounded-lg bg-black/25 px-2 py-1 text-xs font-extrabold text-[#FEF5D4]">
               {nowClock || "--:--"}
             </span>
             {portal && (
@@ -605,7 +605,7 @@ export default function EmployeeSelfServicePortalPage() {
                   setActivePin("");
                   setToast(null);
                 }}
-                className="rounded-xl bg-[#FCE4E4] px-2.5 py-1.5 text-[11px] font-extrabold text-[#DC2626]"
+                className="rounded-lg bg-[#FCE4E4] px-2.5 py-1.5 text-[11px] font-extrabold text-[#DC2626]"
               >
                 Keluar
               </button>

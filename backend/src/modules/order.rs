@@ -1,3 +1,5 @@
+use std::collections::{HashMap, HashSet};
+
 use axum::{
     extract::{Path, Query, State},
     Json,
@@ -11,7 +13,10 @@ use crate::models::{
     AuditLog, KitchenStation, Order, OrderItem, OrderStatus, OrderType, PaymentStatus, RoleCode,
     StockMovement, WsEvent,
 };
-use crate::modules::auth::{ensure_roles, ensure_tenant_access, Claims, OptionalClaims};
+use crate::modules::auth::{
+    check_rate_limit, clear_failed_attempts, constant_time_eq, ensure_roles, ensure_tenant_access,
+    record_failed_attempt, Claims, OptionalClaims,
+};
 use crate::modules::menu::compute_effective_stock;
 use crate::modules::promo::calculate_promo_discount;
 use crate::state::AppState;
@@ -116,6 +121,19 @@ pub async fn create_order(
             "Pesanan harus memiliki minimal 1 menu".into(),
         ));
     }
+    if payload.items.len() > 100 {
+        return Err(AppError::BadRequest(
+            "Maksimal 100 baris item dalam satu pesanan".into(),
+        ));
+    }
+
+    let is_from_pos = payload.from_pos.unwrap_or(false);
+    // Rate-limit QR session PIN attempts before acquiring write lock
+    if payload.order_type == OrderType::DineIn && !is_from_pos {
+        if let Some(sid) = payload.table_session_id {
+            check_rate_limit(&state, &format!("qr_pin:{}", sid)).await?;
+        }
+    }
 
     let mut store = state.store.write().await;
 
@@ -126,7 +144,6 @@ pub async fn create_order(
         .cloned()
         .ok_or_else(|| AppError::NotFound("Cabang tidak ditemukan".into()))?;
 
-    let is_from_pos = payload.from_pos.unwrap_or(false);
     if is_from_pos {
         let claims = maybe_claims.as_ref().ok_or_else(|| {
             AppError::Unauthorized("Otorisasi staf kasir diperlukan untuk membuat pesanan POS".into())
@@ -143,43 +160,85 @@ pub async fn create_order(
         ensure_tenant_access(claims, branch.tenant_id)?;
     }
 
-    // Anti-abuse check for customer QR Dine-In orders: require active table session + matching PIN
+    // Strict session validation: ONLY DineIn orders may attach to a table_session_id (prevents cross-table bill injection!)
     let mut resolved_table_label = payload.table_label.clone();
-    if payload.order_type == OrderType::DineIn && !is_from_pos {
-        let session_id = payload.table_session_id.ok_or_else(|| {
-            AppError::BadRequest("Sesi meja aktif wajib dipilih untuk order QR meja".into())
-        })?;
-
-        let session = store
-            .table_sessions
-            .iter()
-            .find(|s| s.id == session_id && s.branch_id == branch.id && s.status == "active")
-            .cloned()
-            .ok_or_else(|| {
-                AppError::Forbidden(
-                    "Sesi meja tidak aktif atau sudah ditutup. Hubungi kasir untuk membuka sesi."
-                        .into(),
-                )
+    let validated_session_id: Option<Uuid> = if payload.order_type == OrderType::DineIn {
+        if !is_from_pos {
+            let session_id = payload.table_session_id.ok_or_else(|| {
+                AppError::BadRequest("Sesi meja aktif wajib dipilih untuk order QR meja".into())
             })?;
 
-        let provided_pin = payload.session_pin.as_deref().unwrap_or("");
-        if provided_pin != session.session_pin {
-            return Err(AppError::Forbidden(
-                "PIN sesi meja tidak cocok. Periksa PIN 4 digit dari struk atau kasir.".into(),
+            let session = store
+                .table_sessions
+                .iter()
+                .find(|s| s.id == session_id && s.branch_id == branch.id && s.status == "active")
+                .cloned()
+                .ok_or_else(|| {
+                    AppError::Forbidden(
+                        "Sesi meja tidak aktif atau sudah ditutup. Hubungi kasir untuk membuka sesi."
+                            .into(),
+                    )
+                })?;
+
+            let provided_pin = payload.session_pin.as_deref().unwrap_or("");
+            if !constant_time_eq(provided_pin.as_bytes(), session.session_pin.as_bytes()) {
+                drop(store);
+                record_failed_attempt(&state, &format!("qr_pin:{}", session_id)).await;
+                return Err(AppError::Forbidden(
+                    "PIN sesi meja tidak cocok. Periksa PIN 4 digit dari struk atau kasir.".into(),
+                ));
+            }
+            // Clear rate-limit counter on valid PIN
+            let pin_key = format!("qr_pin:{}", session_id);
+            resolved_table_label = Some(session.table_label);
+            // We'll clear failed attempts right after releasing store, or via state (separate lock!)
+            clear_failed_attempts(&state, &pin_key).await;
+            Some(session.id)
+        } else if let Some(sid) = payload.table_session_id {
+            // POS DineIn: ensure referenced session belongs to this branch and is active
+            let session = store
+                .table_sessions
+                .iter()
+                .find(|s| s.id == sid && s.branch_id == branch.id && s.status == "active")
+                .cloned()
+                .ok_or_else(|| {
+                    AppError::BadRequest("Sesi meja yang dipilih sudah tidak aktif".into())
+                })?;
+            if resolved_table_label.is_none() {
+                resolved_table_label = Some(session.table_label);
+            }
+            Some(session.id)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
+    // Validate booking_id belongs to this branch if supplied
+    if let Some(bid) = payload.booking_id {
+        let valid_booking = store
+            .bookings
+            .iter()
+            .any(|b| b.id == bid && b.branch_id == branch.id);
+        if !valid_booking {
+            return Err(AppError::BadRequest(
+                "ID reservasi tidak ditemukan pada cabang ini".into(),
             ));
         }
-
-        resolved_table_label = Some(session.table_label);
     }
 
     // Build order items & calculate subtotal strictly from server menu & variant prices
     let mut built_items: Vec<OrderItem> = Vec::new();
-    let mut subtotal: i64 = 0;
+    let mut subtotal_i128: i128 = 0;
     let mut cheapest_unit: i64 = i64::MAX;
     let mut total_qty: i32 = 0;
     let mut max_prep_minutes: i32 = 3;
 
-    // Track ingredient deductions to apply atomically after all items validate
+    // Aggregate portions per menu_id & BOM ingredients per resolved ingredient_id across ENTIRE order
+    // so duplicate lines or shared ingredients can NEVER bypass stock limits!
+    let mut agg_menu_qty: HashMap<Uuid, (String, i32, Option<i32>)> = HashMap::new();
+    let mut agg_ing_usage: HashMap<Uuid, (String, f64, f64)> = HashMap::new();
     let mut stock_deductions: Vec<(Uuid, String, f64)> = Vec::new();
     let mut portion_deductions: Vec<(Uuid, i32)> = Vec::new();
 
@@ -209,39 +268,77 @@ pub async fn create_order(
                 menu.name, branch.name
             )));
         }
-        if let Some(rem) = eff_portions {
-            if input.quantity > rem {
+
+        let entry = agg_menu_qty
+            .entry(menu.id)
+            .or_insert_with(|| (menu.name.clone(), 0, eff_portions));
+        entry.1 = entry.1.saturating_add(input.quantity);
+        if let Some(rem) = entry.2 {
+            if entry.1 > rem {
                 return Err(AppError::BadRequest(format!(
-                    "Stok '{}' hanya tersisa {} porsi lagi di cabang {}",
-                    menu.name, rem, branch.name
+                    "Total pesanan '{}' ({} porsi) melebihi sisa stok ({} porsi) di cabang {}",
+                    menu.name, entry.1, rem, branch.name
                 )));
             }
         }
 
         let base_unit = ov
             .and_then(|o| o.price_override)
-            .unwrap_or(menu.base_price);
+            .unwrap_or(menu.base_price)
+            .max(0);
 
-        let selected_vars = input.selected_variants.clone().unwrap_or_default();
+        // Deduplicate selected variants so a client cannot apply the same price_delta repeatedly
+        let raw_vars = input.selected_variants.clone().unwrap_or_default();
+        let mut seen_vars: HashSet<String> = HashSet::new();
+        let mut selected_vars: Vec<String> = Vec::new();
         let mut variant_delta: i64 = 0;
-        for sv in &selected_vars {
-            if let Some(v) = menu.variants.iter().find(|v| v.option_name == *sv) {
-                variant_delta += v.price_delta;
+        for sv in raw_vars {
+            let key = sv.trim().to_lowercase();
+            if key.is_empty() || !seen_vars.insert(key) {
+                continue;
             }
+            if let Some(v) = menu.variants.iter().find(|v| v.option_name == sv) {
+                variant_delta = variant_delta.saturating_add(v.price_delta);
+            }
+            selected_vars.push(sv);
         }
 
-        let unit_price = base_unit + variant_delta;
-        subtotal += unit_price * (input.quantity as i64);
+        let unit_price = base_unit.saturating_add(variant_delta).max(0);
+        subtotal_i128 = subtotal_i128
+            .checked_add((unit_price as i128) * (input.quantity as i128))
+            .ok_or_else(|| AppError::BadRequest("Total pesanan melebihi batas maksimum".into()))?;
         cheapest_unit = cheapest_unit.min(unit_price);
-        total_qty += input.quantity;
+        total_qty = total_qty.saturating_add(input.quantity);
         max_prep_minutes = max_prep_minutes.max(menu.prep_minutes);
 
         for spec in &menu.recipe_specs {
-            stock_deductions.push((
-                spec.ingredient_id,
-                spec.ingredient_name.clone(),
-                spec.quantity * (input.quantity as f64),
-            ));
+            let need = spec.quantity * (input.quantity as f64);
+            if need <= 0.0 || !need.is_finite() {
+                continue;
+            }
+            if let Some(ing) = store
+                .ingredients
+                .iter()
+                .find(|i| i.id == spec.ingredient_id && i.branch_id == branch.id)
+                .or_else(|| {
+                    store.ingredients.iter().find(|i| {
+                        i.branch_id == branch.id
+                            && i.name.eq_ignore_ascii_case(spec.ingredient_name.trim())
+                    })
+                })
+            {
+                let e = agg_ing_usage
+                    .entry(ing.id)
+                    .or_insert_with(|| (ing.name.clone(), 0.0, ing.current_stock));
+                e.1 += need;
+                if e.1 > e.2 + 1e-6 {
+                    return Err(AppError::BadRequest(format!(
+                        "Bahan baku '{}' tidak mencukupi untuk seluruh item dalam pesanan ini (butuh {:.0}, sisa {:.0})",
+                        e.0, e.1, e.2
+                    )));
+                }
+            }
+            stock_deductions.push((spec.ingredient_id, spec.ingredient_name.clone(), need));
         }
         portion_deductions.push((menu.id, input.quantity));
 
@@ -259,6 +356,9 @@ pub async fn create_order(
             item_status: OrderStatus::Received,
         });
     }
+
+    let subtotal = i64::try_from(subtotal_i128)
+        .map_err(|_| AppError::BadRequest("Subtotal pesanan melebihi batas".into()))?;
 
     // Apply server-side promo if code provided
     let mut discount_amount: i64 = 0;
@@ -295,14 +395,17 @@ pub async fn create_order(
         if payload.order_type == OrderType::Takeaway || branch.service_borne_by == "cafe" {
             0
         } else {
-            (net_subtotal * branch.service_charge_bps as i64) / 10_000
+            (((net_subtotal as i128) * (branch.service_charge_bps as i128)) / 10_000) as i64
         };
     let pbjt_tax = if branch.pbjt_borne_by == "cafe" {
         0
     } else {
-        ((net_subtotal + service_charge) * branch.pbjt_rate_bps as i64) / 10_000
+        ((((net_subtotal as i128) + (service_charge as i128)) * (branch.pbjt_rate_bps as i128))
+            / 10_000) as i64
     };
-    let grand_total = net_subtotal + service_charge + pbjt_tax;
+    let grand_total = net_subtotal
+        .saturating_add(service_charge)
+        .saturating_add(pbjt_tax);
 
     // Simple v1 ETA formula from master plan: active station queue * 2 mins + longest menu prep time
     let active_queue_count = store
@@ -330,7 +433,7 @@ pub async fn create_order(
         id: Uuid::new_v4(),
         tenant_id: branch.tenant_id,
         branch_id: branch.id,
-        table_session_id: payload.table_session_id,
+        table_session_id: validated_session_id,
         table_label: resolved_table_label.or_else(|| Some("Takeaway".into())),
         booking_id: payload.booking_id,
         order_number: order_number.clone(),
@@ -455,6 +558,27 @@ pub async fn update_order_status(
         .ok_or_else(|| AppError::NotFound("Pesanan tidak ditemukan".into()))?;
     ensure_tenant_access(&claims, store.orders[idx].tenant_id)?;
 
+    // Strict forward-only KDS state machine: disallow Cancelled/Refunded bypass & reopening voided orders!
+    if matches!(payload.status, OrderStatus::Cancelled | OrderStatus::Refunded) {
+        return Err(AppError::Forbidden(
+            "Pembatalan/Void pesanan hanya boleh dilakukan melalui endpoint /void dengan otorisasi Owner/Manajer".into(),
+        ));
+    }
+    let current = &store.orders[idx].status;
+    let valid_transition = matches!(
+        (current, &payload.status),
+        (OrderStatus::Received, OrderStatus::Preparing | OrderStatus::Ready | OrderStatus::Served)
+            | (OrderStatus::Preparing, OrderStatus::Ready | OrderStatus::Served)
+            | (OrderStatus::Ready, OrderStatus::Served)
+    ) || current == &payload.status;
+
+    if !valid_transition {
+        return Err(AppError::BadRequest(format!(
+            "Perubahan status pesanan dari {:?} ke {:?} tidak diizinkan",
+            current, payload.status
+        )));
+    }
+
     store.orders[idx].status = payload.status.clone();
     store.orders[idx].updated_at = Utc::now();
     for item in &mut store.orders[idx].items {
@@ -497,9 +621,45 @@ pub async fn void_order(
     ensure_tenant_access(&claims, store.orders[idx].tenant_id)?;
 
     let prev_status = store.orders[idx].status.clone();
+    if matches!(prev_status, OrderStatus::Cancelled | OrderStatus::Refunded) {
+        return Err(AppError::Conflict("Pesanan ini sudah pernah dibatalkan/void".into()));
+    }
     store.orders[idx].status = OrderStatus::Cancelled;
+    if store.orders[idx].payment_status == PaymentStatus::Paid {
+        store.orders[idx].payment_status = PaymentStatus::Refunded;
+    }
     store.orders[idx].updated_at = Utc::now();
     let voided = store.orders[idx].clone();
+
+    // Restore promo quota & sales_30d counter cleanly
+    if let Some(ref pcode) = voided.promo_code {
+        if let Some(promo) = store
+            .promos
+            .iter_mut()
+            .find(|p| p.tenant_id == voided.tenant_id && p.code.eq_ignore_ascii_case(pcode))
+        {
+            promo.quota_used = (promo.quota_used - 1).max(0);
+        }
+    }
+    for item in &voided.items {
+        if let Some(m) = store.menus.iter_mut().find(|m| m.id == item.menu_id) {
+            m.sales_30d = (m.sales_30d - item.quantity).max(0);
+        }
+        if prev_status == OrderStatus::Received {
+            if let Some(ov) = store
+                .branch_menu_overrides
+                .iter_mut()
+                .find(|o| o.branch_id == voided.branch_id && o.menu_id == item.menu_id)
+            {
+                if let Some(ref mut portions) = ov.stock_portion {
+                    *portions += item.quantity;
+                    if *portions > 0 {
+                        ov.is_available = true;
+                    }
+                }
+            }
+        }
+    }
 
     // If order is voided BEFORE kitchen starts preparing, restore recipe ingredients automatically!
     let mut restored_any = false;

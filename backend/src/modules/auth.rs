@@ -220,13 +220,18 @@ pub async fn login(
     Json(payload): Json<LoginRequest>,
 ) -> AppResult<Json<LoginResponse>> {
     let bucket_key = if payload.cashier_pin.is_some() {
-        format!(
-            "pin:{}",
-            payload
-                .branch_id
-                .map(|b| b.to_string())
-                .unwrap_or_else(|| "global".into())
-        )
+        // Security: Use a canonical bucket (never trust arbitrary random branch_id UUIDs to bypass rate limits!)
+        let validated_branch = if let Some(bid) = payload.branch_id {
+            let store = state.store.read().await;
+            if store.branches.iter().any(|b| b.id == bid) {
+                bid.to_string()
+            } else {
+                "global".to_string()
+            }
+        } else {
+            "global".to_string()
+        };
+        format!("pin:{}", validated_branch)
     } else {
         format!(
             "email:{}",

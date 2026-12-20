@@ -459,7 +459,7 @@ export default function CustomerQrTablePage({
                 ? "Mode: Take Away (Bawa Pulang)"
                 : dineInSubMode === "reserve_online"
                 ? `Makan di Sini • ${selectedTableObj?.label || "Pilih Meja"}`
-                : `${bootstrap?.table.label || `Meja ${meja}`} • PIN ${bootstrap?.active_session?.session_pin || "4821"}`}
+                : `${bootstrap?.table.label || `Meja ${meja}`} • Sesi Aktif (Minta PIN di Kasir/Struk)`}
             </span>
             <button
               onClick={() => setDrawerOpen(true)}
@@ -603,19 +603,23 @@ export default function CustomerQrTablePage({
                             Tambah
                           </button>
                         ) : (
-                          <div className="inline-flex items-center gap-2 rounded-xl border border-[#5D9668] bg-white px-1.5 py-1">
+                          <div className="inline-flex items-center gap-1.5 rounded-xl border border-[#5D9668] bg-white p-1">
                             <button
+                              type="button"
+                              aria-label="Kurangi jumlah"
                               onClick={() => updateQty(item, -1)}
-                              className="flex h-6 w-6 items-center justify-center rounded-lg bg-[#E5F3E7] text-[#1F3A2B]"
+                              className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#E5F3E7] text-[#1F3A2B]"
                             >
                               <Minus className="h-3.5 w-3.5" />
                             </button>
-                            <span className="tabular-nums min-w-[1.25rem] text-center text-xs font-extrabold">
+                            <span className="tabular-nums min-w-[1.5rem] text-center text-xs font-extrabold">
                               {qty}
                             </span>
                             <button
+                              type="button"
+                              aria-label="Tambah jumlah"
                               onClick={() => updateQty(item, 1)}
-                              className="flex h-6 w-6 items-center justify-center rounded-lg bg-[#EE6C4D] text-white"
+                              className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#EE6C4D] text-white"
                             >
                               <Plus className="h-3.5 w-3.5" />
                             </button>
@@ -762,10 +766,10 @@ export default function CustomerQrTablePage({
             <p className="tabular-nums text-base font-extrabold">{formatRp(cartSubtotal)}</p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <button
               onClick={handleCallWaiter}
-              className="inline-flex items-center gap-1 rounded-xl bg-white/20 px-3 py-2 text-xs font-bold text-white hover:bg-white/30"
+              className="inline-flex items-center gap-1 rounded-xl bg-white/20 px-2.5 py-2 text-xs font-bold text-white hover:bg-white/30 sm:px-3"
             >
               <BellRing className="h-3.5 w-3.5" />
               Pelayan
@@ -777,10 +781,11 @@ export default function CustomerQrTablePage({
                 setModalError(null);
                 setDrawerOpen(true);
               }}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#EE6C4D] px-4 py-2.5 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#DC5A3B] disabled:opacity-40"
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#EE6C4D] px-3.5 py-2.5 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#DC5A3B] disabled:opacity-40 sm:px-4"
             >
               <ShoppingBag className="h-4 w-4" />
-              Konfirmasi &amp; Bayar
+              <span>Bayar</span>
+              <span className="hidden sm:inline">&amp; Konfirmasi</span>
             </button>
           </div>
         </div>
@@ -800,8 +805,10 @@ export default function CustomerQrTablePage({
                 </p>
               </div>
               <button
+                type="button"
+                aria-label="Tutup keranjang"
                 onClick={() => setDrawerOpen(false)}
-                className="rounded-lg p-1 text-sm font-bold text-[#5C7265] hover:bg-[#E5F3E7]"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-sm font-bold text-[#5C7265] hover:bg-[#E5F3E7]"
               >
                 ✕
               </button>
@@ -954,7 +961,7 @@ export default function CustomerQrTablePage({
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2.5">
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                       <label className="font-bold">
                         Nama Pemesan <span className="text-[#EE6C4D]">*</span>
                         <input
@@ -977,7 +984,7 @@ export default function CustomerQrTablePage({
                       </label>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2.5">
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                       <label className="font-bold">
                         Jumlah Tamu
                         <select

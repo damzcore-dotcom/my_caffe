@@ -302,6 +302,36 @@ pub async fn update_menu_availability(
 
     ensure_tenant_access(&claims, menu.tenant_id)?;
 
+    // Verify branch belongs to this tenant
+    let valid_branch = store
+        .branches
+        .iter()
+        .any(|b| b.id == payload.branch_id && b.tenant_id == menu.tenant_id);
+    if !valid_branch {
+        return Err(AppError::Forbidden(
+            "Cabang tidak sesuai dengan tenant menu ini".into(),
+        ));
+    }
+
+    // Security: ONLY Owner & BranchManager may change branch menu prices (Kitchen may only toggle stock/86!)
+    if payload.price_override.is_some()
+        && !matches!(claims.role, RoleCode::Owner | RoleCode::BranchManager)
+    {
+        return Err(AppError::Forbidden(
+            "Hanya Owner atau Manajer Cabang yang dapat mengubah harga menu".into(),
+        ));
+    }
+    if let Some(p) = payload.price_override {
+        if p < 0 {
+            return Err(AppError::BadRequest("Harga menu tidak boleh negatif".into()));
+        }
+    }
+    if let Some(s) = payload.stock_portion {
+        if s < 0 {
+            return Err(AppError::BadRequest("Stok porsi tidak boleh negatif".into()));
+        }
+    }
+
     if let Some(ov) = store
         .branch_menu_overrides
         .iter_mut()

@@ -515,6 +515,8 @@ pub struct Booking {
     pub end_time: DateTime<Utc>,
     pub dp_amount: i64,
     pub dp_paid: bool,
+    #[serde(default)]
+    pub dp_credit_transferred: bool,
     pub hold_expires_at: Option<DateTime<Utc>>,
     pub status: BookingStatus,
     pub preorder_summary: Option<String>,
@@ -699,6 +701,10 @@ pub struct Payment {
     pub amount: i64,
     pub mdr_fee: i64,
     pub status: PaymentStatus,
+    #[serde(default)]
+    pub settled_order_ids: Vec<Uuid>,
+    #[serde(default)]
+    pub dp_credit_applied: i64,
     pub paid_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
 }

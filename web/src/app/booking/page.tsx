@@ -274,17 +274,17 @@ function PublicBookingContent() {
 
   return (
     <div className="min-h-screen overflow-x-hidden bg-[#FDFCF6] text-[#1F3A2B]">
-      <header className="bg-[#5D9668] px-4 py-4 text-white shadow-xs">
-        <div className="mx-auto flex max-w-6xl items-center justify-between">
-          <Link href="/" className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-[#477A52]">
+      <header className="bg-[#5D9668] px-4 py-3.5 text-white shadow-xs">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
+          <Link href="/" className="flex min-w-0 flex-1 items-center gap-2.5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-[#477A52]">
               <Coffee className="h-5 w-5" />
             </div>
-            <div>
-              <p className="font-display text-base font-extrabold">
+            <div className="min-w-0">
+              <p className="font-display truncate text-sm font-extrabold sm:text-base">
                 Pendopo Coffee Purwakarta
               </p>
-              <p className="text-[11px] text-[#E5F3E7]">
+              <p className="truncate text-[11px] text-[#E5F3E7]">
                 Reservasi Meja &amp; Pre-Order Menu
               </p>
             </div>
@@ -292,10 +292,11 @@ function PublicBookingContent() {
 
           <Link
             href="/"
-            className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-white/30"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-white/20 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/30"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            Kembali ke Beranda
+            <span className="hidden sm:inline">Kembali ke Beranda</span>
+            <span className="sm:hidden">Beranda</span>
           </Link>
         </div>
       </header>
@@ -575,23 +576,25 @@ function PublicBookingContent() {
                                 + Pilih
                               </button>
                             ) : (
-                              <div className="inline-flex items-center gap-1 rounded-lg bg-white px-1 py-0.5 border border-[#5D9668]">
+                              <div className="inline-flex items-center gap-1 rounded-lg border border-[#5D9668] bg-white p-0.5">
                                 <button
                                   type="button"
+                                  aria-label="Kurangi jumlah"
                                   onClick={() => stepPreorder(item, -1)}
-                                  className="flex h-5 w-5 items-center justify-center rounded bg-[#E5F3E7]"
+                                  className="flex h-8 w-8 items-center justify-center rounded-md bg-[#E5F3E7] text-[#1F3A2B]"
                                 >
-                                  <Minus className="h-3 w-3" />
+                                  <Minus className="h-3.5 w-3.5" />
                                 </button>
-                                <span className="tabular-nums min-w-[1rem] text-center text-xs font-extrabold">
+                                <span className="tabular-nums min-w-[1.5rem] text-center text-xs font-extrabold">
                                   {qty}
                                 </span>
                                 <button
                                   type="button"
+                                  aria-label="Tambah jumlah"
                                   onClick={() => stepPreorder(item, 1)}
-                                  className="flex h-5 w-5 items-center justify-center rounded bg-[#EE6C4D] text-white"
+                                  className="flex h-8 w-8 items-center justify-center rounded-md bg-[#EE6C4D] text-white"
                                 >
-                                  <Plus className="h-3 w-3" />
+                                  <Plus className="h-3.5 w-3.5" />
                                 </button>
                               </div>
                             )}

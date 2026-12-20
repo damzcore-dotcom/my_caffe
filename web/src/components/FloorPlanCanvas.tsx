@@ -308,7 +308,9 @@ export function FloorPlanCanvas({
               "radial-gradient(#B8DABF 1.25px, transparent 1.25px), linear-gradient(to right, rgba(184,218,191,0.22) 1px, transparent 1px), linear-gradient(to bottom, rgba(184,218,191,0.22) 1px, transparent 1px)",
             backgroundSize: "20px 20px, 100px 100px, 100px 100px",
           }}
-          className="relative select-none overflow-hidden rounded-2xl border-2 border-dashed border-[#8FC299] bg-[#FDFCF6] shadow-inner touch-none"
+          className={`relative select-none overflow-hidden rounded-2xl border-2 border-dashed border-[#8FC299] bg-[#FDFCF6] shadow-inner ${
+            editable ? "touch-none" : "touch-pan-x touch-pan-y"
+          }`}
         >
           {/* Watermark Floor Label */}
           <div className="pointer-events-none absolute left-3 top-2.5 z-0 rounded-full bg-white/80 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#5C7265]">

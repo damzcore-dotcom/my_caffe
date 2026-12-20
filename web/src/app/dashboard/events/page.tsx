@@ -13,7 +13,6 @@ import {
   Mic2,
   Music,
   Plus,
-  Sparkles,
   Star,
   Ticket,
   Trash2,
@@ -36,7 +35,7 @@ const EVENT_CATEGORIES = [
 
 const QUICK_TEMPLATES = [
   {
-    label: "🎵 Live Music Acoustic",
+    label: "Live Music Acoustic",
     category: "Live Music",
     title: "Live Music Acoustic Malam Minggu",
     event_date: "Sabtu, 27 Des 2026",
@@ -49,7 +48,7 @@ const QUICK_TEMPLATES = [
       "Nikmati suasana malam minggu yang hangat di bawah lampu taman Pendopo sambil diiringi live acoustic band favorit.",
   },
   {
-    label: "⚽ Nobar Bola Layar Lebar",
+    label: "Nobar Bola Layar Lebar",
     category: "Nobar Bola",
     title: "Nonton Bareng Big Match — Layar Lebar HD",
     event_date: "Minggu, 28 Des 2026",
@@ -62,7 +61,7 @@ const QUICK_TEMPLATES = [
       "Dukung tim favoritmu bareng teman-teman di Pendopo Coffee! Tersedia layar lebar HD, audio jernih, dan paket camilan nobar.",
   },
   {
-    label: "☕ Workshop Manual Brew",
+    label: "Workshop Manual Brew",
     category: "Workshop",
     title: "Kelas Seduh Kopi V60 & Coffee Cupping",
     event_date: "Sabtu, 3 Jan 2027",
@@ -172,7 +171,7 @@ function AdminEventsContent({
         });
         setNotice({
           type: "ok",
-          text: `✅ Event "${form.title}" diperbarui dan langsung sinkron ke Landing Page!`,
+          text: `Event "${form.title}" diperbarui dan langsung sinkron ke Landing Page.`,
         });
       } else {
         await authFetch("/admin/events", {
@@ -181,7 +180,7 @@ function AdminEventsContent({
         });
         setNotice({
           type: "ok",
-          text: `✅ Event baru "${form.title}" berhasil dibuat & tampil di Landing Page!`,
+          text: `Event baru "${form.title}" berhasil dibuat dan tampil di Landing Page.`,
         });
       }
       setEditingId(null);
@@ -282,14 +281,21 @@ function AdminEventsContent({
     >
       {notice && (
         <div
-          className={`mb-5 flex items-center justify-between rounded-xl border px-4 py-3 text-xs font-bold ${
+          className={`mb-5 flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs font-semibold ${
             notice.type === "ok"
               ? "border-[#B8DABF] bg-[#E5F3E7] text-[#1F3A2B]"
               : "border-[#F3BFC2] bg-[#FCE4E4] text-[#DC2626]"
           }`}
         >
           <span>{notice.text}</span>
-          <button onClick={() => setNotice(null)}>✕</button>
+          <button
+            type="button"
+            aria-label="Tutup notifikasi"
+            onClick={() => setNotice(null)}
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg hover:bg-black/5"
+          >
+            <X className="h-4 w-4" />
+          </button>
         </div>
       )}
 
@@ -297,7 +303,7 @@ function AdminEventsContent({
         {/* LEFT: Create / Edit Event Form */}
         <form
           onSubmit={handleSubmit}
-          className="rounded-3xl border-2 border-[#B8DABF] bg-white p-5 shadow-2xs lg:col-span-5"
+          className="rounded-2xl border border-[#DCE7DD] bg-white p-5 lg:col-span-5"
         >
           <div className="flex items-center justify-between border-b border-[#DCE7DD] pb-3.5">
             <div className="flex items-center gap-2.5">
@@ -374,7 +380,7 @@ function AdminEventsContent({
               />
             </label>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label className="block font-bold">
                 Kategori Event
                 <select
@@ -401,7 +407,7 @@ function AdminEventsContent({
               </label>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label className="block font-bold">
                 Tanggal / Hari *
                 <input
@@ -425,7 +431,7 @@ function AdminEventsContent({
               </label>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label className="block font-bold">
                 Area / Zona Kafe
                 <input
@@ -494,17 +500,17 @@ function AdminEventsContent({
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
-              <label className="flex items-center gap-2 rounded-xl border border-[#F5DF98] bg-[#FEF5D4]/60 px-3 py-2 font-bold">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <label className="flex items-center gap-2 rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] px-3 py-2 font-semibold">
                 <input
                   type="checkbox"
                   checked={form.is_featured}
                   onChange={(e) => setForm({ ...form, is_featured: e.target.checked })}
-                  className="h-4 w-4 accent-[#EE6C4D]"
+                  className="h-4 w-4 accent-[#5D9668]"
                 />
                 <span>Event Utama (Pin)</span>
               </label>
-              <label className="flex items-center gap-2 rounded-xl border border-[#B8DABF] bg-[#E5F3E7]/60 px-3 py-2 font-bold">
+              <label className="flex items-center gap-2 rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] px-3 py-2 font-semibold">
                 <input
                   type="checkbox"
                   checked={form.is_published}
@@ -518,7 +524,7 @@ function AdminEventsContent({
             <button
               disabled={saving}
               type="submit"
-              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#EE6C4D] py-3 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#DC5A3B] disabled:opacity-50"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#5D9668] py-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#477A52] disabled:opacity-50"
             >
               <Plus className="h-4 w-4" />
               {saving
@@ -544,19 +550,19 @@ function AdminEventsContent({
           </div>
 
           {events.length === 0 ? (
-            <div className="rounded-3xl border-2 border-dashed border-[#B8DABF] bg-white p-10 text-center text-xs text-[#5C7265]">
-              <Sparkles className="mx-auto h-9 w-9 text-[#B8DABF]" />
-              <p className="mt-2 font-bold text-[#1F3A2B]">Belum ada event dibuat.</p>
-              <p className="mt-1">Gunakan form atau template cepat di kiri untuk membuat acara pertama!</p>
+            <div className="rounded-2xl border border-dashed border-[#DCE7DD] bg-white p-10 text-center text-xs text-[#5C7265]">
+              <Music className="mx-auto h-8 w-8 text-[#5C7265]" strokeWidth={1.75} />
+              <p className="mt-2 font-semibold text-[#1F3A2B]">Belum ada event dibuat.</p>
+              <p className="mt-1">Gunakan form atau template cepat di kiri untuk membuat acara pertama.</p>
             </div>
           ) : (
             <div className="space-y-4">
               {events.map((ev) => (
                 <article
                   key={ev.id}
-                  className={`flex flex-col gap-4 rounded-3xl border-2 bg-white p-4 shadow-2xs transition sm:flex-row ${
+                  className={`flex flex-col gap-4 rounded-2xl border bg-white p-4 transition-colors sm:flex-row ${
                     ev.is_published
-                      ? "border-[#B8DABF]"
+                      ? "border-[#DCE7DD]"
                       : "border-[#DCE7DD] opacity-70"
                   }`}
                 >

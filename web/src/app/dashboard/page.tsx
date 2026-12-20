@@ -4,23 +4,19 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
-  ArrowRight,
+  ArrowUpRight,
   BarChart3,
-  Calendar,
+  Building2,
+  CalendarClock,
   ChefHat,
   CreditCard,
-  MapPin,
-  Music,
-  Package,
-  Palette,
-  Settings,
+  ReceiptText,
+  RefreshCw,
   ShieldCheck,
-  Sparkles,
   TrendingUp,
-  UtensilsCrossed,
 } from "lucide-react";
 import { authFetch, formatRp, formatTimeWib } from "@/lib/api";
-import type { DashboardSummary } from "@/lib/types";
+import type { BranchPerformance, DashboardSummary } from "@/lib/types";
 import { StaffGuard } from "@/components/StaffGuard";
 import { DashboardShell } from "@/components/DashboardShell";
 
@@ -45,29 +41,70 @@ function OwnerDashboardContent({
   onLogout: () => void;
 }) {
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
+  const [branchOptions, setBranchOptions] = useState<BranchPerformance[]>([]);
   const [selectedBranchId, setSelectedBranchId] = useState<string>("all");
+  const [loading, setLoading] = useState<boolean>(true);
+  const [refreshing, setRefreshing] = useState<boolean>(false);
+  const [lastUpdated, setLastUpdated] = useState<string>("");
 
-  const loadDashboard = useCallback(async () => {
-    const query = selectedBranchId === "all" ? "" : `?branch_id=${selectedBranchId}`;
-    try {
-      const sumRes = await authFetch<DashboardSummary>(`/dashboard/summary${query}`);
-      setSummary(sumRes);
-    } catch {
-      // ignore
-    }
-  }, [selectedBranchId]);
+  const loadDashboard = useCallback(
+    async (isManual = false) => {
+      if (isManual) setRefreshing(true);
+      const query =
+        selectedBranchId === "all" ? "" : `?branch_id=${selectedBranchId}`;
+      try {
+        const sumRes = await authFetch<DashboardSummary>(
+          `/dashboard/summary${query}`
+        );
+        setSummary(sumRes);
+        if (selectedBranchId === "all" && sumRes.branch_performances.length > 0) {
+          setBranchOptions(sumRes.branch_performances);
+        }
+        setLastUpdated(
+          new Date().toLocaleTimeString("id-ID", {
+            hour: "2-digit",
+            minute: "2-digit",
+          })
+        );
+      } catch {
+        // ignore network hiccup
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [selectedBranchId]
+  );
 
   useEffect(() => {
-    loadDashboard();
+    loadDashboard(false);
   }, [loadDashboard]);
+
+  const branches = summary?.branch_performances || [];
+  const totalRevenueToday = summary?.total_revenue_today || 0;
+  const totalTxToday = summary?.total_transactions_today || 0;
+  const avgOrderValue =
+    totalTxToday > 0 ? Math.round(totalRevenueToday / totalTxToday) : 0;
+
+  const openBranchesCount = branches.filter((b) => b.is_open).length;
+  const totalOccupiedTables = branches.reduce(
+    (acc, b) => acc + (b.occupied_tables || 0),
+    0
+  );
+  const totalTables = branches.reduce((acc, b) => acc + (b.total_tables || 0), 0);
+  const occupancyPct =
+    totalTables > 0 ? Math.round((totalOccupiedTables / totalTables) * 100) : 0;
+
+  const criticalStock = summary?.critical_stock_alerts || 0;
 
   const maxBranchRevenue = Math.max(
     1,
-    ...(summary?.branch_performances.map((b) => b.revenue_today) || [1])
+    ...branches.map((b) => b.revenue_today)
   );
-  const maxPeakOrders = Math.max(
-    1,
-    ...(summary?.peak_hours.map((p) => p.orders) || [1])
+  const peakHours = summary?.peak_hours || [];
+  const maxPeakOrders = Math.max(1, ...peakHours.map((p) => p.orders));
+  const peakSlot = peakHours.find(
+    (p) => p.orders === maxPeakOrders && p.orders > 0
   );
 
   const todayDateStr = new Date().toLocaleDateString("id-ID", {
@@ -77,464 +114,598 @@ function OwnerDashboardContent({
     year: "numeric",
   });
 
+  const dropdownBranches =
+    branchOptions.length > 0 ? branchOptions : branches;
+
   return (
     <DashboardShell
       session={session}
       onLogout={onLogout}
-      title="Ringkasan Operasional & Performa"
-      subtitle="Pantau omzet real-time, keterisian meja, stok bahan, dan kontrol penuh seluruh sistem kafe."
+      title="Ringkasan Operasional"
+      subtitle="Pantau performa penjualan, keterisian meja, menu terlaris, dan aktivitas keamanan cabang."
       headerRight={
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            value={selectedBranchId}
-            onChange={(e) => setSelectedBranchId(e.target.value)}
-            className="rounded-xl border border-[#B8DABF] bg-[#E5F3E7] px-3.5 py-2 text-xs font-extrabold text-[#1F3A2B] focus:border-[#5D9668] focus:outline-none"
-          >
-            <option value="all">Semua Cabang ({summary?.branch_performances.length || 3})</option>
-            <option value="11111111-0001-0001-0001-111111111111">
-              Pendopo Purwakarta (Sadang)
-            </option>
-            <option value="11111111-0002-0002-0002-111111111111">
-              Pendopo Situ Buleud
-            </option>
-            <option value="11111111-0003-0003-0003-111111111111">
-              Pendopo Karawang
-            </option>
-          </select>
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+          <div className="relative min-w-0 flex-1 sm:flex-none">
+            <select
+              aria-label="Pilih Cabang"
+              value={selectedBranchId}
+              onChange={(e) => setSelectedBranchId(e.target.value)}
+              className="w-full max-w-full rounded-lg border border-[#DCE7DD] bg-[#FDFCF6] px-3 py-2 text-xs font-semibold text-[#1F3A2B] transition-colors focus:border-[#5D9668] focus:outline-none sm:w-auto sm:min-w-[200px]"
+            >
+              <option value="all">
+                Semua Cabang ({dropdownBranches.length || 1})
+              </option>
+              {dropdownBranches.map((b) => (
+                <option key={b.branch_id} value={b.branch_id}>
+                  {b.branch_name}
+                </option>
+              ))}
+            </select>
+          </div>
 
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#F5DF98] bg-[#FEF5D4] px-3.5 py-1.5 text-xs font-extrabold text-[#92400E]">
-            <ShieldCheck className="h-3.5 w-3.5" />
-            Paket {summary?.plan_code || "Bisnis"}
-          </span>
+          <button
+            type="button"
+            onClick={() => loadDashboard(true)}
+            disabled={refreshing}
+            title="Segarkan Data"
+            aria-label="Segarkan Data"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#DCE7DD] bg-white text-[#5C7265] transition-colors hover:bg-[#FDFCF6] hover:text-[#1F3A2B] disabled:opacity-50"
+          >
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`}
+            />
+          </button>
         </div>
       }
     >
       <div className="space-y-6">
-        {/* Executive Welcome Hero Banner */}
-        <section className="relative overflow-hidden rounded-3xl border-2 border-[#B8DABF] bg-gradient-to-r from-[#1F3A2B] via-[#2C523D] to-[#477A52] p-5 text-white shadow-md sm:p-7">
-          <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-[#FEF5D4]/15 blur-3xl" />
-          <div className="pointer-events-none absolute bottom-0 left-1/3 h-32 w-64 rounded-full bg-[#EE6C4D]/15 blur-2xl" />
-
-          <div className="relative flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-[11px] font-bold text-[#FEF5D4] backdrop-blur-xs">
-                <Sparkles className="h-3.5 w-3.5" />
-                {todayDateStr}
-              </span>
-              <h2 className="font-display mt-2.5 text-2xl font-extrabold tracking-tight sm:text-3xl">
-                Selamat Datang, {session.user.full_name}
-              </h2>
-              <p className="mt-1 max-w-xl text-xs text-[#E5F3E7]/90 sm:text-sm">
-                Semua transaksi POS, antrean Dapur (KDS), reservasi web, dan stok resep bahan terpantau langsung di satu layar.
-              </p>
+        {/* Quiet Executive Action Strip (No decorative gradient banner or filler) */}
+        <section className="flex flex-col gap-3 rounded-2xl border border-[#DCE7DD] bg-white px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[#5C7265]">
+              <span className="font-medium text-[#1F3A2B]">{todayDateStr}</span>
+              <span aria-hidden="true">•</span>
+              <span>Halo, {session.user.full_name}</span>
+              {summary?.plan_code && (
+                <>
+                  <span aria-hidden="true">•</span>
+                  <span className="font-medium text-[#477A52]">
+                    Paket {summary.plan_code}
+                  </span>
+                </>
+              )}
+              {lastUpdated && (
+                <>
+                  <span aria-hidden="true" className="hidden sm:inline">
+                    •
+                  </span>
+                  <span className="tabular-nums hidden sm:inline">
+                    Diperbarui {lastUpdated}
+                  </span>
+                </>
+              )}
             </div>
+          </div>
 
-            <div className="flex flex-wrap items-center gap-2.5">
-              <Link
-                href="/pos"
-                className="inline-flex items-center gap-2 rounded-2xl bg-[#EE6C4D] px-5 py-3 text-xs font-extrabold text-white shadow-lg shadow-black/20 transition hover:-translate-y-0.5 hover:bg-[#DC5A3B]"
-              >
-                <CreditCard className="h-4 w-4" />
-                Buka Layar Kasir (POS)
-              </Link>
-              <Link
-                href="/kds"
-                className="inline-flex items-center gap-2 rounded-2xl border border-white/25 bg-white/15 px-5 py-3 text-xs font-extrabold text-white backdrop-blur-xs transition hover:bg-white/25"
-              >
-                <ChefHat className="h-4 w-4 text-[#FEF5D4]" />
-                Layar Dapur (KDS)
-              </Link>
-            </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/dashboard/reports"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#DCE7DD] bg-[#FDFCF6] px-3 py-2 text-xs font-semibold text-[#1F3A2B] transition-colors hover:bg-[#E5F3E7]"
+            >
+              <BarChart3 className="h-3.5 w-3.5 text-[#477A52]" />
+              Laporan P&amp;L
+            </Link>
+            <Link
+              href="/kds"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#DCE7DD] bg-[#FDFCF6] px-3 py-2 text-xs font-semibold text-[#1F3A2B] transition-colors hover:bg-[#E5F3E7]"
+            >
+              <ChefHat className="h-3.5 w-3.5 text-[#477A52]" />
+              Layar Dapur
+            </Link>
+            <Link
+              href="/pos"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#5D9668] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#477A52]"
+            >
+              <CreditCard className="h-3.5 w-3.5" />
+              Buka Kasir
+            </Link>
           </div>
         </section>
 
-        {/* 4 Elevated Pastel Pop KPI Cards */}
+        {/* 4 Precision KPI Cards — Unified Hairline Surface, 100% Real Data */}
         <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <div className="group rounded-3xl border-2 border-[#B8DABF] bg-white p-5 shadow-2xs transition hover:-translate-y-0.5 hover:shadow-md">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-extrabold text-[#477A52]">
-                Total Omzet Hari Ini
+          {/* KPI 1: Revenue */}
+          <div className="rounded-2xl border border-[#DCE7DD] bg-white p-5 transition-colors hover:border-[#B8DABF]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-[#5C7265]">
+                Omzet Hari Ini
               </span>
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#E5F3E7] text-[#477A52]">
-                <TrendingUp className="h-4 w-4" />
-              </div>
+              <TrendingUp className="h-4 w-4 text-[#477A52]" strokeWidth={1.75} />
             </div>
-            <p className="tabular-nums font-display mt-3 text-3xl font-extrabold text-[#1F3A2B]">
-              {formatRp(summary?.total_revenue_today || 0)}
-            </p>
-            <div className="mt-2 inline-flex items-center gap-1 rounded-full bg-[#E5F3E7] px-2.5 py-0.5 text-[11px] font-extrabold text-[#2F855A]">
-              +14,2% vs rata-rata pekan lalu
-            </div>
-          </div>
-
-          <div className="group rounded-3xl border-2 border-[#F5DF98] bg-white p-5 shadow-2xs transition hover:-translate-y-0.5 hover:shadow-md">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-extrabold text-[#B45309]">
-                Total Transaksi
-              </span>
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#FEF5D4] text-[#B45309]">
-                <BarChart3 className="h-4 w-4" />
-              </div>
-            </div>
-            <p className="tabular-nums font-display mt-3 text-3xl font-extrabold text-[#1F3A2B]">
-              {summary?.total_transactions_today || 0}
-            </p>
-            <p className="mt-2 text-xs font-semibold text-[#5C7265]">
-              68% QRIS Dinamis • 32% Tunai
+            {loading ? (
+              <div className="mt-3 h-8 w-36 animate-pulse rounded-md bg-[#F3F8F4]" />
+            ) : (
+              <p className="tabular-nums font-display mt-2.5 text-2xl font-bold tracking-tight text-[#1F3A2B] sm:text-[26px]">
+                {formatRp(totalRevenueToday)}
+              </p>
+            )}
+            <p className="tabular-nums mt-2 text-xs text-[#5C7265]">
+              {totalTxToday > 0
+                ? `Rata-rata ${formatRp(avgOrderValue)} per transaksi`
+                : "Belum ada transaksi selesai hari ini"}
             </p>
           </div>
 
-          <div className="group rounded-3xl border-2 border-[#B7D5F0] bg-white p-5 shadow-2xs transition hover:-translate-y-0.5 hover:shadow-md">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-extrabold text-[#1D4ED8]">
-                Booking &amp; Reservasi
+          {/* KPI 2: Transactions */}
+          <div className="rounded-2xl border border-[#DCE7DD] bg-white p-5 transition-colors hover:border-[#B8DABF]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-[#5C7265]">
+                Transaksi Tercatat
               </span>
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#E3F0FB] text-[#1D4ED8]">
-                <Calendar className="h-4 w-4" />
-              </div>
+              <ReceiptText className="h-4 w-4 text-[#5C7265]" strokeWidth={1.75} />
             </div>
-            <p className="tabular-nums font-display mt-3 text-3xl font-extrabold text-[#1F3A2B]">
-              {summary?.active_bookings_today || 0}
+            {loading ? (
+              <div className="mt-3 h-8 w-20 animate-pulse rounded-md bg-[#F3F8F4]" />
+            ) : (
+              <p className="tabular-nums font-display mt-2.5 text-2xl font-bold tracking-tight text-[#1F3A2B] sm:text-[26px]">
+                {totalTxToday}
+              </p>
+            )}
+            <p className="tabular-nums mt-2 text-xs text-[#5C7265]">
+              {branches.length > 0
+                ? `${openBranchesCount} dari ${branches.length} cabang sedang beroperasi`
+                : "Memuat status operasional cabang"}
             </p>
-            <Link
-              href="/dashboard/tables"
-              className="mt-2 inline-flex items-center gap-1 text-xs font-extrabold text-[#2563EB] hover:underline"
-            >
-              Kelola denah &amp; check-in <ArrowRight className="h-3 w-3" />
-            </Link>
           </div>
 
-          <div className="group rounded-3xl border-2 border-[#F3BFC2] bg-white p-5 shadow-2xs transition hover:-translate-y-0.5 hover:shadow-md">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-extrabold text-[#DC2626]">
-                Peringatan Stok Kritis
+          {/* KPI 3: Bookings & Table Occupancy */}
+          <div className="rounded-2xl border border-[#DCE7DD] bg-white p-5 transition-colors hover:border-[#B8DABF]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-[#5C7265]">
+                Reservasi &amp; Okupansi
               </span>
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#FCE4E4] text-[#DC2626]">
-                <AlertTriangle className="h-4 w-4" />
-              </div>
+              <CalendarClock className="h-4 w-4 text-[#5C7265]" strokeWidth={1.75} />
             </div>
-            <p className="tabular-nums font-display mt-3 text-3xl font-extrabold text-[#DC2626]">
-              {summary?.critical_stock_alerts || 0} Bahan
-            </p>
-            <Link
-              href="/dashboard/inventory"
-              className="mt-2 inline-flex items-center gap-1 text-xs font-extrabold text-[#EE6C4D] hover:underline"
-            >
-              Kelola &amp; restock sekarang <ArrowRight className="h-3 w-3" />
-            </Link>
+            {loading ? (
+              <div className="mt-3 h-8 w-28 animate-pulse rounded-md bg-[#F3F8F4]" />
+            ) : (
+              <div className="mt-2.5 flex items-baseline gap-2">
+                <p className="tabular-nums font-display text-2xl font-bold tracking-tight text-[#1F3A2B] sm:text-[26px]">
+                  {summary?.active_bookings_today || 0}
+                </p>
+                <span className="text-xs font-medium text-[#5C7265]">
+                  booking aktif
+                </span>
+              </div>
+            )}
+            <div className="mt-2 flex items-center justify-between gap-2 text-xs">
+              <span className="tabular-nums text-[#5C7265]">
+                Meja terisi {totalOccupiedTables}/{totalTables} ({occupancyPct}%)
+              </span>
+              <Link
+                href="/dashboard/tables"
+                className="inline-flex items-center gap-0.5 font-semibold text-[#477A52] hover:underline"
+              >
+                Denah
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
           </div>
-        </section>
 
-        {/* Quick Admin Control Center Shortcuts */}
-        <section>
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="font-display text-base font-extrabold text-[#1F3A2B]">
-              Akses Cepat Pengaturan Admin
-            </h2>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-            {[
-              {
-                href: "/dashboard/landing",
-                title: "Landing Page",
-                sub: "Promo, hero & galeri",
-                icon: Palette,
-                bg: "bg-[#E3F0FB] border-[#B7D5F0]",
-                iconBg: "bg-[#2563EB]",
-              },
-              {
-                href: "/dashboard/events",
-                title: "Event & Nobar",
-                sub: "Live music & acara",
-                icon: Music,
-                bg: "bg-[#FEF5D4] border-[#F5DF98]",
-                iconBg: "bg-[#EE6C4D]",
-              },
-              {
-                href: "/dashboard/menus",
-                title: "Menu & Harga",
-                sub: "109 menu & stok",
-                icon: UtensilsCrossed,
-                bg: "bg-[#E5F3E7] border-[#B8DABF]",
-                iconBg: "bg-[#5D9668]",
-              },
-              {
-                href: "/dashboard/tables?mode=designer",
-                title: "Layout Meja",
-                sub: "Peta drag-and-drop",
-                icon: MapPin,
-                bg: "bg-[#FCE4E4] border-[#F3BFC2]",
-                iconBg: "bg-[#D97706]",
-              },
-              {
-                href: "/dashboard/inventory",
-                title: "Stok & Opname",
-                sub: "Bahan & waste log",
-                icon: Package,
-                bg: "bg-[#E5F3E7] border-[#B8DABF]",
-                iconBg: "bg-[#0D9488]",
-              },
-              {
-                href: "/dashboard/settings",
-                title: "Cabang & QRIS",
-                sub: "1/Multi cabang, PBJT",
-                icon: Settings,
-                bg: "bg-[#F1F5F9] border-[#CBD5E1]",
-                iconBg: "bg-[#1F3A2B]",
-              },
-            ].map((item) => {
-              const Icon = item.icon;
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className={`group flex flex-col justify-between rounded-2xl border-2 p-3.5 transition hover:-translate-y-0.5 hover:shadow-md ${item.bg}`}
+          {/* KPI 4: Critical Stock Alerts */}
+          <div
+            className={`rounded-2xl border bg-white p-5 transition-colors ${
+              criticalStock > 0
+                ? "border-[#F3BFC2] hover:border-[#DC2626]"
+                : "border-[#DCE7DD] hover:border-[#B8DABF]"
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-[#5C7265]">
+                Peringatan Stok Bahan
+              </span>
+              <AlertTriangle
+                className={`h-4 w-4 ${
+                  criticalStock > 0 ? "text-[#DC2626]" : "text-[#5C7265]"
+                }`}
+                strokeWidth={1.75}
+              />
+            </div>
+            {loading ? (
+              <div className="mt-3 h-8 w-24 animate-pulse rounded-md bg-[#F3F8F4]" />
+            ) : (
+              <div className="mt-2.5 flex items-baseline gap-2">
+                <p
+                  className={`tabular-nums font-display text-2xl font-bold tracking-tight sm:text-[26px] ${
+                    criticalStock > 0 ? "text-[#DC2626]" : "text-[#1F3A2B]"
+                  }`}
                 >
-                  <div className="flex items-center justify-between">
-                    <div
-                      className={`flex h-9 w-9 items-center justify-center rounded-xl text-white shadow-xs ${item.iconBg}`}
-                    >
-                      <Icon className="h-4 w-4" />
-                    </div>
-                    <ArrowRight className="h-3.5 w-3.5 text-[#5C7265] transition group-hover:translate-x-0.5 group-hover:text-[#1F3A2B]" />
-                  </div>
-                  <div className="mt-3">
-                    <p className="font-display text-sm font-extrabold text-[#1F3A2B]">
-                      {item.title}
-                    </p>
-                    <p className="text-[11px] font-medium text-[#5C7265]">{item.sub}</p>
-                  </div>
-                </Link>
-              );
-            })}
+                  {criticalStock}
+                </p>
+                <span className="text-xs font-medium text-[#5C7265]">
+                  bahan di bawah batas
+                </span>
+              </div>
+            )}
+            <div className="mt-2 flex items-center justify-between gap-2 text-xs">
+              <span className="text-[#5C7265]">
+                {criticalStock > 0
+                  ? "Perlu restock segera"
+                  : "Semua stok aman"}
+              </span>
+              <Link
+                href="/dashboard/inventory"
+                className={`inline-flex items-center gap-0.5 font-semibold hover:underline ${
+                  criticalStock > 0 ? "text-[#DC2626]" : "text-[#477A52]"
+                }`}
+              >
+                Inventori
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
           </div>
         </section>
 
-        {/* Charts Row */}
+        {/* Analytical Charts Row */}
         <section className="grid gap-5 lg:grid-cols-12">
-          <div className="rounded-3xl border border-[#DCE7DD] bg-white p-5 shadow-2xs lg:col-span-7">
-            <div className="flex items-center justify-between">
+          {/* Revenue Comparison by Branch */}
+          <div className="rounded-2xl border border-[#DCE7DD] bg-white p-5 lg:col-span-7">
+            <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#DCE7DD]/60 pb-4">
               <div>
-                <h2 className="font-display text-lg font-extrabold">
-                  Perbandingan Omzet per Cabang
+                <h2 className="font-display text-base font-bold text-[#1F3A2B]">
+                  Perbandingan Omzet Cabang
                 </h2>
-                <p className="text-xs text-[#5C7265]">
-                  Akumulasi penjualan bersih hari ini secara real-time
+                <p className="mt-0.5 text-xs text-[#5C7265]">
+                  Kontribusi penjualan bersih hari ini per outlet
                 </p>
               </div>
-              <span className="rounded-full bg-[#E5F3E7] px-3 py-1 text-[11px] font-extrabold text-[#477A52]">
-                Live Sync
+              <span className="tabular-nums text-xs font-semibold text-[#5C7265]">
+                Total {formatRp(totalRevenueToday)}
               </span>
             </div>
-            <div className="mt-5 space-y-4">
-              {summary?.branch_performances.map((b) => {
-                const pct = Math.max(
-                  10,
-                  Math.round((b.revenue_today / maxBranchRevenue) * 100)
-                );
-                return (
-                  <div
-                    key={b.branch_id}
-                    className="rounded-2xl border border-[#DCE7DD]/80 bg-[#FDFCF6] p-3.5"
-                  >
-                    <div className="flex items-center justify-between gap-2 text-xs font-bold">
-                      <div className="min-w-0">
-                        <span className="font-extrabold text-[#1F3A2B]">
-                          {b.branch_name}
-                        </span>
-                        <span className="ml-1.5 text-[11px] font-medium text-[#5C7265]">
-                          ({b.city})
-                        </span>
+
+            <div className="mt-4 space-y-4">
+              {branches.length === 0 && !loading ? (
+                <p className="py-8 text-center text-xs text-[#5C7265]">
+                  Belum ada data cabang untuk ditampilkan.
+                </p>
+              ) : (
+                branches.map((b) => {
+                  const pct =
+                    b.revenue_today > 0
+                      ? Math.max(
+                          4,
+                          Math.round((b.revenue_today / maxBranchRevenue) * 100)
+                        )
+                      : 0;
+                  const sharePct =
+                    totalRevenueToday > 0
+                      ? Math.round((b.revenue_today / totalRevenueToday) * 100)
+                      : 0;
+                  return (
+                    <div key={b.branch_id} className="space-y-1.5">
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <Building2 className="h-3.5 w-3.5 shrink-0 text-[#5C7265]" />
+                          <span className="truncate text-sm font-semibold text-[#1F3A2B]">
+                            {b.branch_name}
+                          </span>
+                          <span className="hidden text-xs text-[#5C7265] sm:inline">
+                            {b.city}
+                          </span>
+                        </div>
+                        <div className="tabular-nums flex items-baseline gap-2.5 text-xs">
+                          <span className="text-[#5C7265]">
+                            {b.transactions_today} trx ({sharePct}%)
+                          </span>
+                          <span className="font-semibold text-[#1F3A2B]">
+                            {formatRp(b.revenue_today)}
+                          </span>
+                        </div>
                       </div>
-                      <span className="tabular-nums shrink-0 text-sm font-extrabold text-[#EE6C4D]">
-                        {formatRp(b.revenue_today)}
-                      </span>
+                      <div className="h-2 w-full overflow-hidden rounded-full bg-[#F3F8F4]">
+                        <div
+                          className="h-full rounded-full bg-[#5D9668] transition-all duration-500"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
                     </div>
-                    <div className="mt-2 h-3 w-full overflow-hidden rounded-full bg-[#E5F3E7]">
-                      <div
-                        className="h-full rounded-full bg-gradient-to-r from-[#5D9668] via-[#7AB383] to-[#EE6C4D] transition-all duration-500"
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
+                  );
+                })
+              )}
             </div>
           </div>
 
-          <div className="rounded-3xl border border-[#DCE7DD] bg-white p-5 shadow-2xs lg:col-span-5">
-            <div className="flex items-center justify-between">
+          {/* Peak Hours Distribution */}
+          <div className="rounded-2xl border border-[#DCE7DD] bg-white p-5 lg:col-span-5">
+            <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#DCE7DD]/60 pb-4">
               <div>
-                <h2 className="font-display text-lg font-extrabold">Tren Jam Ramai</h2>
-                <p className="text-xs text-[#5C7265]">
-                  Distribusi jumlah order masuk per jam
+                <h2 className="font-display text-base font-bold text-[#1F3A2B]">
+                  Distribusi Jam Ramai
+                </h2>
+                <p className="mt-0.5 text-xs text-[#5C7265]">
+                  Volume order masuk berdasarkan jam operasional
                 </p>
               </div>
-              <span className="rounded-full bg-[#FEF5D4] px-2.5 py-1 text-[10px] font-extrabold text-[#92400E]">
-                Puncak: {maxPeakOrders} order
-              </span>
+              {peakSlot && (
+                <span className="tabular-nums rounded-md bg-[#E5F3E7] px-2 py-0.5 text-[11px] font-semibold text-[#1F3A2B]">
+                  Puncak {peakSlot.hour} ({peakSlot.orders})
+                </span>
+              )}
             </div>
-            <div className="mt-6 flex h-48 items-end justify-between gap-2.5 px-1">
-              {summary?.peak_hours.map((pt) => {
-                const hPct = Math.max(
-                  15,
-                  Math.round((pt.orders / maxPeakOrders) * 100)
-                );
-                const isPeak = pt.orders === maxPeakOrders;
-                return (
-                  <div
-                    key={pt.hour}
-                    className="flex flex-1 flex-col items-center gap-1.5"
-                  >
-                    <span
-                      className={`tabular-nums rounded-md px-1.5 py-0.5 text-[10px] font-extrabold ${
-                        isPeak
-                          ? "bg-[#FCE4E4] text-[#DC2626]"
-                          : "text-[#5C7265]"
-                      }`}
+
+            <div className="mt-5 overflow-x-auto pb-1">
+              <div className="flex h-44 min-w-[280px] items-end justify-between gap-2 border-b border-[#DCE7DD] px-1 pb-2">
+                {peakHours.map((pt) => {
+                  const hPct =
+                    pt.orders > 0
+                      ? Math.max(12, Math.round((pt.orders / maxPeakOrders) * 100))
+                      : 4;
+                  const isPeak = pt.orders === maxPeakOrders && pt.orders > 0;
+                  return (
+                    <div
+                      key={pt.hour}
+                      className="flex flex-1 flex-col items-center gap-1.5"
                     >
-                      {pt.orders}
-                    </span>
-                    <div className="flex h-32 w-full items-end rounded-t-xl bg-[#F3F8F4] p-0.5">
-                      <div
-                        className={`w-full rounded-t-xl transition-all duration-500 ${
+                      <span
+                        className={`tabular-nums text-[11px] ${
                           isPeak
-                            ? "bg-gradient-to-t from-[#EE6C4D] to-[#F59E0B]"
-                            : "bg-gradient-to-t from-[#477A52] to-[#7AB383]"
+                            ? "font-bold text-[#EE6C4D]"
+                            : "font-medium text-[#5C7265]"
                         }`}
-                        style={{ height: `${hPct}%` }}
-                      />
+                      >
+                        {pt.orders}
+                      </span>
+                      <div className="flex h-32 w-full max-w-[34px] items-end rounded-t-md bg-[#F3F8F4]/70">
+                        <div
+                          className={`w-full rounded-t-md transition-all duration-500 ${
+                            isPeak ? "bg-[#EE6C4D]" : "bg-[#5D9668]"
+                          }`}
+                          style={{ height: `${hPct}%` }}
+                        />
+                      </div>
                     </div>
-                    <span className="tabular-nums text-[10px] font-bold text-[#5C7265]">
-                      {pt.hour}
-                    </span>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
+              <div className="mt-2 flex min-w-[280px] justify-between gap-2 px-1">
+                {peakHours.map((pt) => (
+                  <span
+                    key={pt.hour}
+                    className="tabular-nums flex-1 text-center text-[10px] font-medium text-[#5C7265]"
+                  >
+                    {pt.hour}
+                  </span>
+                ))}
+              </div>
             </div>
           </div>
         </section>
 
-        {/* Bottom Tables: Branch Status + Security Audit Log */}
+        {/* Operations, Top Menus & Security Audit */}
         <section className="grid gap-5 lg:grid-cols-12">
-          <div className="rounded-3xl border border-[#DCE7DD] bg-white p-5 shadow-2xs lg:col-span-7">
-            <h2 className="font-display text-lg font-extrabold">
-              Status Operasional Cabang Hari Ini
-            </h2>
-
-            {/* Mobile Cards */}
-            <div className="mt-4 space-y-2.5 sm:hidden">
-              {summary?.branch_performances.map((b) => (
-                <div
-                  key={b.branch_id}
-                  className="rounded-2xl border border-[#DCE7DD] bg-[#FDFCF6] p-3.5 text-xs"
-                >
-                  <div className="flex items-center justify-between">
-                    <p className="font-extrabold">{b.branch_name}</p>
-                    <span className="rounded-full bg-[#E5F3E7] px-2.5 py-0.5 text-[10px] font-extrabold text-[#2F855A]">
-                      {b.is_open ? "BUKA" : "TUTUP"}
-                    </span>
-                  </div>
-                  <p className="mt-0.5 text-[11px] text-[#5C7265]">
-                    {b.city} • Kasir: {b.active_cashier}
+          <div className="space-y-5 lg:col-span-7">
+            {/* Branch Operational Status */}
+            <div className="rounded-2xl border border-[#DCE7DD] bg-white p-5">
+              <div className="flex items-center justify-between gap-2 border-b border-[#DCE7DD]/60 pb-3.5">
+                <div>
+                  <h2 className="font-display text-base font-bold text-[#1F3A2B]">
+                    Status Operasional Cabang
+                  </h2>
+                  <p className="mt-0.5 text-xs text-[#5C7265]">
+                    Shift kasir aktif, keterisian meja, dan status buka outlet
                   </p>
-                  <div className="mt-2 flex items-center justify-between border-t border-[#DCE7DD] pt-2">
-                    <span className="tabular-nums font-extrabold text-[#EE6C4D]">
-                      {formatRp(b.revenue_today)}
-                    </span>
-                    <span className="tabular-nums font-bold text-[#5C7265]">
-                      Meja: {b.occupied_tables}/{b.total_tables}
-                    </span>
-                  </div>
                 </div>
-              ))}
-            </div>
-
-            {/* Desktop Table */}
-            <div className="mt-4 hidden overflow-x-auto sm:block">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-[#DCE7DD] text-[10px] font-extrabold uppercase tracking-wider text-[#5C7265]">
-                    <th className="pb-2.5">Cabang</th>
-                    <th className="pb-2.5">Status</th>
-                    <th className="pb-2.5">Kasir Shift</th>
-                    <th className="pb-2.5 text-right">Penjualan</th>
-                    <th className="pb-2.5 text-center">Meja Terisi</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#DCE7DD]/70">
-                  {summary?.branch_performances.map((b) => (
-                    <tr key={b.branch_id} className="transition hover:bg-[#FDFCF6]">
-                      <td className="py-3 font-extrabold text-[#1F3A2B]">
-                        {b.branch_name}
-                        <span className="block text-[11px] font-medium text-[#5C7265]">
-                          {b.city}
-                        </span>
-                      </td>
-                      <td className="py-3">
-                        <span className="inline-flex items-center gap-1 rounded-full bg-[#E5F3E7] px-2.5 py-0.5 text-[10px] font-extrabold text-[#2F855A]">
-                          <span className="h-1.5 w-1.5 rounded-full bg-[#2F855A]" />
-                          {b.is_open ? "BUKA" : "TUTUP"}
-                        </span>
-                      </td>
-                      <td className="py-3 font-semibold text-[#5C7265]">
-                        {b.active_cashier}
-                      </td>
-                      <td className="tabular-nums py-3 text-right font-extrabold text-[#1F3A2B]">
-                        {formatRp(b.revenue_today)}
-                      </td>
-                      <td className="tabular-nums py-3 text-center">
-                        <span className="rounded-lg bg-[#FEF5D4] px-2 py-1 font-extrabold text-[#92400E]">
-                          {b.occupied_tables}/{b.total_tables}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          <div className="rounded-3xl border border-[#DCE7DD] bg-white p-5 shadow-2xs lg:col-span-5">
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="font-display text-lg font-extrabold">
-                  Audit Log Keamanan
-                </h2>
-                <p className="text-xs text-[#5C7265]">
-                  Catatan otorisasi PIN, void &amp; perubahan sistem
-                </p>
+                <Link
+                  href="/dashboard/settings"
+                  className="text-xs font-semibold text-[#477A52] hover:underline"
+                >
+                  Atur cabang
+                </Link>
               </div>
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#E5F3E7] text-[#477A52]">
-                <ShieldCheck className="h-4 w-4" />
-              </div>
-            </div>
-            <div className="mt-4 max-h-[300px] space-y-2.5 overflow-y-auto pr-1">
-              {summary?.recent_audit_logs.slice(0, 8).map((log) => {
-                const isDanger = log.action.includes("FORCE") || log.action.includes("VOID");
-                return (
-                  <div
-                    key={log.id}
-                    className={`rounded-2xl border px-3.5 py-2.5 text-xs ${
-                      isDanger
-                        ? "border-[#F3BFC2] bg-[#FCE4E4]/50"
-                        : "border-[#DCE7DD] bg-[#FDFCF6]"
-                    }`}
-                  >
+
+              {/* Mobile Cards (< sm) */}
+              <div className="mt-3 divide-y divide-[#DCE7DD]/70 sm:hidden">
+                {branches.map((b) => (
+                  <div key={b.branch_id} className="py-3 text-xs">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-extrabold text-[#1F3A2B]">
-                        {log.actor_name}
-                      </span>
-                      <span className="tabular-nums text-[10px] font-semibold text-[#5C7265]">
-                        {formatTimeWib(log.created_at)}
+                      <p className="font-semibold text-[#1F3A2B]">
+                        {b.branch_name}
+                      </p>
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#1F3A2B]">
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full ${
+                            b.is_open ? "bg-emerald-500" : "bg-rose-500"
+                          }`}
+                        />
+                        {b.is_open ? "Buka" : "Tutup"}
                       </span>
                     </div>
-                    <p className="mt-0.5 text-[11px] leading-relaxed text-[#5C7265]">
-                      {log.details}
+                    <p className="mt-0.5 text-[11px] text-[#5C7265]">
+                      {b.city} • Kasir: {b.active_cashier}
+                    </p>
+                    <div className="tabular-nums mt-2 flex items-center justify-between text-xs">
+                      <span className="font-semibold text-[#1F3A2B]">
+                        {formatRp(b.revenue_today)}
+                      </span>
+                      <span className="text-[#5C7265]">
+                        Meja {b.occupied_tables}/{b.total_tables} •{" "}
+                        {b.transactions_today} trx
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Desktop Table (sm+) */}
+              <div className="mt-3 hidden overflow-x-auto sm:block">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-[#DCE7DD] text-[11px] font-semibold text-[#5C7265]">
+                      <th className="pb-2.5 pr-3 font-semibold">Cabang</th>
+                      <th className="pb-2.5 pr-3 font-semibold">Status</th>
+                      <th className="pb-2.5 pr-3 font-semibold">Kasir Shift</th>
+                      <th className="pb-2.5 pr-3 text-center font-semibold">
+                        Meja
+                      </th>
+                      <th className="pb-2.5 text-right font-semibold">
+                        Penjualan
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#DCE7DD]/70">
+                    {branches.map((b) => (
+                      <tr
+                        key={b.branch_id}
+                        className="transition-colors hover:bg-[#FDFCF6]"
+                      >
+                        <td className="py-3 pr-3">
+                          <p className="font-semibold text-[#1F3A2B]">
+                            {b.branch_name}
+                          </p>
+                          <p className="text-[11px] text-[#5C7265]">{b.city}</p>
+                        </td>
+                        <td className="py-3 pr-3">
+                          <span className="inline-flex items-center gap-1.5 font-medium text-[#1F3A2B]">
+                            <span
+                              className={`h-2 w-2 rounded-full ${
+                                b.is_open ? "bg-emerald-500" : "bg-rose-500"
+                              }`}
+                            />
+                            {b.is_open ? "Buka" : "Tutup"}
+                          </span>
+                        </td>
+                        <td className="py-3 pr-3 text-[#5C7265]">
+                          {b.active_cashier}
+                        </td>
+                        <td className="tabular-nums py-3 pr-3 text-center font-medium text-[#1F3A2B]">
+                          {b.occupied_tables}/{b.total_tables}
+                        </td>
+                        <td className="tabular-nums py-3 text-right font-semibold text-[#1F3A2B]">
+                          {formatRp(b.revenue_today)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Top Performing Menus (Real Backend Data) */}
+            {(summary?.top_menus?.length || 0) > 0 && (
+              <div className="rounded-2xl border border-[#DCE7DD] bg-white p-5">
+                <div className="flex items-center justify-between gap-2 border-b border-[#DCE7DD]/60 pb-3.5">
+                  <div>
+                    <h2 className="font-display text-base font-bold text-[#1F3A2B]">
+                      Menu Terlaris &amp; Margin
+                    </h2>
+                    <p className="mt-0.5 text-xs text-[#5C7265]">
+                      Performa penjualan 30 hari terakhir beserta margin kotor
                     </p>
                   </div>
-                );
-              })}
+                  <Link
+                    href="/dashboard/menus"
+                    className="text-xs font-semibold text-[#477A52] hover:underline"
+                  >
+                    Kelola menu
+                  </Link>
+                </div>
+
+                <div className="mt-2 divide-y divide-[#DCE7DD]/70">
+                  {summary?.top_menus.slice(0, 5).map((item, idx) => (
+                    <div
+                      key={item.menu_id}
+                      className="flex items-center justify-between gap-3 py-3"
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span className="tabular-nums w-5 shrink-0 text-xs font-semibold text-[#5C7265]">
+                          {idx + 1}.
+                        </span>
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold text-[#1F3A2B]">
+                            {item.name}
+                          </p>
+                          <p className="truncate text-[11px] text-[#5C7265]">
+                            {item.category} • Margin{" "}
+                            <span className="tabular-nums font-medium text-[#477A52]">
+                              {Math.round(item.gross_margin_pct)}%
+                            </span>
+                          </p>
+                        </div>
+                      </div>
+                      <div className="tabular-nums shrink-0 text-right">
+                        <p className="text-xs font-semibold text-[#1F3A2B]">
+                          {formatRp(item.revenue_estimate)}
+                        </p>
+                        <p className="text-[11px] text-[#5C7265]">
+                          {item.sold_30d} terjual
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Security & System Audit Timeline */}
+          <div className="rounded-2xl border border-[#DCE7DD] bg-white p-5 lg:col-span-5">
+            <div className="flex items-center justify-between gap-2 border-b border-[#DCE7DD]/60 pb-3.5">
+              <div>
+                <h2 className="font-display text-base font-bold text-[#1F3A2B]">
+                  Log Aktivitas &amp; Keamanan
+                </h2>
+                <p className="mt-0.5 text-xs text-[#5C7265]">
+                  Catatan otorisasi PIN, void, dan perubahan konfigurasi
+                </p>
+              </div>
+              <ShieldCheck
+                className="h-4 w-4 shrink-0 text-[#477A52]"
+                strokeWidth={1.75}
+              />
+            </div>
+
+            <div className="mt-2 max-h-[460px] divide-y divide-[#DCE7DD]/70 overflow-y-auto pr-1">
+              {(summary?.recent_audit_logs?.length || 0) === 0 ? (
+                <p className="py-10 text-center text-xs text-[#5C7265]">
+                  Belum ada catatan aktivitas terbaru.
+                </p>
+              ) : (
+                summary?.recent_audit_logs.slice(0, 10).map((log) => {
+                  const isCritical =
+                    log.action.includes("FORCE") ||
+                    log.action.includes("VOID") ||
+                    log.action.includes("DELETE") ||
+                    log.action.includes("REVOKE");
+                  return (
+                    <div key={log.id} className="flex items-start gap-3 py-3">
+                      <span
+                        aria-hidden="true"
+                        className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${
+                          isCritical ? "bg-rose-500" : "bg-[#5D9668]"
+                        }`}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-baseline justify-between gap-2">
+                          <span className="truncate text-xs font-semibold text-[#1F3A2B]">
+                            {log.actor_name}
+                          </span>
+                          <span className="tabular-nums shrink-0 text-[11px] text-[#5C7265]">
+                            {formatTimeWib(log.created_at)}
+                          </span>
+                        </div>
+                        <p
+                          className={`mt-0.5 text-xs leading-relaxed ${
+                            isCritical ? "text-[#DC2626]" : "text-[#5C7265]"
+                          }`}
+                        >
+                          {log.details}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
             </div>
           </div>
         </section>

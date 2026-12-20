@@ -13,7 +13,6 @@ import {
   Plus,
   Save,
   Search,
-  Sparkles,
   Trash2,
   TrendingUp,
   X,
@@ -378,7 +377,7 @@ function AdminRecipesContent({
         <div className="flex flex-wrap items-center gap-2">
           <Link
             href="/dashboard/inventory"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[#B8DABF] bg-[#E5F3E7] px-3.5 py-2 text-xs font-extrabold text-[#1F3A2B] hover:bg-[#D5ECDA]"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#DCE7DD] bg-[#FDFCF6] px-3.5 py-2 text-xs font-semibold text-[#1F3A2B] transition-colors hover:bg-[#E5F3E7]"
           >
             <Package className="h-3.5 w-3.5 text-[#477A52]" />
             Kelola Stok Bahan
@@ -386,7 +385,7 @@ function AdminRecipesContent({
           <button
             type="button"
             onClick={() => setAddIngOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#EE6C4D] px-3.5 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-[#DC5A3B]"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#5D9668] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#477A52]"
           >
             <Plus className="h-3.5 w-3.5" />
             Bahan Baku Baru
@@ -399,7 +398,7 @@ function AdminRecipesContent({
         <div
           role="status"
           aria-live="polite"
-          className={`fixed bottom-5 right-5 z-50 flex max-w-md items-start gap-3 rounded-2xl border-2 px-4 py-3.5 text-xs font-extrabold shadow-2xl ${
+          className={`fixed bottom-4 left-4 right-4 z-50 flex items-start gap-3 rounded-xl border px-4 py-3 text-xs font-medium shadow-lg sm:bottom-5 sm:left-auto sm:right-5 sm:max-w-md ${
             notice.type === "ok"
               ? "border-[#5D9668] bg-[#1F3A2B] text-white"
               : "border-[#DC2626] bg-[#991B1B] text-white"
@@ -429,51 +428,51 @@ function AdminRecipesContent({
 
       {/* Top 4 KPI Summary Cards */}
       <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-2xl border-2 border-[#B8DABF] bg-white p-4 shadow-2xs">
-          <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#5C7265]">
+        <div className="rounded-2xl border border-[#DCE7DD] bg-white p-4">
+          <p className="text-xs font-medium text-[#5C7265]">
             Menu Terhubung Resep
           </p>
-          <p className="font-display tabular-nums mt-1 text-2xl font-extrabold text-[#1F3A2B]">
+          <p className="font-display tabular-nums mt-1.5 text-2xl font-bold text-[#1F3A2B]">
             {kpi.withRecipeCount}{" "}
-            <span className="text-sm font-bold text-[#5C7265]">/ {kpi.totalMenus}</span>
+            <span className="text-sm font-medium text-[#5C7265]">/ {kpi.totalMenus}</span>
           </p>
-          <p className="mt-1 text-[11px] text-[#5D9668] font-semibold">
+          <p className="mt-1 text-[11px] text-[#5C7265]">
             Otomatis potong bahan saat transaksi
           </p>
         </div>
 
-        <div className="rounded-2xl border-2 border-[#F5DF98] bg-white p-4 shadow-2xs">
-          <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#5C7265]">
+        <div className="rounded-2xl border border-[#DCE7DD] bg-white p-4">
+          <p className="text-xs font-medium text-[#5C7265]">
             Rata-Rata Margin Kotor
           </p>
-          <p className="font-display tabular-nums mt-1 text-2xl font-extrabold text-[#1F3A2B]">
+          <p className="font-display tabular-nums mt-1.5 text-2xl font-bold text-[#1F3A2B]">
             {kpi.avgMargin}%
           </p>
-          <p className="mt-1 text-[11px] text-[#92400E] font-semibold">
+          <p className="mt-1 text-[11px] text-[#5C7265]">
             Target sehat kafe: 60% – 75%
           </p>
         </div>
 
-        <div className="rounded-2xl border-2 border-[#F3BFC2] bg-white p-4 shadow-2xs">
-          <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#5C7265]">
+        <div className="rounded-2xl border border-[#DCE7DD] bg-white p-4">
+          <p className="text-xs font-medium text-[#5C7265]">
             Menu Bahan Kritis (≤5 Porsi)
           </p>
-          <p className="font-display tabular-nums mt-1 text-2xl font-extrabold text-[#DC2626]">
+          <p className="font-display tabular-nums mt-1.5 text-2xl font-bold text-[#DC2626]">
             {kpi.criticalMenus}
           </p>
-          <p className="mt-1 text-[11px] text-[#5C7265] font-semibold">
-            Otomatis HABIS jika bahan = 0
+          <p className="mt-1 text-[11px] text-[#5C7265]">
+            Otomatis habis jika bahan kosong
           </p>
         </div>
 
-        <div className="rounded-2xl border-2 border-[#B7D5F0] bg-white p-4 shadow-2xs">
-          <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#5C7265]">
+        <div className="rounded-2xl border border-[#DCE7DD] bg-white p-4">
+          <p className="text-xs font-medium text-[#5C7265]">
             Bahan Baku Terlacak
           </p>
-          <p className="font-display tabular-nums mt-1 text-2xl font-extrabold text-[#1D4ED8]">
+          <p className="font-display tabular-nums mt-1.5 text-2xl font-bold text-[#1F3A2B]">
             {kpi.totalIngredients} Item
           </p>
-          <p className="mt-1 text-[11px] text-[#5C7265] font-semibold">
+          <p className="mt-1 text-[11px] text-[#5C7265]">
             Harga modal/satuan sinkron HPP
           </p>
         </div>
@@ -482,7 +481,7 @@ function AdminRecipesContent({
       {/* Main Split Workspace: Left Menu Picker | Right BOM Recipe & HPP Editor */}
       <div className="grid gap-5 lg:grid-cols-12">
         {/* LEFT: Menu List */}
-        <section className="flex flex-col rounded-2xl border-2 border-[#DCE7DD] bg-white p-4 shadow-2xs lg:col-span-5">
+        <section className="flex flex-col rounded-2xl border border-[#DCE7DD] bg-white p-4 lg:col-span-5">
           <div className="space-y-2.5 border-b border-[#DCE7DD] pb-3">
             <div className="relative">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#5D9668]" />
@@ -495,7 +494,7 @@ function AdminRecipesContent({
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <select
                 value={categoryFilter}
                 onChange={(e) => setCategoryFilter(e.target.value)}
@@ -544,9 +543,9 @@ function AdminRecipesContent({
                     key={m.id}
                     type="button"
                     onClick={() => setSelectedMenuId(m.id)}
-                    className={`flex w-full items-center gap-3 rounded-2xl border-2 p-2.5 text-left transition ${
+                    className={`flex w-full items-center gap-3 rounded-xl border p-2.5 text-left transition-colors ${
                       active
-                        ? "border-[#5D9668] bg-[#E5F3E7]/80 shadow-xs"
+                        ? "border-[#5D9668] bg-[#E5F3E7]/60"
                         : "border-[#DCE7DD] bg-[#FDFCF6] hover:border-[#B8DABF]"
                     }`}
                   >
@@ -569,11 +568,11 @@ function AdminRecipesContent({
                       </p>
                       <div className="mt-1 flex flex-wrap items-center gap-1.5">
                         {hasRecipe ? (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-[#5D9668] px-2 py-0.5 text-[9px] font-extrabold text-white">
-                            ✓ {m.recipe_specs.length} Bahan • Margin {m.gross_margin_pct}%
+                          <span className="rounded bg-[#E5F3E7] px-2 py-0.5 text-[10px] font-semibold text-[#477A52]">
+                            {m.recipe_specs.length} Bahan • Margin {m.gross_margin_pct}%
                           </span>
                         ) : (
-                          <span className="rounded-full bg-[#FEF5D4] px-2 py-0.5 text-[9px] font-extrabold text-[#92400E]">
+                          <span className="rounded bg-[#FEF5D4] px-2 py-0.5 text-[10px] font-semibold text-[#92400E]">
                             Belum ada resep
                           </span>
                         )}
@@ -600,7 +599,7 @@ function AdminRecipesContent({
         {/* RIGHT: BOM Recipe & HPP Editor */}
         <section className="lg:col-span-7">
           {!selectedMenu ? (
-            <div className="flex h-full min-h-[360px] flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#DCE7DD] bg-white p-8 text-center">
+            <div className="flex h-full min-h-[360px] flex-col items-center justify-center rounded-2xl border border-dashed border-[#DCE7DD] bg-white p-8 text-center">
               <BookOpen className="h-10 w-10 text-[#5D9668]" />
               <p className="font-display mt-3 text-base font-extrabold">
                 Pilih Menu di Sebelah Kiri
@@ -612,7 +611,7 @@ function AdminRecipesContent({
           ) : (
             <form
               onSubmit={handleSaveRecipe}
-              className="space-y-5 rounded-2xl border-2 border-[#B8DABF] bg-white p-5 shadow-2xs"
+              className="space-y-5 rounded-2xl border border-[#DCE7DD] bg-white p-5"
             >
               {/* Selected Menu Header */}
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#DCE7DD] pb-4">
@@ -620,7 +619,7 @@ function AdminRecipesContent({
                   <img
                     src={selectedMenu.image_url}
                     alt={selectedMenu.name}
-                    className="h-14 w-14 rounded-2xl border-2 border-[#B8DABF] object-cover shadow-2xs"
+                    className="h-14 w-14 rounded-xl border border-[#DCE7DD] object-cover"
                   />
                   <div>
                     <span className="rounded-full bg-[#E5F3E7] px-2.5 py-0.5 text-[10px] font-extrabold text-[#2F855A]">
@@ -642,9 +641,9 @@ function AdminRecipesContent({
               </div>
 
               {/* Live HPP & Margin Calculator Card */}
-              <div className="grid gap-2.5 rounded-2xl border-2 border-[#F5DF98] bg-[#FEF5D4]/60 p-4 sm:grid-cols-4">
+              <div className="grid gap-3 rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] p-4 sm:grid-cols-2 xl:grid-cols-4">
                 <div>
-                  <p className="flex items-center gap-1 text-[10px] font-extrabold uppercase text-[#92400E]">
+                  <p className="flex items-center gap-1 text-[11px] font-medium text-[#5C7265]">
                     <Calculator className="h-3 w-3" />
                     Modal Resep (HPP)
                   </p>
@@ -737,7 +736,7 @@ function AdminRecipesContent({
                 </div>
 
                 {draftSpecs.length === 0 ? (
-                  <div className="mt-3 rounded-2xl border-2 border-dashed border-[#DCE7DD] bg-[#FDFCF6] p-5 text-center text-xs text-[#5C7265]">
+                  <div className="mt-3 rounded-xl border border-dashed border-[#DCE7DD] bg-[#FDFCF6] p-5 text-center text-xs text-[#5C7265]">
                     Belum ada bahan baku yang dihubungkan. Klik{" "}
                     <strong className="text-[#1F3A2B]">+ Tambah Bahan</strong> untuk mulai
                     memotong stok bahan secara otomatis setiap menu ini terjual.
@@ -902,14 +901,13 @@ function AdminRecipesContent({
 
               {/* Save Footer */}
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#DCE7DD] pt-4">
-                <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#5C7265]">
-                  <Sparkles className="h-3.5 w-3.5 text-[#EE6C4D]" />
+                <p className="text-[11px] text-[#5C7265]">
                   Perubahan langsung berlaku real-time di POS, QR Meja, Stok &amp; KDS.
                 </p>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="inline-flex items-center gap-2 rounded-xl bg-[#EE6C4D] px-5 py-2.5 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#DC5A3B] disabled:opacity-50"
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#5D9668] px-5 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#477A52] disabled:opacity-50 sm:w-auto"
                 >
                   <Save className="h-4 w-4" />
                   {saving ? "Menyimpan Resep..." : "Simpan Resep & HPP"}
@@ -925,7 +923,7 @@ function AdminRecipesContent({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F3A2B]/65 p-4 backdrop-blur-xs">
           <form
             onSubmit={handleQuickCreateIngredient}
-            className="w-full max-w-md space-y-3.5 rounded-3xl border-2 border-[#B8DABF] bg-white p-6 text-xs shadow-2xl"
+            className="max-h-[90vh] w-full max-w-md space-y-3.5 overflow-y-auto rounded-2xl border border-[#DCE7DD] bg-white p-5 text-xs shadow-2xl sm:p-6"
           >
             <div className="flex items-center justify-between border-b border-[#DCE7DD] pb-3">
               <h3 className="font-display text-base font-extrabold text-[#1F3A2B]">
@@ -951,7 +949,7 @@ function AdminRecipesContent({
               />
             </label>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label className="font-bold">
                 Satuan Takaran
                 <select
@@ -979,7 +977,7 @@ function AdminRecipesContent({
               </label>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label className="font-bold">
                 Stok Awal Saat Ini
                 <input

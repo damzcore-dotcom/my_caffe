@@ -16,7 +16,6 @@ import {
   QrCode,
   RotateCw,
   Save,
-  Sparkles,
   Trash2,
   X,
   XCircle,
@@ -129,7 +128,7 @@ function TablesAndBookingsContent({
   const loadData = useCallback(async () => {
     try {
       const [layoutRes, bRes] = await Promise.all([
-        apiFetch<BranchFloorLayoutResponse>(`/branches/${BRANCH_KEMANG_ID}/floor-layout`),
+        authFetch<BranchFloorLayoutResponse>(`/branches/${BRANCH_KEMANG_ID}/floor-layout`),
         authFetch<Booking[]>(`/branches/${BRANCH_KEMANG_ID}/bookings`),
       ]);
       setTables(layoutRes.tables);
@@ -241,7 +240,7 @@ function TablesAndBookingsContent({
       });
       setNotice({
         type: "ok",
-        text: `✨ Meja ${table.label} selesai dibersihkan dan kembali Kosong (Hijau)!`,
+        text: `Meja ${table.label} selesai dibersihkan dan kembali kosong.`,
       });
       setSelectedTableId(null);
       await loadData();
@@ -280,8 +279,8 @@ function TablesAndBookingsContent({
       setNotice({
         type: "ok",
         text: markCleaning
-          ? `✨ Sesi ${table.label} ditutup — status meja kini "Perlu Dibersihkan".`
-          : `✅ Meja ${table.label} dikosongkan dan siap menerima tamu berikutnya.`,
+          ? `Sesi ${table.label} ditutup — status meja kini "Perlu Dibersihkan".`
+          : `Meja ${table.label} dikosongkan dan siap menerima tamu berikutnya.`,
       });
       setSelectedTableId(null);
       await loadData();
@@ -565,7 +564,7 @@ function TablesAndBookingsContent({
       setHasUnsavedLayout(false);
       setNotice({
         type: "ok",
-        text: "✅ Tata letak denah meja & elemen ruangan berhasil disimpan dan langsung aktif di Layar Kasir (POS)!",
+        text: "Tata letak denah meja dan elemen ruangan berhasil disimpan dan langsung aktif di POS.",
       });
     } catch (e) {
       setNotice({
@@ -594,30 +593,30 @@ function TablesAndBookingsContent({
       title="Denah Meja, Layout Studio & Booking"
       subtitle="Desain peta ruangan drag-and-drop canggih (meja, bar, taman, multi-lantai) yang tersinkron langsung ke POS Kasir."
       headerRight={
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex rounded-xl border border-[#B8DABF] bg-[#E5F3E7] p-1 text-xs font-extrabold">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+          <div className="flex w-full rounded-lg border border-[#DCE7DD] bg-[#FDFCF6] p-1 text-xs font-semibold sm:w-auto">
             <button
               onClick={() => setViewTab("live")}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
+              className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 transition-colors sm:flex-none ${
                 viewTab === "live"
-                  ? "bg-[#5D9668] text-white shadow-2xs"
-                  : "text-[#1F3A2B] hover:bg-white/60"
+                  ? "bg-[#5D9668] text-white"
+                  : "text-[#5C7265] hover:text-[#1F3A2B]"
               }`}
             >
               <MapIcon className="h-3.5 w-3.5" />
-              Denah Live &amp; Booking
+              Denah Live
             </button>
             {canDesign && (
               <button
                 onClick={() => setViewTab("designer")}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
+                className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 transition-colors sm:flex-none ${
                   viewTab === "designer"
-                    ? "bg-[#EE6C4D] text-white shadow-2xs"
-                    : "text-[#1F3A2B] hover:bg-white/60"
+                    ? "bg-[#5D9668] text-white"
+                    : "text-[#5C7265] hover:text-[#1F3A2B]"
                 }`}
               >
                 <PencilRuler className="h-3.5 w-3.5" />
-                Desainer Layout Meja
+                Layout Meja
                 {hasUnsavedLayout && (
                   <span className="h-2 w-2 rounded-full bg-[#FEF5D4]" />
                 )}
@@ -628,7 +627,7 @@ function TablesAndBookingsContent({
           {viewTab === "live" ? (
             <button
               onClick={() => setNewBookingOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#EE6C4D] px-4 py-2 text-xs font-bold text-white hover:bg-[#DC5A3B]"
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#5D9668] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#477A52] sm:w-auto"
             >
               <Plus className="h-4 w-4" />
               Tambah Booking
@@ -718,9 +717,9 @@ function TablesAndBookingsContent({
               </button>
               <button
                 onClick={handleAutoAlignFloor}
-                className="inline-flex items-center gap-1 rounded-lg border border-[#F5DF98] bg-[#FEF5D4] px-2.5 py-1.5 text-[11px] text-[#92400E] hover:brightness-95"
+                className="inline-flex items-center gap-1 rounded-lg border border-[#DCE7DD] bg-[#FDFCF6] px-2.5 py-1.5 text-[11px] font-semibold text-[#1F3A2B] hover:bg-[#E5F3E7]"
               >
-                <Sparkles className="h-3.5 w-3.5" />
+                <LayoutGrid className="h-3.5 w-3.5 text-[#477A52]" />
                 Rapikan Grid
               </button>
             </>
@@ -750,7 +749,7 @@ function TablesAndBookingsContent({
       {addingFloor && viewTab === "designer" && (
         <form
           onSubmit={handleCreateFloorZone}
-          className="mb-4 flex flex-wrap items-center gap-2 rounded-2xl border-2 border-[#F5DF98] bg-[#FEF5D4]/60 p-3 text-xs"
+          className="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] p-3 text-xs"
         >
           <input
             type="text"
@@ -758,7 +757,7 @@ function TablesAndBookingsContent({
             placeholder="Nama zona/lantai baru (mis. Lantai 2 Rooftop, Ruang VIP AC)..."
             value={newFloorName}
             onChange={(e) => setNewFloorName(e.target.value)}
-            className="min-w-[240px] flex-1 rounded-xl border border-[#DCE7DD] bg-white px-3 py-2 font-bold"
+            className="min-w-[180px] flex-1 rounded-lg border border-[#DCE7DD] bg-white px-3 py-2 font-semibold"
           />
           <button
             type="submit"
@@ -906,7 +905,7 @@ function TablesAndBookingsContent({
                 (s) => s.table_id === selectedTable.id
               );
               return (
-              <div className="mt-4 rounded-2xl border-2 border-[#5D9668] bg-[#E5F3E7] p-4">
+              <div className="mt-4 rounded-2xl border border-[#5D9668] bg-[#E5F3E7]/50 p-4">
                 <div className="flex items-start justify-between">
                   <div>
                     <p className="text-xs font-extrabold uppercase tracking-wider text-[#477A52]">
@@ -960,9 +959,9 @@ function TablesAndBookingsContent({
                   {selectedTable.status === "cleaning" && (
                     <button
                       onClick={() => handleMarkTableClean(selectedTable)}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#EA580C] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#C2410C]"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#5D9668] px-4 py-2 text-xs font-semibold text-white hover:bg-[#477A52]"
                     >
-                      <Sparkles className="h-4 w-4" />
+                      <CheckCircle2 className="h-4 w-4" />
                       Selesai Dibersihkan → Kosong
                     </button>
                   )}
@@ -972,9 +971,9 @@ function TablesAndBookingsContent({
                         onClick={() =>
                           handleReleaseOccupiedTable(selectedTable, selectedSummary, true)
                         }
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#EA580C] px-4 py-2 text-xs font-bold text-white"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#DCE7DD] bg-white px-4 py-2 text-xs font-semibold text-[#1F3A2B] hover:bg-[#FDFCF6]"
                       >
-                        <Sparkles className="h-4 w-4" />
+                        <Clock className="h-4 w-4 text-[#477A52]" />
                         Tamu Pulang (Perlu Bersih)
                       </button>
                       <button
@@ -1103,7 +1102,7 @@ function TablesAndBookingsContent({
             </div>
 
             {/* Right Inspector Panel */}
-            <aside className="rounded-2xl border-2 border-[#B8DABF] bg-white p-4 lg:col-span-4">
+            <aside className="rounded-2xl border border-[#DCE7DD] bg-white p-4 lg:col-span-4">
               {selectedTable ? (
                 <div className="space-y-3 text-xs">
                   <div className="flex items-center justify-between border-b border-[#DCE7DD] pb-2.5">
@@ -1423,7 +1422,7 @@ function TablesAndBookingsContent({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F3A2B]/60 p-4">
           <form
             onSubmit={handleCreateBooking}
-            className="w-full max-w-md rounded-2xl border-2 border-[#B8DABF] bg-[#FDFCF6] p-6 shadow-2xl"
+            className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-[#DCE7DD] bg-[#FDFCF6] p-5 shadow-2xl sm:p-6"
           >
             <div className="flex items-center justify-between border-b border-[#DCE7DD] pb-3">
               <h3 className="font-display text-xl font-extrabold">Tambah Booking Baru</h3>
@@ -1446,7 +1445,7 @@ function TablesAndBookingsContent({
                   ))}
                 </select>
               </label>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <label className="block font-bold">
                   Nama Tamu
                   <input
@@ -1466,7 +1465,7 @@ function TablesAndBookingsContent({
                   />
                 </label>
               </div>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                 <label className="block font-bold">
                   Tamu
                   <input

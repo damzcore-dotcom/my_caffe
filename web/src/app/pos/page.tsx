@@ -120,7 +120,9 @@ function CashierPosContent({
   const [liveSummaries, setLiveSummaries] = useState<TableLiveSummary[]>([]);
   const [floorNames, setFloorNames] = useState<string[]>([]);
   const [pickerFloor, setPickerFloor] = useState<string>("Area Joglo Utama & Indoor");
-  const [pickerView, setPickerView] = useState<"map" | "grid">("map");
+  const [pickerView, setPickerView] = useState<"map" | "grid">(() =>
+    typeof window !== "undefined" && window.innerWidth < 768 ? "grid" : "map"
+  );
   const [shift, setShift] = useState<Shift | null>(null);
   const [mode, setMode] = useState<"dine_in" | "takeaway" | "booking_preorder">("dine_in");
 
@@ -181,7 +183,7 @@ function CashierPosContent({
         apiFetch<{ branch?: Branch; categories: string[]; items: PublicMenuItem[] }>(
           `/public/${DEFAULT_CAFE_SLUG}/purwakarta/menu`
         ),
-        apiFetch<BranchFloorLayoutResponse>(`/branches/${BRANCH_KEMANG_ID}/floor-layout`),
+        authFetch<BranchFloorLayoutResponse>(`/branches/${BRANCH_KEMANG_ID}/floor-layout`),
         authFetch<Shift | null>(`/branches/${BRANCH_KEMANG_ID}/shifts/current`),
         apiFetch<ReceiptConfig>(`/public/${DEFAULT_CAFE_SLUG}/receipt-config`).catch(
           () => DEFAULT_RECEIPT_CONFIG
@@ -1022,15 +1024,25 @@ function CashierPosContent({
                         {inCart > 0 && (
                           <div
                             onClick={(e) => e.stopPropagation()}
-                            className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#5D9668] px-1.5 py-0.5 text-white"
+                            className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#5D9668] p-0.5 text-white"
                           >
-                            <button onClick={() => addOrStep(item, -1)}>
+                            <button
+                              type="button"
+                              aria-label="Kurangi"
+                              onClick={() => addOrStep(item, -1)}
+                              className="inline-flex h-6 w-6 items-center justify-center rounded bg-white/15 hover:bg-white/25"
+                            >
                               <Minus className="h-3 w-3" />
                             </button>
-                            <span className="tabular-nums px-0.5 text-[11px] font-extrabold">
+                            <span className="tabular-nums min-w-[1.25rem] text-center text-[11px] font-extrabold">
                               {inCart}
                             </span>
-                            <button onClick={() => addOrStep(item, 1)}>
+                            <button
+                              type="button"
+                              aria-label="Tambah"
+                              onClick={() => addOrStep(item, 1)}
+                              className="inline-flex h-6 w-6 items-center justify-center rounded bg-white/15 hover:bg-white/25"
+                            >
                               <Plus className="h-3 w-3" />
                             </button>
                           </div>
@@ -1937,7 +1949,7 @@ function CashierPosContent({
                   />
                 </label>
 
-                <div className="grid grid-cols-4 gap-1.5">
+                <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
                   {[
                     { label: "Uang Pas", val: netDirectPayable },
                     { label: "Rp50rb", val: 50000 },
@@ -2014,7 +2026,7 @@ function CashierPosContent({
       {/* MODAL 3: CLOSE SHIFT */}
       {closeShiftModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F3A2B]/60 p-4">
-          <div className="w-full max-w-md rounded-2xl border-2 border-[#B8DABF] bg-[#FDFCF6] p-6 shadow-2xl">
+          <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-[#DCE7DD] bg-[#FDFCF6] p-5 shadow-2xl sm:p-6">
             <h3 className="font-display text-xl font-extrabold">Tutup Shift &amp; Hitung Kas</h3>
             <p className="mt-1 text-xs text-[#5C7265]">
               Kas ekspektasi sistem:{" "}
@@ -2134,7 +2146,7 @@ function CashierPosContent({
                     className="tabular-nums mt-1 w-full rounded-xl border border-[#DCE7DD] bg-white px-3.5 py-2.5 text-lg font-extrabold"
                   />
                 </label>
-                <div className="grid grid-cols-4 gap-1.5">
+                <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
                   {[
                     { label: "Uang Pas", val: tableBill.net_unpaid_total },
                     { label: "Rp100rb", val: 100000 },
@@ -2174,11 +2186,11 @@ function CashierPosContent({
                 <p className="mb-2 font-extrabold text-[#92400E]">
                   Status Meja {tableBill.table.label} Setelah Lunas:
                 </p>
-                <div className="grid grid-cols-3 gap-1.5 text-[10px] font-extrabold">
+                <div className="grid grid-cols-1 gap-1.5 text-[11px] font-bold sm:grid-cols-3">
                   {[
-                    { id: "cleaning", label: "✨ Perlu Bersih" },
-                    { id: "available", label: "✅ Langsung Kosong" },
-                    { id: "keep_occupied", label: "☕ Masih Duduk" },
+                    { id: "cleaning", label: "Perlu Bersih" },
+                    { id: "available", label: "Langsung Kosong" },
+                    { id: "keep_occupied", label: "Masih Duduk" },
                   ].map((opt) => (
                     <button
                       key={opt.id}
@@ -2246,7 +2258,7 @@ function CashierPosContent({
       {/* MODAL 3C: MANAGER/OWNER PIN GUARD FOR FORCE-CLOSING UNPAID TABLE */}
       {confirmForceClose && tableBill && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F3A2B]/70 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-3xl border-2 border-[#EE6C4D] bg-[#FDFCF6] p-6 shadow-2xl">
+          <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-[#EE6C4D] bg-[#FDFCF6] p-5 shadow-2xl sm:p-6">
             <div className="flex items-start gap-3">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FCE4E4] text-[#DC2626]">
                 <Lock className="h-5 w-5" />

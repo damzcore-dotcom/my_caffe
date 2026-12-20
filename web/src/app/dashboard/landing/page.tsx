@@ -11,6 +11,7 @@ import {
   Save,
   Trash2,
   Upload,
+  X,
 } from "lucide-react";
 import { authFetch } from "@/lib/api";
 import type { GalleryPhotoItem, LandingPageConfig } from "@/lib/types";
@@ -191,12 +192,12 @@ function AdminLandingCmsContent({
       title="Pengaturan Tampilan Landing Page Pembeli"
       subtitle="Atur banner promo atas, logo & brand, hero, foto galeri suasana, widget booking, judul menu, cerita kafe, hingga footer secara langsung."
       headerRight={
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
           <a
             href="/"
             target="_blank"
             rel="noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#B8DABF] bg-[#E5F3E7] px-3.5 py-2 text-xs font-bold text-[#1F3A2B] hover:bg-[#D5ECDA]"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#DCE7DD] bg-[#FDFCF6] px-3.5 py-2 text-xs font-semibold text-[#1F3A2B] transition-colors hover:bg-[#E5F3E7]"
           >
             <ExternalLink className="h-3.5 w-3.5 text-[#477A52]" />
             Lihat Landing Page
@@ -204,17 +205,17 @@ function AdminLandingCmsContent({
           <button
             disabled={saving || !cfg}
             onClick={handleSaveAll}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#EE6C4D] px-5 py-2.5 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#DC5A3B] disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#5D9668] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#477A52] disabled:opacity-50"
           >
             <Save className="h-4 w-4" />
-            {saving ? "Menyimpan..." : "Simpan Semua Perubahan"}
+            {saving ? "Menyimpan..." : "Simpan Perubahan"}
           </button>
         </div>
       }
     >
       {notice && (
         <div
-          className={`mb-5 flex items-center justify-between rounded-xl border px-4 py-3 text-xs font-bold ${
+          className={`mb-5 flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs font-semibold ${
             notice.type === "ok"
               ? "border-[#B8DABF] bg-[#E5F3E7] text-[#1F3A2B]"
               : "border-[#F3BFC2] bg-[#FCE4E4] text-[#DC2626]"
@@ -224,25 +225,32 @@ function AdminLandingCmsContent({
             {notice.type === "ok" && <CheckCircle2 className="h-4 w-4 text-[#2F855A]" />}
             {notice.text}
           </span>
-          <button onClick={() => setNotice(null)}>✕</button>
+          <button
+            type="button"
+            aria-label="Tutup notifikasi"
+            onClick={() => setNotice(null)}
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg hover:bg-black/5"
+          >
+            <X className="h-4 w-4" />
+          </button>
         </div>
       )}
 
-      {/* Section Tabs (Horizontal Scrollable on Mobile) */}
-      <div className="mb-6 flex gap-2 overflow-x-auto pb-1">
+      {/* Clean Underline Section Tabs */}
+      <div className="mb-6 flex gap-1 overflow-x-auto border-b border-[#DCE7DD]">
         {[
-          { id: "brand_promo", label: "1. Banner Promo & Brand" },
-          { id: "hero_booking", label: "2. Hero & Booking Cepat" },
-          { id: "gallery", label: `3. Galeri Foto (${cfg?.gallery_items.length || 0})` },
-          { id: "menu_story", label: "4. Menu, Cerita Kami & Footer" },
+          { id: "brand_promo", label: "Banner Promo & Brand" },
+          { id: "hero_booking", label: "Hero & Booking Cepat" },
+          { id: "gallery", label: `Galeri Foto (${cfg?.gallery_items.length || 0})` },
+          { id: "menu_story", label: "Menu, Cerita & Footer" },
         ].map((t) => (
           <button
             key={t.id}
             onClick={() => setTab(t.id as EditorTab)}
-            className={`shrink-0 whitespace-nowrap rounded-full border-2 px-4 py-2 text-xs font-extrabold transition ${
+            className={`-mb-px shrink-0 whitespace-nowrap border-b-2 px-3.5 py-2.5 text-xs font-semibold transition-colors ${
               tab === t.id
-                ? "border-[#5D9668] bg-[#5D9668] text-white shadow-xs"
-                : "border-[#B8DABF] bg-white text-[#1F3A2B] hover:bg-[#E5F3E7]"
+                ? "border-[#5D9668] text-[#1F3A2B]"
+                : "border-transparent text-[#5C7265] hover:border-[#B8DABF] hover:text-[#1F3A2B]"
             }`}
           >
             {t.label}
@@ -257,7 +265,7 @@ function AdminLandingCmsContent({
           {/* TAB 1: PROMO BAR & BRAND */}
           {tab === "brand_promo" && (
             <div className="grid gap-6 lg:grid-cols-2">
-              <section className="rounded-2xl border-2 border-[#B8DABF] bg-white p-6 space-y-4">
+              <section className="rounded-2xl border border-[#DCE7DD] bg-white p-6 space-y-4">
                 <h2 className="font-display text-lg font-extrabold">
                   Banner Promo Top Bar
                 </h2>
@@ -290,7 +298,7 @@ function AdminLandingCmsContent({
                 </div>
               </section>
 
-              <section className="rounded-2xl border-2 border-[#F5DF98] bg-white p-6 space-y-4">
+              <section className="rounded-2xl border border-[#DCE7DD] bg-white p-6 space-y-4">
                 <h2 className="font-display text-lg font-extrabold">
                   Identitas Brand &amp; Navbar
                 </h2>
@@ -368,7 +376,7 @@ function AdminLandingCmsContent({
           {/* TAB 2: HERO & FLOATING BOOKING WIDGET */}
           {tab === "hero_booking" && (
             <div className="grid gap-6 lg:grid-cols-12">
-              <section className="rounded-2xl border-2 border-[#B8DABF] bg-white p-6 space-y-4 lg:col-span-7">
+              <section className="rounded-2xl border border-[#DCE7DD] bg-white p-6 space-y-4 lg:col-span-7">
                 <h2 className="font-display text-lg font-extrabold">
                   Bagian Hero Utama
                 </h2>
@@ -490,7 +498,7 @@ function AdminLandingCmsContent({
                 </div>
               </section>
 
-              <section className="rounded-2xl border-2 border-[#F5DF98] bg-white p-6 space-y-4 lg:col-span-5">
+              <section className="rounded-2xl border border-[#DCE7DD] bg-white p-6 space-y-4 lg:col-span-5">
                 <h2 className="font-display text-lg font-extrabold">
                   Widget Booking Cepat (Pojok Kanan Bawah)
                 </h2>
@@ -558,7 +566,7 @@ function AdminLandingCmsContent({
           {/* TAB 3: GALLERY MANAGER */}
           {tab === "gallery" && (
             <div className="space-y-5">
-              <section className="rounded-2xl border-2 border-[#B8DABF] bg-white p-5">
+              <section className="rounded-2xl border border-[#DCE7DD] bg-white p-5">
                 <div className="flex flex-wrap items-center justify-between gap-4">
                   <label className="inline-flex items-center gap-2 text-xs font-extrabold">
                     <input
@@ -628,7 +636,7 @@ function AdminLandingCmsContent({
                 {cfg.gallery_items.map((item, idx) => (
                   <div
                     key={item.id}
-                    className="rounded-2xl border-2 border-[#DCE7DD] bg-white p-4 shadow-2xs"
+                    className="rounded-2xl border border-[#DCE7DD] bg-white p-4 shadow-2xs"
                   >
                     <div className="flex items-center justify-between border-b border-[#DCE7DD] pb-3">
                       <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#477A52]">
@@ -697,7 +705,7 @@ function AdminLandingCmsContent({
                           }
                           className="w-full rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] px-3 py-2 font-bold"
                         />
-                        <div className="grid grid-cols-2 gap-2">
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                           <input
                             placeholder="Label Tag"
                             value={item.tag}
@@ -749,7 +757,7 @@ function AdminLandingCmsContent({
           {/* TAB 4: MENU SECTION, STORY & FOOTER */}
           {tab === "menu_story" && (
             <div className="grid gap-6 lg:grid-cols-2">
-              <section className="rounded-2xl border-2 border-[#B8DABF] bg-white p-6 space-y-4 text-xs">
+              <section className="rounded-2xl border border-[#DCE7DD] bg-white p-6 space-y-4 text-xs">
                 <h2 className="font-display text-lg font-extrabold">
                   Section Buku Menu &amp; Footer
                 </h2>
@@ -816,7 +824,7 @@ function AdminLandingCmsContent({
                 </div>
               </section>
 
-              <section className="rounded-2xl border-2 border-[#F5DF98] bg-white p-6 space-y-4 text-xs">
+              <section className="rounded-2xl border border-[#DCE7DD] bg-white p-6 space-y-4 text-xs">
                 <h2 className="font-display text-lg font-extrabold">
                   Section Cerita / Kilas Kafe
                 </h2>
@@ -832,7 +840,7 @@ function AdminLandingCmsContent({
                   Tampilkan Section Cerita Kami
                 </label>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <label className="font-bold">
                     Badge Cerita
                     <input
@@ -884,13 +892,13 @@ function AdminLandingCmsContent({
                     alt="Preview Foto Cerita"
                     className="h-32 w-full rounded-xl border border-[#DCE7DD] object-cover"
                   />
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     <input
                       value={cfg.story_image_url}
                       onChange={(e) =>
                         setCfg({ ...cfg, story_image_url: e.target.value })
                       }
-                      className="flex-1 rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] px-3 py-2 font-mono text-[11px]"
+                      className="min-w-[180px] flex-1 rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] px-3 py-2 font-mono text-[11px]"
                     />
                     <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#5D9668] px-3.5 py-2 font-bold text-white hover:bg-[#477A52]">
                       <Upload className="h-3.5 w-3.5" />

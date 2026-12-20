@@ -247,70 +247,68 @@ function AdminUsersContent({
       headerRight={
         <button
           onClick={() => setCreateOpen(true)}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-[#EE6C4D] px-4 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-[#DC5A3B]"
+          className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#5D9668] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#477A52] sm:w-auto"
         >
           <Plus className="h-4 w-4" />
           Tambah User Staf
         </button>
       }
     >
-      {/* Floating Fixed Toast */}
+      {/* Mobile-Safe Floating Toast */}
       {notice && (
         <div
           role="status"
-          className={`fixed bottom-5 right-5 z-50 flex max-w-md items-start gap-3 rounded-2xl border-2 px-4 py-3.5 text-xs font-extrabold shadow-2xl ${
+          className={`fixed bottom-4 left-4 right-4 z-50 flex items-start gap-3 rounded-xl border px-4 py-3 text-xs font-medium shadow-lg sm:bottom-5 sm:left-auto sm:right-5 sm:max-w-md ${
             notice.type === "ok"
               ? "border-[#5D9668] bg-[#1F3A2B] text-white"
               : "border-[#DC2626] bg-[#991B1B] text-white"
           }`}
         >
           {notice.type === "ok" ? (
-            <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[#86EFAC]" />
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-300" />
           ) : (
-            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[#FEF5D4]" />
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-200" />
           )}
           <div className="min-w-0 flex-1">
-            <p className="text-[11px] uppercase tracking-wider text-[#FEF5D4]">
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-white/80">
               {notice.type === "ok" ? "Berhasil" : "Perhatian"}
             </p>
             <p className="mt-0.5 leading-snug text-white">{notice.text}</p>
           </div>
           <button
             type="button"
+            aria-label="Tutup notifikasi"
             onClick={() => setNotice(null)}
-            className="rounded-lg p-1 text-white/80 hover:bg-white/15"
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-white/80 hover:bg-white/15"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
       )}
 
-      {/* Role Summary Strip */}
+      {/* Clean Role Summary Strip */}
       <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {[
-          { label: "Total Akun Staf", val: users.length, cls: "border-[#B8DABF] bg-[#E5F3E7]/70" },
+          { label: "Total Akun Staf", val: users.length },
           {
             label: "Staf Aktif",
             val: users.filter((u) => u.is_active).length,
-            cls: "border-[#B7D5F0] bg-[#E3F0FB]/70",
           },
           {
             label: "Kasir & Dapur",
             val: users.filter((u) => u.role === "cashier" || u.role === "kitchen").length,
-            cls: "border-[#F5DF98] bg-[#FEF5D4]/70",
           },
           {
             label: "Owner & Manajer",
             val: users.filter((u) => u.role === "owner" || u.role === "branch_manager").length,
-            cls: "border-[#F3BFC2] bg-[#FCE4E4]/70",
           },
         ].map((card) => (
           <div
             key={card.label}
-            className={`rounded-2xl border-2 px-4 py-3.5 ${card.cls}`}
+            className="rounded-2xl border border-[#DCE7DD] bg-white px-4 py-3.5"
           >
-            <p className="text-[11px] font-bold text-[#5C7265]">{card.label}</p>
-            <p className="font-display tabular-nums mt-1 text-2xl font-extrabold text-[#1F3A2B]">
+            <p className="text-xs font-medium text-[#5C7265]">{card.label}</p>
+            <p className="font-display tabular-nums mt-1 text-2xl font-bold text-[#1F3A2B]">
               {card.val}
             </p>
           </div>
@@ -351,64 +349,57 @@ function AdminUsersContent({
           return (
             <div
               key={u.id}
-              className={`rounded-2xl border-2 bg-white p-5 shadow-2xs transition ${
-                u.is_active ? "border-[#B8DABF]" : "border-[#F3BFC2] opacity-80"
+              className={`rounded-2xl border bg-white p-5 transition-colors ${
+                u.is_active ? "border-[#DCE7DD]" : "border-[#F3BFC2] opacity-80"
               }`}
             >
               <div className="flex items-start justify-between gap-3">
-                <div className="flex items-start gap-3">
+                <div className="flex min-w-0 items-start gap-3">
                   <div
-                    className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-sm font-extrabold ${
+                    className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full border text-xs font-bold ${
                       u.is_active
-                        ? "bg-[#5D9668] text-white"
-                        : "bg-[#FCE4E4] text-[#DC2626]"
+                        ? "border-[#DCE7DD] bg-[#E5F3E7] text-[#477A52]"
+                        : "border-[#F3BFC2] bg-[#FCE4E4] text-[#DC2626]"
                     }`}
                   >
                     {u.full_name.slice(0, 2).toUpperCase()}
                   </div>
                   <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <h3 className="font-display text-base font-extrabold text-[#1F3A2B]">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="font-display truncate text-sm font-bold text-[#1F3A2B]">
                         {u.full_name}
                       </h3>
                       {isSelf && (
-                        <span className="rounded-full bg-[#FEF5D4] px-2 py-0.5 text-[10px] font-extrabold text-[#92400E]">
-                          Anda
+                        <span className="text-[11px] font-semibold text-[#477A52]">
+                          (Anda)
                         </span>
                       )}
-                    </div>
-                    <p className="truncate text-xs text-[#5C7265]">{u.email}</p>
-                    <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10px] font-extrabold">
                       <span
-                        className={`rounded-full px-2.5 py-0.5 ${
+                        className={`rounded px-2 py-0.5 text-[10px] font-semibold ${
                           ROLE_BADGE[u.role] || "bg-[#E5F3E7] text-[#1F3A2B]"
                         }`}
                       >
                         {getRoleLabel(u.role)}
                       </span>
-                      <span className="rounded-full bg-[#FDFCF6] border border-[#DCE7DD] px-2.5 py-0.5 text-[#5C7265]">
-                        {u.branch_name || "Semua Cabang"}
-                      </span>
-                      <span
-                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 ${
-                          u.has_pin
-                            ? "bg-[#E5F3E7] text-[#2F855A]"
-                            : "bg-[#FDFCF6] text-[#94A3B8]"
-                        }`}
-                      >
+                    </div>
+                    <p className="mt-0.5 truncate text-xs text-[#5C7265]">{u.email}</p>
+                    <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[#5C7265]">
+                      <span>{u.branch_name || "Semua Cabang"}</span>
+                      <span aria-hidden="true">•</span>
+                      <span className="inline-flex items-center gap-1">
                         <KeyRound className="h-3 w-3" />
                         {u.has_pin ? "PIN Aktif" : "Tanpa PIN"}
                       </span>
-                      <span
-                        className={`rounded-full px-2.5 py-0.5 ${
-                          u.is_active
-                            ? "bg-[#E5F3E7] text-[#2F855A]"
-                            : "bg-[#FCE4E4] text-[#DC2626]"
-                        }`}
-                      >
-                        {u.is_active ? "● Aktif" : "● Nonaktif"}
+                      <span aria-hidden="true">•</span>
+                      <span className="inline-flex items-center gap-1 font-medium text-[#1F3A2B]">
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full ${
+                            u.is_active ? "bg-emerald-500" : "bg-rose-500"
+                          }`}
+                        />
+                        {u.is_active ? "Aktif" : "Nonaktif"}
                       </span>
-                    </div>
+                    </p>
                   </div>
                 </div>
               </div>
@@ -461,13 +452,11 @@ function AdminUsersContent({
       </div>
 
       {/* Info Banner: Onboarding Coffee Shop Baru */}
-      <div className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border-2 border-[#B7D5F0] bg-[#E3F0FB]/50 p-5 text-xs">
+      <div className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#DCE7DD] bg-white p-5 text-xs">
         <div className="flex items-start gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#1D4ED8] text-white">
-            <ShieldCheck className="h-5 w-5" />
-          </div>
+          <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[#477A52]" />
           <div>
-            <p className="font-display text-sm font-extrabold text-[#1F3A2B]">
+            <p className="font-display text-sm font-bold text-[#1F3A2B]">
               Instalasi untuk Coffee Shop Baru (Zero Default Password)
             </p>
             <p className="mt-0.5 max-w-2xl text-[#5C7265]">
@@ -482,7 +471,7 @@ function AdminUsersContent({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F3A2B]/65 p-4 backdrop-blur-xs">
           <form
             onSubmit={handleCreateUser}
-            className="w-full max-w-lg rounded-3xl border-2 border-[#B8DABF] bg-[#FDFCF6] p-6 shadow-2xl"
+            className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#DCE7DD] bg-[#FDFCF6] p-5 shadow-2xl sm:p-6"
           >
             <div className="flex items-center justify-between border-b border-[#DCE7DD] pb-3">
               <div className="flex items-center gap-2">
@@ -601,7 +590,7 @@ function AdminUsersContent({
               <button
                 disabled={submitting}
                 type="submit"
-                className="rounded-xl bg-[#EE6C4D] px-5 py-2 text-xs font-extrabold text-white hover:bg-[#DC5A3B] disabled:opacity-50"
+                className="rounded-lg bg-[#5D9668] px-5 py-2 text-xs font-semibold text-white hover:bg-[#477A52] disabled:opacity-50"
               >
                 {submitting ? "Menyimpan..." : "Buat Akun Staf"}
               </button>
@@ -615,7 +604,7 @@ function AdminUsersContent({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F3A2B]/65 p-4 backdrop-blur-xs">
           <form
             onSubmit={handleSaveEdit}
-            className="w-full max-w-lg rounded-3xl border-2 border-[#B8DABF] bg-[#FDFCF6] p-6 shadow-2xl"
+            className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#DCE7DD] bg-[#FDFCF6] p-5 shadow-2xl sm:p-6"
           >
             <div className="flex items-center justify-between border-b border-[#DCE7DD] pb-3">
               <div>

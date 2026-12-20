@@ -187,8 +187,8 @@ function AdminDevicesContent({
       setNotice({
         type: "ok",
         text: nextVal
-          ? "🔒 Kunci Perangkat AKTIF! Hanya PC/Tablet/HP terdaftar yang dapat membuka POS Kasir & Layar Dapur."
-          : "🔓 Kunci Perangkat dinonaktifkan sementara.",
+          ? "Kunci Perangkat aktif. Hanya PC, Tablet, atau HP terdaftar yang dapat membuka POS Kasir dan Layar Dapur."
+          : "Kunci Perangkat dinonaktifkan sementara.",
       });
       await loadDevices();
     } catch (err) {
@@ -273,7 +273,7 @@ function AdminDevicesContent({
     const link = getPairLink(c, route);
     const roleLabel = route === "kds" ? "Layar Dapur (KDS)" : "Kasir (POS)";
     return [
-      `🔐 Aktivasi Perangkat Kafe — Pendopo Coffee`,
+      `Aktivasi Perangkat Kafe — Pendopo Coffee`,
       `Perangkat: ${c.device_name} (${roleLabel})`,
       `Kode Pairing: ${c.code} (berlaku 15 menit, 1× pakai)`,
       ``,
@@ -291,7 +291,7 @@ function AdminDevicesContent({
     const route = target || (c.scope === "kds" ? "kds" : "pos");
     const link = getPairLink(c, route);
     const roleLabel = route === "kds" ? "Layar Dapur (KDS)" : "Kasir (POS)";
-    const text = `🔐 Aktivasi ${roleLabel} — ${c.device_name} | Kode: ${c.code} (berlaku 15 menit, 1× pakai). Klik link untuk aktif 1-klik:`;
+    const text = `Aktivasi ${roleLabel} — ${c.device_name} | Kode: ${c.code} (berlaku 15 menit, 1× pakai). Klik link untuk aktif 1-klik:`;
     return `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(text)}`;
   }
 
@@ -334,7 +334,7 @@ function AdminDevicesContent({
       {notice && (
         <div
           role="status"
-          className={`fixed bottom-5 right-5 z-50 flex max-w-md items-start gap-3 rounded-2xl border-2 px-4 py-3.5 text-xs font-extrabold shadow-2xl ${
+          className={`fixed bottom-4 left-4 right-4 z-50 flex items-start gap-3 rounded-xl border px-4 py-3 text-xs font-medium shadow-lg sm:bottom-5 sm:left-auto sm:right-5 sm:max-w-md ${
             notice.type === "ok"
               ? "border-[#5D9668] bg-[#1F3A2B] text-white"
               : "border-[#DC2626] bg-[#991B1B] text-white"
@@ -361,50 +361,45 @@ function AdminDevicesContent({
         </div>
       )}
 
-      {/* Master Lock Policy Card */}
+      {/* Master Lock Policy Card (Editorial Hairline Surface) */}
       <div
-        className={`mb-6 flex flex-wrap items-center justify-between gap-4 rounded-3xl border-2 p-5 shadow-xs ${
+        className={`mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border bg-white p-5 ${
           data?.device_lock_enabled
-            ? "border-[#5D9668] bg-gradient-to-r from-[#1F3A2B] via-[#264D38] to-[#1F3A2B] text-white"
-            : "border-[#F5DF98] bg-gradient-to-r from-[#FEF5D4] via-[#FDFCF6] to-[#E5F3E7] text-[#1F3A2B]"
+            ? "border-[#5D9668]"
+            : "border-[#DCE7DD]"
         }`}
       >
         <div className="flex items-start gap-3.5">
           <div
-            className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ${
+            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border ${
               data?.device_lock_enabled
-                ? "bg-[#5D9668] text-white"
-                : "bg-[#EE6C4D] text-white"
+                ? "border-[#B8DABF] bg-[#E5F3E7] text-[#477A52]"
+                : "border-[#DCE7DD] bg-[#FDFCF6] text-[#5C7265]"
             }`}
           >
             {data?.device_lock_enabled ? (
-              <Lock className="h-6 w-6" />
+              <Lock className="h-5 w-5" />
             ) : (
-              <Unlock className="h-6 w-6" />
+              <Unlock className="h-5 w-5" />
             )}
           </div>
           <div>
-            <span
-              className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider ${
-                data?.device_lock_enabled
-                  ? "bg-[#86EFAC]/20 text-[#86EFAC]"
-                  : "bg-[#EE6C4D]/15 text-[#EE6C4D]"
-              }`}
-            >
+            <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#477A52]">
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  data?.device_lock_enabled ? "bg-emerald-500" : "bg-amber-500"
+                }`}
+              />
               Status Kunci Perangkat:{" "}
-              {data?.device_lock_enabled ? "AKTIF (TERKUNCI)" : "NONAKTIF"}
-            </span>
-            <h2 className="font-display mt-1 text-lg font-extrabold">
+              {data?.device_lock_enabled ? "Aktif (Terkunci)" : "Nonaktif"}
+            </p>
+            <h2 className="font-display mt-1 text-base font-bold text-[#1F3A2B]">
               {data?.device_lock_enabled
-                ? "Hanya Perangkat Kafe Terdaftar yang Dapat Membuka POS & Dapur!"
-                : "Aktifkan Kunci Perangkat untuk Hosting Publik + IP Dinamis"}
+                ? "Hanya Perangkat Kafe Terdaftar yang Dapat Membuka POS & Dapur"
+                : "Aktifkan Kunci Perangkat untuk Hosting Publik & IP Dinamis"}
             </h2>
-            <p
-              className={`mt-0.5 max-w-2xl text-xs ${
-                data?.device_lock_enabled ? "text-[#B8DABF]" : "text-[#5C7265]"
-              }`}
-            >
-              Perangkat yang sudah dipasangkan (PC, iPad, Tablet Android, atau HP Kasir) tetap bisa mengakses POS/KDS meski Wi-Fi kafe ganti IP atau pindah ke hotspot 4G — sementara orang luar langsung diblokir.
+            <p className="mt-0.5 max-w-2xl text-xs text-[#5C7265]">
+              Perangkat yang sudah dipasangkan (PC, iPad, Tablet, atau HP Kasir) tetap dapat mengakses POS/KDS meski Wi-Fi berganti IP atau memakai 4G, sementara perangkat tidak dikenal langsung diblokir.
             </p>
           </div>
         </div>
@@ -413,9 +408,9 @@ function AdminDevicesContent({
           <button
             disabled={togglingPolicy || !data}
             onClick={handleTogglePolicy}
-            className={`inline-flex items-center gap-2 rounded-xl px-5 py-3 text-xs font-extrabold shadow-sm transition disabled:opacity-50 ${
+            className={`inline-flex w-full items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-xs font-semibold transition-colors disabled:opacity-50 sm:w-auto ${
               data?.device_lock_enabled
-                ? "bg-[#FCE4E4] text-[#DC2626] hover:bg-[#DC2626] hover:text-white"
+                ? "border border-[#F3BFC2] bg-[#FCE4E4] text-[#DC2626] hover:bg-[#DC2626] hover:text-white"
                 : "bg-[#5D9668] text-white hover:bg-[#477A52]"
             }`}
           >
@@ -439,7 +434,7 @@ function AdminDevicesContent({
         <section className="space-y-5 lg:col-span-5">
           <form
             onSubmit={handleGenerateCode}
-            className="rounded-2xl border-2 border-[#B8DABF] bg-white p-5 shadow-2xs space-y-3.5 text-xs"
+            className="space-y-3.5 rounded-2xl border border-[#DCE7DD] bg-white p-5 text-xs"
           >
             <div className="flex items-center gap-2.5 border-b border-[#DCE7DD] pb-3">
               <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#E5F3E7] text-[#477A52]">
@@ -500,7 +495,7 @@ function AdminDevicesContent({
             <button
               disabled={creating}
               type="submit"
-              className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#EE6C4D] py-3 text-xs font-extrabold text-white shadow-xs hover:bg-[#DC5A3B] disabled:opacity-50"
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#5D9668] py-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#477A52] disabled:opacity-50"
             >
               <Plus className="h-4 w-4" />
               {creating ? "Membuat Kode..." : "Buat Kode Pairing 1× Pakai"}
@@ -509,11 +504,11 @@ function AdminDevicesContent({
 
           {/* Latest Generated Pairing Code Box */}
           {latestCode && (
-            <div className="rounded-2xl border-2 border-[#5D9668] bg-[#E5F3E7]/80 p-5 text-xs">
-              <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#2F855A]">
+            <div className="rounded-2xl border border-[#5D9668] bg-[#E5F3E7]/50 p-5 text-xs">
+              <p className="text-[11px] font-semibold text-[#477A52]">
                 Kode Aktivasi Siap Dipakai (Berlaku 15 Menit)
               </p>
-              <p className="mt-0.5 font-bold text-[#1F3A2B]">
+              <p className="mt-0.5 font-semibold text-[#1F3A2B]">
                 Perangkat: {latestCode.device_name} (
                 {latestCode.scope === "pos"
                   ? "Khusus POS"
@@ -522,14 +517,14 @@ function AdminDevicesContent({
                   : "POS & Dapur"}
                 )
               </p>
-              <div className="mt-3 flex items-center justify-between gap-2 rounded-2xl border-2 border-dashed border-[#5D9668] bg-white px-4 py-3">
-                <span className="font-mono text-xl font-extrabold tracking-widest text-[#1F3A2B]">
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-[#5D9668] bg-white px-3.5 py-3">
+                <span className="break-all font-mono text-lg font-bold tracking-wider text-[#1F3A2B] sm:text-xl">
                   {latestCode.code}
                 </span>
                 <button
                   type="button"
                   onClick={() => copyText(latestCode.code, "Kode Pairing")}
-                  className="inline-flex items-center gap-1 rounded-xl bg-[#5D9668] px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-[#477A52]"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#5D9668] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#477A52]"
                 >
                   <Copy className="h-3.5 w-3.5" />
                   Salin Kode
@@ -554,8 +549,8 @@ function AdminDevicesContent({
                   />
                 </label>
                 {isOriginLoopback && (
-                  <p className="mt-1.5 text-[10px] font-bold text-[#C2410C]">
-                    ⚠️ Link saat ini masih memakai localhost/127.0.0.1. Ganti ke IP Wi-Fi PC server (mis. http://192.168.100.225:3000) atau domain hosting agar link bisa dibuka dari Tablet/HP lain!
+                  <p className="mt-1.5 text-[11px] font-medium text-[#C2410C]">
+                    Link masih memakai localhost/127.0.0.1. Ganti ke IP Wi-Fi PC server (mis. http://192.168.100.225:3000) atau domain hosting agar dapat dibuka dari Tablet/HP lain.
                   </p>
                 )}
               </div>
@@ -597,7 +592,7 @@ function AdminDevicesContent({
               </div>
 
               {/* Tombol Aksi Kirim Link: Salin, WhatsApp, Telegram, Share HP */}
-              <div className="mt-3 grid grid-cols-2 gap-2">
+              <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <button
                   type="button"
                   onClick={() =>
@@ -609,7 +604,7 @@ function AdminDevicesContent({
                       "Link Aktivasi 1-Klik"
                     )
                   }
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border-2 border-[#5D9668] bg-white px-3 py-2.5 text-[11px] font-extrabold text-[#1F3A2B] transition hover:bg-[#FDFCF6]"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#DCE7DD] bg-white px-3 py-2.5 text-[11px] font-semibold text-[#1F3A2B] transition hover:bg-[#FDFCF6]"
                 >
                   <Link2 className="h-3.5 w-3.5 text-[#5D9668]" />
                   Salin Link
@@ -623,9 +618,9 @@ function AdminDevicesContent({
                       latestCode.scope === "both" ? shareTarget : undefined
                     )
                   }
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border-2 border-[#B8DABF] bg-white px-3 py-2.5 text-[11px] font-extrabold text-[#1F3A2B] transition hover:bg-[#FDFCF6]"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#DCE7DD] bg-white px-3 py-2.5 text-[11px] font-semibold text-[#1F3A2B] transition hover:bg-[#FDFCF6]"
                 >
-                  <Share2 className="h-3.5 w-3.5 text-[#EE6C4D]" />
+                  <Share2 className="h-3.5 w-3.5 text-[#477A52]" />
                   Bagikan (HP)
                 </button>
 
@@ -744,7 +739,7 @@ function AdminDevicesContent({
           </div>
 
           {!data || data.devices.length === 0 ? (
-            <div className="my-8 flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#DCE7DD] bg-[#FDFCF6] p-8 text-center">
+            <div className="my-8 flex flex-col items-center justify-center rounded-xl border border-dashed border-[#DCE7DD] bg-[#FDFCF6] p-8 text-center">
               <div className="flex gap-2 text-[#5D9668]">
                 <Tablet className="h-8 w-8" />
                 <Smartphone className="h-8 w-8" />
@@ -761,7 +756,7 @@ function AdminDevicesContent({
               {data.devices.map((dev) => (
                 <div
                   key={dev.id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-[#B8DABF] bg-[#FDFCF6] p-4"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] p-4"
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">

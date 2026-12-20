@@ -620,7 +620,7 @@ function AdminEmployeesContent({
       {notice && (
         <div
           role="status"
-          className={`fixed bottom-5 right-5 z-50 flex max-w-md items-start gap-3 rounded-2xl border-2 px-4 py-3.5 text-xs font-extrabold shadow-2xl ${
+          className={`fixed bottom-4 left-4 right-4 z-50 flex items-start gap-3 rounded-xl border px-4 py-3 text-xs font-medium shadow-lg sm:bottom-5 sm:left-auto sm:right-5 sm:max-w-md ${
             notice.type === "ok"
               ? "border-[#5D9668] bg-[#1F3A2B] text-white"
               : "border-[#DC2626] bg-[#991B1B] text-white"
@@ -640,14 +640,14 @@ function AdminEmployeesContent({
 
       {/* Top KPI Cards */}
       <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-2xl border-2 border-[#B8DABF] bg-white p-4">
+        <div className="rounded-2xl border border-[#DCE7DD] bg-white p-4">
           <p className="text-[10px] font-extrabold uppercase text-[#5C7265]">Total Karyawan Aktif</p>
           <p className="font-display tabular-nums mt-1 text-2xl font-extrabold">
             {employees.filter((e) => e.is_active).length} Orang
           </p>
           <p className="text-[11px] text-[#5D9668]">Siap absen via /attendance</p>
         </div>
-        <div className="rounded-2xl border-2 border-[#B7D5F0] bg-white p-4">
+        <div className="rounded-2xl border border-[#DCE7DD] bg-white p-4">
           <p className="text-[10px] font-extrabold uppercase text-[#5C7265]">
             Log Absensi ({selectedMonth})
           </p>
@@ -658,7 +658,7 @@ function AdminEmployeesContent({
             {attendance.filter((a) => a.face_verified).length} terverifikasi FaceAI
           </p>
         </div>
-        <div className="rounded-2xl border-2 border-[#F5DF98] bg-white p-4">
+        <div className="rounded-2xl border border-[#DCE7DD] bg-white p-4">
           <p className="text-[10px] font-extrabold uppercase text-[#5C7265]">
             Total Payroll ({selectedMonth})
           </p>
@@ -669,7 +669,7 @@ function AdminEmployeesContent({
             Status: {(currentRun?.status || "BELUM DIHITUNG").toUpperCase()}
           </p>
         </div>
-        <div className="rounded-2xl border-2 border-[#EE6C4D]/40 bg-white p-4">
+        <div className="rounded-2xl border border-[#DCE7DD] bg-white p-4">
           <p className="text-[10px] font-extrabold uppercase text-[#5C7265]">
             Keamanan Absen HP
           </p>
@@ -684,8 +684,8 @@ function AdminEmployeesContent({
       </div>
 
       {/* Navigation Tabs + Month Picker */}
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#DCE7DD] bg-white p-2">
-        <div className="flex flex-wrap gap-1.5">
+      <div className="mb-5 flex flex-col gap-3 rounded-2xl border border-[#DCE7DD] bg-white p-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex gap-1 overflow-x-auto">
           {[
             { id: "employees", label: "Daftar Karyawan", icon: Users },
             { id: "attendance", label: "Absensi GPS & Wajah", icon: ScanFace },
@@ -696,9 +696,9 @@ function AdminEmployeesContent({
               key={id}
               type="button"
               onClick={() => setActiveTab(id as HrTab)}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold transition ${
+              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors ${
                 activeTab === id
-                  ? "bg-[#5D9668] text-white shadow-xs"
+                  ? "bg-[#5D9668] text-white"
                   : "text-[#5C7265] hover:bg-[#E5F3E7] hover:text-[#1F3A2B]"
               }`}
             >
@@ -726,7 +726,7 @@ function AdminEmployeesContent({
           {employees.map((emp) => (
             <div
               key={emp.id}
-              className="rounded-2xl border-2 border-[#B8DABF] bg-white p-4 text-xs shadow-2xs"
+              className="rounded-2xl border border-[#DCE7DD] bg-white p-4 text-xs"
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3">
@@ -803,7 +803,7 @@ function AdminEmployeesContent({
 
       {/* TAB 2: ABSENSI GPS & WAJAH */}
       {activeTab === "attendance" && (
-        <section className="rounded-2xl border-2 border-[#B8DABF] bg-white p-5 shadow-2xs">
+        <section className="rounded-2xl border border-[#DCE7DD] bg-white p-5">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="font-display text-base font-extrabold">
@@ -956,7 +956,7 @@ function AdminEmployeesContent({
       {/* TAB 3: PAYROLL & SLIP GAJI */}
       {activeTab === "payroll" && (
         <div className="space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-[#F5DF98] bg-[#FEF5D4]/60 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#DCE7DD] bg-[#FDFCF6] p-4">
             <div>
               <p className="text-[10px] font-extrabold uppercase text-[#92400E]">
                 Periode Penggajian: {selectedMonth}
@@ -1019,7 +1019,7 @@ function AdminEmployeesContent({
               return (
                 <div
                   key={item.id}
-                  className="rounded-2xl border-2 border-[#B8DABF] bg-white p-4 text-xs shadow-2xs"
+                  className="rounded-2xl border border-[#DCE7DD] bg-white p-4 text-xs"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
@@ -1102,7 +1102,7 @@ function AdminEmployeesContent({
       {activeTab === "settings" && attSettings && (
         <form
           onSubmit={handleSaveAttendanceSettings}
-          className="max-w-3xl space-y-5 rounded-2xl border-2 border-[#B8DABF] bg-white p-6 text-xs shadow-2xs"
+          className="max-w-3xl space-y-5 rounded-2xl border border-[#DCE7DD] bg-white p-5 text-xs sm:p-6"
         >
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#DCE7DD] pb-4">
             <div className="flex items-center gap-3">
@@ -1315,7 +1315,7 @@ function AdminEmployeesContent({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F3A2B]/65 p-3 backdrop-blur-xs">
           <form
             onSubmit={handleSaveEmployee}
-            className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-3xl border-2 border-[#B8DABF] bg-[#FDFCF6] p-5 text-xs shadow-2xl"
+            className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-[#DCE7DD] bg-[#FDFCF6] p-5 text-xs shadow-2xl"
           >
             <div className="flex items-center justify-between border-b border-[#DCE7DD] pb-3">
               <h3 className="font-display text-lg font-extrabold">
@@ -1493,7 +1493,7 @@ function AdminEmployeesContent({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F3A2B]/65 p-4 backdrop-blur-xs">
           <form
             onSubmit={handleManualAttendance}
-            className="w-full max-w-md space-y-3 rounded-3xl border-2 border-[#B8DABF] bg-[#FDFCF6] p-5 text-xs shadow-2xl"
+            className="max-h-[92vh] w-full max-w-md space-y-3 overflow-y-auto rounded-2xl border border-[#DCE7DD] bg-[#FDFCF6] p-5 text-xs shadow-2xl"
           >
             <div className="flex items-center justify-between border-b border-[#DCE7DD] pb-2.5">
               <h3 className="font-display text-base font-extrabold">
@@ -1517,7 +1517,7 @@ function AdminEmployeesContent({
                 ))}
               </select>
             </label>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label className="font-bold">
                 Tanggal
                 <input
@@ -1545,7 +1545,7 @@ function AdminEmployeesContent({
                 </select>
               </label>
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label className="font-bold">
                 Durasi Kerja (Menit)
                 <input
@@ -1589,7 +1589,7 @@ function AdminEmployeesContent({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F3A2B]/65 p-4 backdrop-blur-xs">
           <form
             onSubmit={handleUpdatePayrollItem}
-            className="w-full max-w-md space-y-3 rounded-3xl border-2 border-[#B8DABF] bg-[#FDFCF6] p-5 text-xs shadow-2xl"
+            className="max-h-[92vh] w-full max-w-md space-y-3 overflow-y-auto rounded-2xl border border-[#DCE7DD] bg-[#FDFCF6] p-5 text-xs shadow-2xl"
           >
             <div className="flex items-center justify-between border-b border-[#DCE7DD] pb-2.5">
               <h3 className="font-display text-base font-extrabold">

@@ -25,6 +25,7 @@ export function ThemeProvider() {
             name: res.tenant.name,
             tagline: res.tenant.tagline,
             logo_url: res.tenant.logo_url || "",
+            modules: res.tenant.enabled_modules,
           });
         }
       } catch {

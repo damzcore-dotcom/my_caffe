@@ -14,6 +14,15 @@ export interface DisplayVideoItem {
   is_active: boolean;
 }
 
+export interface EnabledModules {
+  hr_payroll: boolean;
+  facilities: boolean;
+  recipes_bom: boolean;
+  events: boolean;
+  display_tv: boolean;
+  online_booking: boolean;
+}
+
 export interface Tenant {
   id: string;
   slug: string;
@@ -33,6 +42,7 @@ export interface Tenant {
   display_mode?: "menu_only" | "video_and_menu" | "video_fullscreen";
   display_video_muted?: boolean;
   display_videos?: DisplayVideoItem[];
+  enabled_modules?: EnabledModules;
   is_active: boolean;
 }
 

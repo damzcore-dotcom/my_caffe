@@ -268,6 +268,35 @@ pub struct DisplayVideoItem {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct EnabledModules {
+    #[serde(default = "default_true")]
+    pub hr_payroll: bool,
+    #[serde(default = "default_true")]
+    pub facilities: bool,
+    #[serde(default = "default_true")]
+    pub recipes_bom: bool,
+    #[serde(default = "default_true")]
+    pub events: bool,
+    #[serde(default = "default_true")]
+    pub display_tv: bool,
+    #[serde(default = "default_true")]
+    pub online_booking: bool,
+}
+
+impl Default for EnabledModules {
+    fn default() -> Self {
+        Self {
+            hr_payroll: true,
+            facilities: true,
+            recipes_bom: true,
+            events: true,
+            display_tv: true,
+            online_booking: true,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Tenant {
     pub id: Uuid,
     pub slug: String,
@@ -296,6 +325,8 @@ pub struct Tenant {
     pub display_video_muted: bool,
     #[serde(default)]
     pub display_videos: Vec<DisplayVideoItem>,
+    #[serde(default)]
+    pub enabled_modules: EnabledModules,
     pub is_active: bool,
 }
 

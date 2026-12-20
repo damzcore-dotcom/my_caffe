@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use crate::error::{AppError, AppResult};
 use crate::models::{
-    AuditLog, Branch, DisplayVideoItem, MerchantTier, NetworkSecurityConfig,
+    AuditLog, Branch, DisplayVideoItem, EnabledModules, MerchantTier, NetworkSecurityConfig,
     PaymentGatewaySettings, RoleCode, Tenant, WsEvent,
 };
 use crate::modules::auth::{ensure_roles, ensure_tenant_access, Claims};
@@ -609,6 +609,60 @@ pub async fn update_appearance_settings(
             updated.display_mode,
             updated.display_videos.len(),
             updated.display_slide_seconds
+        ),
+        created_at: Utc::now(),
+    });
+    drop(store);
+
+    state
+        .broadcast_tenant(
+            tenant_id,
+            WsEvent::CatalogUpdated {
+                kind: "appearance".into(),
+            },
+        )
+        .await;
+
+    Ok(Json(updated))
+}
+
+/// PATCH /admin/settings/modules — Toggle CMS modules ON/OFF per cafe (Starter vs Full CMS)
+pub async fn update_enabled_modules(
+    claims: Claims,
+    State(state): State<AppState>,
+    Json(payload): Json<EnabledModules>,
+) -> AppResult<Json<Tenant>> {
+    ensure_roles(&claims, &[RoleCode::Owner])?;
+    let tenant_id = claims
+        .tenant_id
+        .ok_or_else(|| AppError::Forbidden("Tenant tidak ditemukan".into()))?;
+
+    let mut store = state.store.write().await;
+    let idx = store
+        .tenants
+        .iter()
+        .position(|t| t.id == tenant_id)
+        .ok_or_else(|| AppError::NotFound("Tenant tidak ditemukan".into()))?;
+
+    store.tenants[idx].enabled_modules = payload.clone();
+    let updated = store.tenants[idx].clone();
+
+    store.audit_logs.push(AuditLog {
+        id: Uuid::new_v4(),
+        tenant_id,
+        branch_id: None,
+        actor_name: claims.full_name,
+        action: "modules_updated".into(),
+        entity_type: "tenant".into(),
+        entity_id: Some(tenant_id),
+        details: format!(
+            "Modul CMS diperbarui: HR={} • Fasilitas={} • ResepBOM={} • Event={} • TV={} • Booking={}",
+            payload.hr_payroll,
+            payload.facilities,
+            payload.recipes_bom,
+            payload.events,
+            payload.display_tv,
+            payload.online_booking
         ),
         created_at: Utc::now(),
     });

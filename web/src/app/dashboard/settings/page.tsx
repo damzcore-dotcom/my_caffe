@@ -29,9 +29,15 @@ import {
 } from "lucide-react";
 import { authFetch, formatRp, getApiBase } from "@/lib/api";
 import { getStoredSession } from "@/lib/auth";
-import { applyCafeBrand } from "@/lib/brand";
+import { applyCafeBrand, DEFAULT_ENABLED_MODULES } from "@/lib/brand";
 import { applyCafeTheme, CAFE_THEMES, type CafeThemeId } from "@/lib/themes";
-import type { Branch, DisplayVideoItem, Promo, Tenant } from "@/lib/types";
+import type {
+  Branch,
+  DisplayVideoItem,
+  EnabledModules,
+  Promo,
+  Tenant,
+} from "@/lib/types";
 import { StaffGuard } from "@/components/StaffGuard";
 import { DashboardShell } from "@/components/DashboardShell";
 import { CafeBrandLogo } from "@/components/CafeBrandLogo";
@@ -92,6 +98,10 @@ function AdminSettingsContent({
   const [cafeTagline, setCafeTagline] = useState("");
   const [cafeLogoUrl, setCafeLogoUrl] = useState("");
   const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [enabledModules, setEnabledModules] = useState<EnabledModules>(
+    DEFAULT_ENABLED_MODULES
+  );
+  const [savingModules, setSavingModules] = useState(false);
   const [selectedTheme, setSelectedTheme] = useState<CafeThemeId>("vibrant_matcha");
   const [displaySeconds, setDisplaySeconds] = useState<number>(6);
   const [displayPerPage, setDisplayPerPage] = useState<4 | 6>(6);
@@ -161,6 +171,12 @@ function AdminSettingsContent({
       setCafeName(setRes.tenant.name || "Pendopo Coffee");
       setCafeTagline(setRes.tenant.tagline || "");
       setCafeLogoUrl(setRes.tenant.logo_url || "");
+      if (setRes.tenant.enabled_modules) {
+        setEnabledModules({
+          ...DEFAULT_ENABLED_MODULES,
+          ...setRes.tenant.enabled_modules,
+        });
+      }
       setMultiBranchEnabled(setRes.tenant.multi_branch_enabled ?? true);
       if (setRes.tenant.theme_id) {
         setSelectedTheme(setRes.tenant.theme_id as CafeThemeId);
@@ -557,6 +573,43 @@ function AdminSettingsContent({
       });
     } finally {
       setUploadingLogo(false);
+    }
+  }
+
+  async function saveModulesConfig(nextModules?: EnabledModules) {
+    const payload = nextModules || enabledModules;
+    setSavingModules(true);
+    try {
+      const updated = await authFetch<Tenant>("/admin/settings/modules", {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      });
+      setTenant(updated);
+      const resolved = {
+        ...DEFAULT_ENABLED_MODULES,
+        ...(updated.enabled_modules || payload),
+      };
+      setEnabledModules(resolved);
+      applyCafeBrand({
+        name: updated.name,
+        tagline: updated.tagline,
+        logo_url: updated.logo_url || "",
+        modules: resolved,
+      });
+      setNotice({
+        type: "ok",
+        text: "Konfigurasi Modul CMS berhasil disimpan! Menu sidebar & tampilan Landing Page langsung menyesuaikan.",
+      });
+    } catch (err) {
+      setNotice({
+        type: "err",
+        text:
+          err instanceof Error
+            ? err.message
+            : "Hanya Owner yang dapat mengubah modul aktif CMS",
+      });
+    } finally {
+      setSavingModules(false);
     }
   }
 
@@ -1191,6 +1244,145 @@ function AdminSettingsContent({
           )}
         </div>
       </form>
+
+      {/* Modular CMS Feature Toggles (Starter vs Full CMS Mode) */}
+      <section className="mb-6 rounded-2xl border-2 border-[#B7D5F0] bg-white p-5 shadow-2xs sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#DCE7DD] pb-4">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#E3F0FB] text-[#1D4ED8]">
+              <Store className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="font-display text-lg font-extrabold">
+                Manajemen Modul CMS (Aktif / Nonaktifkan Fitur Sesuai Kebutuhan Kafe)
+              </h2>
+              <p className="text-xs text-[#5C7265]">
+                Nyalakan hanya fitur yang dipakai kafe Anda — modul yang dimatikan otomatis disembunyikan dari Sidebar Admin &amp; Landing Page.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={savingModules}
+              onClick={() => {
+                const starter: EnabledModules = {
+                  hr_payroll: false,
+                  facilities: false,
+                  recipes_bom: false,
+                  events: false,
+                  display_tv: false,
+                  online_booking: true,
+                };
+                setEnabledModules(starter);
+                saveModulesConfig(starter);
+              }}
+              className="rounded-xl border border-[#B8DABF] bg-[#FDFCF6] px-3 py-1.5 text-[11px] font-extrabold text-[#1F3A2B] hover:bg-[#E5F3E7]"
+            >
+              ⚡ Mode Starter (Ringan)
+            </button>
+            <button
+              type="button"
+              disabled={savingModules}
+              onClick={() => {
+                const full: EnabledModules = {
+                  hr_payroll: true,
+                  facilities: true,
+                  recipes_bom: true,
+                  events: true,
+                  display_tv: true,
+                  online_booking: true,
+                };
+                setEnabledModules(full);
+                saveModulesConfig(full);
+              }}
+              className="rounded-xl bg-[#5D9668] px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-[#477A52]"
+            >
+              🚀 Mode Full CMS (Semua Aktif)
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {(
+            [
+              {
+                key: "hr_payroll",
+                title: "HR, Absensi GPS/Wajah & Payroll",
+                desc: "Daftar karyawan, portal absen HP (/attendance), hitung gaji otomatis & slip gaji PDF.",
+              },
+              {
+                key: "facilities",
+                title: "Fasilitas Kafe & Karaoke",
+                desc: "Kelola ruang Karaoke, Billiard, Meeting Room, paket harga & tampil di Landing Page.",
+              },
+              {
+                key: "recipes_bom",
+                title: "Resep Menu & HPP (BOM)",
+                desc: "Editor takaran bahan baku per menu, potong stok otomatis & kalkulator margin profit.",
+              },
+              {
+                key: "events",
+                title: "Event, Live Music & Nobar",
+                desc: "Kelola jadwal acara kafe & tampilkan poster event di Landing Page.",
+              },
+              {
+                key: "display_tv",
+                title: "Display Menu TV & Video Produk",
+                desc: "Layar TV katalog harga berjalan & playlist video promosi di kasir/bar.",
+              },
+              {
+                key: "online_booking",
+                title: "Booking Meja & Pre-Order Online",
+                desc: "Pelanggan dapat memilih meja, jadwal kedatangan, dan pre-order menu via web.",
+              },
+            ] as Array<{ key: keyof EnabledModules; title: string; desc: string }>
+          ).map((mod) => {
+            const on = enabledModules[mod.key];
+            return (
+              <label
+                key={mod.key}
+                className={`flex cursor-pointer items-start justify-between gap-3 rounded-2xl border-2 p-3.5 text-xs transition ${
+                  on
+                    ? "border-[#5D9668] bg-[#E5F3E7]/50"
+                    : "border-[#DCE7DD] bg-[#FDFCF6] opacity-75"
+                }`}
+              >
+                <div>
+                  <p className="font-extrabold text-[#1F3A2B]">{mod.title}</p>
+                  <p className="mt-0.5 text-[11px] leading-snug text-[#5C7265]">
+                    {mod.desc}
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={on}
+                  onChange={(e) =>
+                    setEnabledModules((prev) => ({
+                      ...prev,
+                      [mod.key]: e.target.checked,
+                    }))
+                  }
+                  className="mt-1 h-4 w-4 shrink-0 accent-[#5D9668]"
+                />
+              </label>
+            );
+          })}
+        </div>
+
+        <div className="mt-4 flex justify-end">
+          <button
+            type="button"
+            disabled={savingModules}
+            onClick={() => saveModulesConfig()}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#EE6C4D] px-5 py-2.5 text-xs font-extrabold text-white shadow-xs hover:bg-[#DC5A3B] disabled:opacity-50"
+          >
+            <CheckCircle2 className="h-4 w-4" />
+            {savingModules ? "Menyimpan Modul..." : "Simpan Konfigurasi Modul CMS"}
+          </button>
+        </div>
+      </section>
 
       {/* Quick Access Card: Visual Floor Plan / Table Map Layout Studio */}
       <div className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border-2 border-[#B8DABF] bg-gradient-to-r from-[#E5F3E7] via-[#FDFCF6] to-[#FEF5D4] p-5 shadow-xs">

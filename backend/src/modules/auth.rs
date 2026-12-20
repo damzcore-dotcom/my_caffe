@@ -962,6 +962,7 @@ pub async fn bootstrap_first_owner(
             display_mode: "menu_only".into(),
             display_video_muted: true,
             display_videos: vec![],
+            enabled_modules: crate::models::EnabledModules::default(),
             is_active: true,
         });
         tid

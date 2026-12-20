@@ -317,7 +317,7 @@ export default function PublicLandingPage() {
                 Galeri
               </a>
             )}
-            {facilities.length > 0 && (
+            {brand.modules.facilities && facilities.length > 0 && (
               <a
                 href="#fasilitas"
                 className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 transition hover:bg-[#E5F3E7] hover:text-[#1F3A2B]"
@@ -328,7 +328,7 @@ export default function PublicLandingPage() {
                 </span>
               </a>
             )}
-            {events.length > 0 && (
+            {brand.modules.events && events.length > 0 && (
               <a
                 href="#event"
                 className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 transition hover:bg-[#FEF5D4] hover:text-[#1F3A2B]"
@@ -460,7 +460,7 @@ export default function PublicLandingPage() {
                   Galeri Suasana
                 </a>
               )}
-              {facilities.length > 0 && (
+              {brand.modules.facilities && facilities.length > 0 && (
                 <a
                   href="#fasilitas"
                   onClick={() => setMobileNavOpen(false)}
@@ -469,7 +469,7 @@ export default function PublicLandingPage() {
                   Fasilitas &amp; Karaoke ({facilities.length})
                 </a>
               )}
-              {events.length > 0 && (
+              {brand.modules.events && events.length > 0 && (
                 <a
                   href="#event"
                   onClick={() => setMobileNavOpen(false)}
@@ -775,7 +775,7 @@ export default function PublicLandingPage() {
       )}
 
       {/* 5B. Dynamic Event & Live Music Showcase (Managed in Admin /dashboard/events) */}
-      {events.length > 0 && (
+      {brand.modules.events && events.length > 0 && (
         <section
           id="event"
           className="scroll-mt-24 border-t border-[#DCE7DD]/80 bg-gradient-to-b from-[#FEF5D4]/45 via-[#FDFCF6] to-[#FDFCF6] py-10 sm:py-14"
@@ -1090,7 +1090,7 @@ export default function PublicLandingPage() {
       </section>
 
       {/* 6B. Dynamic Cafe Facilities & Entertainment Section (Karaoke, Billiard, Meeting Room, etc.) */}
-      {facilities.length > 0 && (
+      {brand.modules.facilities && facilities.length > 0 && (
         <section
           id="fasilitas"
           className="scroll-mt-24 border-t border-[#DCE7DD] bg-gradient-to-b from-[#FDFCF6] to-[#E5F3E7]/45 px-4 py-12 sm:py-16"

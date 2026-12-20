@@ -159,6 +159,7 @@ impl DataStore {
                 display_mode: "menu_only".to_string(),
                 display_video_muted: true,
                 display_videos: vec![],
+                enabled_modules: EnabledModules::default(),
                 is_active: true,
             },
             Tenant {
@@ -180,6 +181,7 @@ impl DataStore {
                 display_mode: "menu_only".to_string(),
                 display_video_muted: true,
                 display_videos: vec![],
+                enabled_modules: EnabledModules::default(),
                 is_active: true,
             },
         ];

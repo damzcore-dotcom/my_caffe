@@ -1,11 +1,22 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import type { EnabledModules } from "@/lib/types";
+
+export const DEFAULT_ENABLED_MODULES: EnabledModules = {
+  hr_payroll: true,
+  facilities: true,
+  recipes_bom: true,
+  events: true,
+  display_tv: true,
+  online_booking: true,
+};
 
 export interface CafeBrandIdentity {
   name: string;
   tagline: string;
   logo_url: string;
+  modules: EnabledModules;
 }
 
 const BRAND_STORAGE_KEY = "mycaffe_brand_identity_v1";
@@ -14,6 +25,7 @@ export const DEFAULT_BRAND: CafeBrandIdentity = {
   name: "Pendopo Coffee",
   tagline: "#TimelessCoffee • Purwakarta",
   logo_url: "",
+  modules: DEFAULT_ENABLED_MODULES,
 };
 
 export function getCachedBrand(): CafeBrandIdentity {
@@ -26,6 +38,10 @@ export function getCachedBrand(): CafeBrandIdentity {
       name: parsed.name?.trim() || DEFAULT_BRAND.name,
       tagline: parsed.tagline ?? DEFAULT_BRAND.tagline,
       logo_url: parsed.logo_url?.trim() || "",
+      modules: {
+        ...DEFAULT_ENABLED_MODULES,
+        ...(parsed.modules || {}),
+      },
     };
   } catch {
     return DEFAULT_BRAND;
@@ -44,6 +60,11 @@ export function applyCafeBrand(brand: Partial<CafeBrandIdentity>): CafeBrandIden
       typeof brand.logo_url === "string"
         ? brand.logo_url.trim()
         : current.logo_url || "",
+    modules: {
+      ...DEFAULT_ENABLED_MODULES,
+      ...(current.modules || {}),
+      ...(brand.modules || {}),
+    },
   };
 
   if (typeof window !== "undefined") {

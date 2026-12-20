@@ -41,13 +41,21 @@ interface DashboardShellProps {
   children: React.ReactNode;
 }
 
-const NAV_GROUPS = [
+const NAV_GROUPS: Array<{
+  group: string;
+  items: Array<{
+    href: string;
+    label: string;
+    icon: typeof LayoutDashboard;
+    moduleKey?: keyof import("@/lib/types").EnabledModules;
+  }>;
+}> = [
   {
     group: "Utama",
     items: [
       { href: "/dashboard", label: "Ringkasan Owner", icon: LayoutDashboard },
       { href: "/dashboard/reports", label: "Laporan Keuangan (P&L)", icon: BarChart3 },
-      { href: "/dashboard/employees", label: "Karyawan, Absen & Gaji", icon: IdCard },
+      { href: "/dashboard/employees", label: "Karyawan, Absen & Gaji", icon: IdCard, moduleKey: "hr_payroll" },
       { href: "/dashboard/tables", label: "Denah & Layout Meja", icon: MapPin },
     ],
   },
@@ -55,10 +63,10 @@ const NAV_GROUPS = [
     group: "Katalog & Konten",
     items: [
       { href: "/dashboard/landing", label: "Tampilan Landing Page", icon: Palette },
-      { href: "/dashboard/facilities", label: "Fasilitas & Karaoke", icon: Mic },
-      { href: "/dashboard/events", label: "Event & Live Music", icon: Music },
+      { href: "/dashboard/facilities", label: "Fasilitas & Karaoke", icon: Mic, moduleKey: "facilities" },
+      { href: "/dashboard/events", label: "Event & Live Music", icon: Music, moduleKey: "events" },
       { href: "/dashboard/menus", label: "Kelola Menu & Harga", icon: UtensilsCrossed },
-      { href: "/dashboard/recipes", label: "Resep & HPP (BOM)", icon: BookOpen },
+      { href: "/dashboard/recipes", label: "Resep & HPP (BOM)", icon: BookOpen, moduleKey: "recipes_bom" },
       { href: "/dashboard/inventory", label: "Kelola Stok Bahan", icon: Package },
     ],
   },
@@ -76,8 +84,8 @@ const NAV_GROUPS = [
     items: [
       { href: "/pos", label: "Layar Kasir (POS)", icon: CreditCard },
       { href: "/kds", label: "Layar Dapur (KDS)", icon: ChefHat },
-      { href: "/display", label: "Display Menu TV", icon: Monitor },
-      { href: "/attendance", label: "Portal Absen & Slip Gaji", icon: Fingerprint },
+      { href: "/display", label: "Display Menu TV", icon: Monitor, moduleKey: "display_tv" },
+      { href: "/attendance", label: "Portal Absen & Slip Gaji", icon: Fingerprint, moduleKey: "hr_payroll" },
     ],
   },
 ];
@@ -98,6 +106,13 @@ export function DashboardShell({
 
   const isActive = (href: string) =>
     href === "/dashboard" ? pathname === "/dashboard" : pathname.startsWith(href);
+
+  const visibleNavGroups = NAV_GROUPS.map((g) => ({
+    ...g,
+    items: g.items.filter(
+      (it) => !it.moduleKey || brand.modules[it.moduleKey] !== false
+    ),
+  })).filter((g) => g.items.length > 0);
 
   return (
     <div className="flex min-h-screen overflow-x-clip bg-[#F8FAF6] text-[#1F3A2B]">
@@ -127,7 +142,7 @@ export function DashboardShell({
 
         {/* Grouped Navigation */}
         <nav className="flex-1 space-y-4 overflow-y-auto px-3 py-4">
-          {NAV_GROUPS.map((section) => (
+          {visibleNavGroups.map((section) => (
             <div key={section.group}>
               <p className="mb-1.5 px-3 text-[10px] font-extrabold uppercase tracking-widest text-[#477A52]/80">
                 {section.group}
@@ -224,7 +239,7 @@ export function DashboardShell({
             </div>
 
             <nav className="flex-1 space-y-4 overflow-y-auto p-3">
-              {NAV_GROUPS.map((section) => (
+              {visibleNavGroups.map((section) => (
                 <div key={section.group}>
                   <p className="mb-1 px-2.5 text-[10px] font-extrabold uppercase tracking-widest text-[#477A52]/80">
                     {section.group}

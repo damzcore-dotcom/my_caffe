@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import {
+  BookOpen,
   CheckCircle2,
   Edit3,
   Plus,
@@ -11,7 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { authFetch, BRANCH_KEMANG_ID, formatRp } from "@/lib/api";
-import type { KitchenStation } from "@/lib/types";
+import type { KitchenStation, RecipeIngredientSpec } from "@/lib/types";
 import { StaffGuard } from "@/components/StaffGuard";
 import { DashboardShell } from "@/components/DashboardShell";
 
@@ -29,6 +31,7 @@ interface AdminMenuView {
   prep_minutes: number;
   image_url: string;
   allergens: string[];
+  recipe_specs?: RecipeIngredientSpec[];
   is_best_seller_pinned: boolean;
   is_available: boolean;
   stock_portion?: number | null;
@@ -315,6 +318,13 @@ function AdminMenusContent({
                     : "Habis"}
                 </button>
                 <div className="flex items-center gap-1.5">
+                  <Link
+                    href={`/dashboard/recipes?menu=${m.id}`}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#F5DF98] bg-[#FEF5D4] px-2.5 py-1.5 text-xs font-bold text-[#92400E]"
+                  >
+                    <BookOpen className="h-3.5 w-3.5" />
+                    Resep ({m.recipe_specs?.length || 0})
+                  </Link>
                   <button
                     onClick={() => openEdit(m)}
                     className="inline-flex items-center gap-1 rounded-lg border border-[#B8DABF] bg-[#E5F3E7] px-2.5 py-1.5 text-xs font-bold text-[#1F3A2B]"
@@ -417,6 +427,14 @@ function AdminMenusContent({
                     </td>
                     <td className="px-4 py-3 text-right">
                       <div className="inline-flex items-center gap-1.5">
+                        <Link
+                          href={`/dashboard/recipes?menu=${m.id}`}
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#F5DF98] bg-[#FEF5D4] px-2 py-1.5 text-[11px] font-bold text-[#92400E] hover:bg-[#F5DF98]"
+                          title="Atur Resep Bahan (BOM) & HPP"
+                        >
+                          <BookOpen className="h-3.5 w-3.5" />
+                          <span>{m.recipe_specs?.length || 0}</span>
+                        </Link>
                         <button
                           onClick={() => openEdit(m)}
                           className="rounded-lg border border-[#B8DABF] bg-[#E5F3E7] p-2 text-[#1F3A2B] hover:bg-[#5D9668] hover:text-white"

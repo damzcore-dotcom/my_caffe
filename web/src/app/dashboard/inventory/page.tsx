@@ -1,11 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import {
   AlertTriangle,
   ArrowDownCircle,
   ArrowUpCircle,
+  BookOpen,
   ClipboardCheck,
+  Edit3,
   Plus,
   X,
 } from "lucide-react";
@@ -21,6 +24,14 @@ interface StockMovement {
   quantity_delta: number;
   notes?: string | null;
   created_at: string;
+}
+
+interface IngredientUsageSummary {
+  ingredient_id: string;
+  used_today: number;
+  linked_menu_count: number;
+  linked_menu_names: string[];
+  stock_value_idr: number;
 }
 
 export default function AdminInventoryPage() {
@@ -44,7 +55,10 @@ function AdminInventoryContent({
   onLogout: () => void;
 }) {
   const [ingredients, setIngredients] = useState<Ingredient[]>([]);
+  const [usageSummaries, setUsageSummaries] = useState<IngredientUsageSummary[]>([]);
+  const [totalInventoryValue, setTotalInventoryValue] = useState(0);
   const [movements, setMovements] = useState<StockMovement[]>([]);
+  const [movementFilter, setMovementFilter] = useState<string>("all");
   const [notice, setNotice] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
 
@@ -54,6 +68,13 @@ function AdminInventoryContent({
   const [ingStock, setIngStock] = useState(1000);
   const [ingMin, setIngMin] = useState(300);
   const [ingCost, setIngCost] = useState(200);
+
+  // Edit Ingredient cost/threshold modal
+  const [editingIng, setEditingIng] = useState<Ingredient | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editUnit, setEditUnit] = useState("gram");
+  const [editMin, setEditMin] = useState(0);
+  const [editCost, setEditCost] = useState(0);
 
   // Quick stock movement modal
   const [selectedIng, setSelectedIng] = useState<Ingredient | null>(null);
@@ -65,14 +86,62 @@ function AdminInventoryContent({
     try {
       const res = await authFetch<{
         ingredients: Ingredient[];
+        total_inventory_value_idr?: number;
+        usage_summaries?: IngredientUsageSummary[];
         recent_movements: StockMovement[];
       }>(`/branches/${BRANCH_KEMANG_ID}/inventory`);
       setIngredients(res.ingredients);
+      setUsageSummaries(res.usage_summaries || []);
+      setTotalInventoryValue(res.total_inventory_value_idr || 0);
       setMovements(res.recent_movements);
     } catch {
       // ignore
     }
   }, []);
+
+  const usageMap = useMemo(() => {
+    const map = new Map<string, IngredientUsageSummary>();
+    for (const u of usageSummaries) {
+      map.set(u.ingredient_id, u);
+    }
+    return map;
+  }, [usageSummaries]);
+
+  const filteredMovements = useMemo(() => {
+    if (movementFilter === "all") return movements;
+    return movements.filter((m) => m.movement_type === movementFilter);
+  }, [movements, movementFilter]);
+
+  function openEditIngredient(ing: Ingredient) {
+    setEditingIng(ing);
+    setEditName(ing.name);
+    setEditUnit(ing.unit);
+    setEditMin(ing.min_threshold);
+    setEditCost(ing.unit_cost);
+  }
+
+  async function handleUpdateIngredient(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingIng) return;
+    try {
+      await authFetch(`/branches/${BRANCH_KEMANG_ID}/ingredients/${editingIng.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          name: editName,
+          unit: editUnit,
+          min_threshold: Number(editMin),
+          unit_cost: Number(editCost),
+        }),
+      });
+      setNotice(
+        `Bahan "${editName}" diperbarui (modal ${formatRp(Number(editCost))}/${editUnit}) — HPP semua menu terkait otomatis dihitung ulang!`
+      );
+      setEditingIng(null);
+      await loadInventory();
+    } catch {
+      // ignore
+    }
+  }
 
   useEffect(() => {
     loadInventory();
@@ -133,13 +202,22 @@ function AdminInventoryContent({
       title="Kelola Stok Bahan, Pembelian & Opname"
       subtitle="Stok berkurang otomatis dari resep saat ada penjualan. Catat pembelian, bahan terbuang (waste), atau stok opname di sini."
       headerRight={
-        <button
-          onClick={() => setAddOpen(true)}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-[#EE6C4D] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#DC5A3B]"
-        >
-          <Plus className="h-4 w-4" />
-          Tambah Bahan Baku
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/dashboard/recipes"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#B8DABF] bg-[#E5F3E7] px-3.5 py-2 text-xs font-extrabold text-[#1F3A2B] hover:bg-[#D5ECDA]"
+          >
+            <BookOpen className="h-3.5 w-3.5 text-[#477A52]" />
+            Atur Resep &amp; HPP
+          </Link>
+          <button
+            onClick={() => setAddOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#EE6C4D] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#DC5A3B]"
+          >
+            <Plus className="h-4 w-4" />
+            Tambah Bahan Baku
+          </button>
+        </div>
       }
     >
       {notice && (
@@ -149,11 +227,49 @@ function AdminInventoryContent({
         </div>
       )}
 
+      {/* Top Inventory KPI Strip */}
+      <div className="mb-5 grid gap-3 sm:grid-cols-3">
+        <div className="rounded-2xl border-2 border-[#B8DABF] bg-white p-4 shadow-2xs">
+          <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#5C7265]">
+            Total Valuasi Stok Gudang
+          </p>
+          <p className="font-display tabular-nums mt-1 text-xl font-extrabold text-[#1F3A2B]">
+            {formatRp(totalInventoryValue)}
+          </p>
+          <p className="mt-0.5 text-[11px] text-[#5C7265]">
+            {ingredients.length} bahan baku aktif terlacak
+          </p>
+        </div>
+        <div className="rounded-2xl border-2 border-[#F3BFC2] bg-white p-4 shadow-2xs">
+          <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#5C7265]">
+            Bahan Stok Kritis
+          </p>
+          <p className="font-display tabular-nums mt-1 text-xl font-extrabold text-[#DC2626]">
+            {ingredients.filter((i) => i.current_stock <= i.min_threshold).length} Bahan
+          </p>
+          <p className="mt-0.5 text-[11px] text-[#5C7265]">
+            Segera lakukan restok pembelian
+          </p>
+        </div>
+        <div className="rounded-2xl border-2 border-[#B7D5F0] bg-white p-4 shadow-2xs">
+          <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#5C7265]">
+            Pemotongan Otomatis Resep
+          </p>
+          <p className="font-display tabular-nums mt-1 text-xl font-extrabold text-[#1D4ED8]">
+            {movements.filter((m) => m.movement_type === "sale_deduction").length} Transaksi
+          </p>
+          <p className="mt-0.5 text-[11px] text-[#5C7265]">
+            Tercatat real-time dari penjualan POS &amp; QR
+          </p>
+        </div>
+      </div>
+
       <div className="grid gap-6 lg:grid-cols-12">
         {/* Ingredient Cards */}
         <section className="space-y-3 lg:col-span-7">
           {ingredients.map((ing) => {
             const low = ing.current_stock <= ing.min_threshold;
+            const usage = usageMap.get(ing.id);
             return (
               <div
                 key={ing.id}
@@ -163,8 +279,8 @@ function AdminInventoryContent({
                     : "border-[#B8DABF] bg-white"
                 }`}
               >
-                <div>
-                  <div className="flex items-center gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
                     <h3 className="font-display text-base font-extrabold text-[#1F3A2B]">
                       {ing.name}
                     </h3>
@@ -172,6 +288,14 @@ function AdminInventoryContent({
                       <span className="inline-flex items-center gap-1 rounded-full bg-[#DC2626] px-2 py-0.5 text-[10px] font-bold text-white">
                         <AlertTriangle className="h-3 w-3" />
                         Stok Kritis
+                      </span>
+                    )}
+                    {usage && usage.linked_menu_count > 0 && (
+                      <span
+                        title={usage.linked_menu_names.join(", ")}
+                        className="rounded-full bg-[#E3F0FB] px-2 py-0.5 text-[10px] font-extrabold text-[#1D4ED8]"
+                      >
+                        Dipakai {usage.linked_menu_count} Menu
                       </span>
                     )}
                   </div>
@@ -183,9 +307,31 @@ function AdminInventoryContent({
                     • Min: {ing.min_threshold} {ing.unit} • Harga:{" "}
                     {formatRp(ing.unit_cost)}/{ing.unit}
                   </p>
+                  {usage && (
+                    <p className="tabular-nums mt-0.5 text-[11px] font-semibold text-[#5C7265]">
+                      Nilai stok: <strong className="text-[#1F3A2B]">{formatRp(usage.stock_value_idr)}</strong>
+                      {usage.used_today > 0 && (
+                        <>
+                          {" "}
+                          • Terpotong hari ini:{" "}
+                          <strong className="text-[#EE6C4D]">
+                            -{usage.used_today.toFixed(0)} {ing.unit}
+                          </strong>
+                        </>
+                      )}
+                    </p>
+                  )}
                 </div>
 
-                <div className="grid w-full grid-cols-3 gap-2 sm:flex sm:w-auto">
+                <div className="grid w-full grid-cols-4 gap-1.5 sm:flex sm:w-auto">
+                  <button
+                    onClick={() => openEditIngredient(ing)}
+                    title="Edit harga modal & batas minimum"
+                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] px-2.5 py-2 text-xs font-bold text-[#1F3A2B] hover:bg-[#E5F3E7]"
+                  >
+                    <Edit3 className="h-3.5 w-3.5" />
+                    Edit
+                  </button>
                   <button
                     onClick={() => {
                       setSelectedIng(ing);
@@ -228,41 +374,82 @@ function AdminInventoryContent({
         {/* Recent Movements Log */}
         <section className="rounded-2xl border border-[#DCE7DD] bg-white p-5 lg:col-span-5">
           <h2 className="font-display text-lg font-extrabold">
-            Riwayat Pergerakan Stok
+            Kartu Stok &amp; Tracking Pergerakan
           </h2>
           <p className="text-xs text-[#5C7265]">
-            Termasuk pemotongan otomatis resep dari transaksi QR/POS
+            Otomatis mencatat pemotongan resep POS/QR, pembelian, waste, opname &amp; retur void
           </p>
 
-          <div className="mt-4 space-y-2.5">
-            {movements.length === 0 ? (
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {[
+              { id: "all", label: "Semua" },
+              { id: "sale_deduction", label: "Potong Resep" },
+              { id: "purchase", label: "Pembelian" },
+              { id: "waste", label: "Waste" },
+              { id: "opname_adjustment", label: "Opname" },
+              { id: "void_restoration", label: "Retur Void" },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setMovementFilter(tab.id)}
+                className={`rounded-full px-2.5 py-1 text-[10px] font-extrabold transition ${
+                  movementFilter === tab.id
+                    ? "bg-[#5D9668] text-white"
+                    : "bg-[#E5F3E7] text-[#1F3A2B] hover:bg-[#D5ECDA]"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="mt-4 max-h-[60vh] space-y-2.5 overflow-y-auto pr-1">
+            {filteredMovements.length === 0 ? (
               <p className="rounded-xl bg-[#FDFCF6] p-4 text-center text-xs text-[#5C7265]">
-                Belum ada pergerakan stok sesi ini. Coba lakukan pembelian atau buat pesanan di POS/QR!
+                Belum ada pergerakan stok pada filter ini.
               </p>
             ) : (
-              movements.map((mv) => (
-                <div
-                  key={mv.id}
-                  className="flex items-center justify-between rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] px-3.5 py-2.5 text-xs"
-                >
-                  <div>
-                    <p className="font-bold text-[#1F3A2B]">{mv.ingredient_name}</p>
-                    <p className="text-[11px] text-[#5C7265]">
-                      {mv.notes || mv.movement_type} • {formatTimeWib(mv.created_at)}
-                    </p>
-                  </div>
-                  <span
-                    className={`tabular-nums rounded-full px-2.5 py-0.5 font-extrabold ${
-                      mv.quantity_delta >= 0
-                        ? "bg-[#E5F3E7] text-[#2F855A]"
-                        : "bg-[#FCE4E4] text-[#DC2626]"
-                    }`}
+              filteredMovements.map((mv) => {
+                const badgeLabel =
+                  mv.movement_type === "sale_deduction"
+                    ? "RESEP POS/QR"
+                    : mv.movement_type === "purchase"
+                    ? "PEMBELIAN"
+                    : mv.movement_type === "waste"
+                    ? "WASTE"
+                    : mv.movement_type === "void_restoration"
+                    ? "RETUR VOID"
+                    : "OPNAME";
+                return (
+                  <div
+                    key={mv.id}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] px-3.5 py-2.5 text-xs"
                   >
-                    {mv.quantity_delta >= 0 ? "+" : ""}
-                    {mv.quantity_delta.toFixed(0)}
-                  </span>
-                </div>
-              ))
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="font-bold text-[#1F3A2B]">{mv.ingredient_name}</p>
+                        <span className="rounded-md bg-[#E5F3E7] px-1.5 py-0.5 text-[9px] font-extrabold text-[#477A52]">
+                          {badgeLabel}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 truncate text-[11px] text-[#5C7265]">
+                        {mv.notes || mv.movement_type} • {formatTimeWib(mv.created_at)}
+                      </p>
+                    </div>
+                    <span
+                      className={`tabular-nums shrink-0 rounded-full px-2.5 py-0.5 font-extrabold ${
+                        mv.quantity_delta >= 0
+                          ? "bg-[#E5F3E7] text-[#2F855A]"
+                          : "bg-[#FCE4E4] text-[#DC2626]"
+                      }`}
+                    >
+                      {mv.quantity_delta >= 0 ? "+" : ""}
+                      {mv.quantity_delta.toFixed(0)}
+                    </span>
+                  </div>
+                );
+              })
             )}
           </div>
         </section>
@@ -349,6 +536,91 @@ function AdminInventoryContent({
                 className="rounded-xl bg-[#EE6C4D] px-5 py-2 text-xs font-bold text-white"
               >
                 Simpan Bahan
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Edit Ingredient Modal (auto-recalculates HPP of linked menus) */}
+      {editingIng && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F3A2B]/60 p-4 backdrop-blur-xs">
+          <form
+            onSubmit={handleUpdateIngredient}
+            className="w-full max-w-md rounded-2xl border-2 border-[#B8DABF] bg-[#FDFCF6] p-6 shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-[#DCE7DD] pb-3">
+              <h3 className="font-display text-lg font-extrabold">Edit Bahan &amp; Harga Modal</h3>
+              <button type="button" onClick={() => setEditingIng(null)}>
+                <X className="h-5 w-5 text-[#5C7265]" />
+              </button>
+            </div>
+            <div className="mt-4 space-y-3 text-xs">
+              <label className="block font-bold">
+                Nama Bahan
+                <input
+                  required
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-[#DCE7DD] bg-white px-3 py-2.5"
+                />
+              </label>
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block font-bold">
+                  Satuan
+                  <select
+                    value={editUnit}
+                    onChange={(e) => setEditUnit(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-[#DCE7DD] bg-white px-3 py-2.5"
+                  >
+                    <option value="gram">gram</option>
+                    <option value="ml">ml</option>
+                    <option value="pcs">pcs</option>
+                    <option value="slice">slice</option>
+                    <option value="sachet">sachet</option>
+                  </select>
+                </label>
+                <label className="block font-bold">
+                  Harga Modal per Satuan (Rp)
+                  <input
+                    type="number"
+                    min={0}
+                    required
+                    value={editCost}
+                    onChange={(e) => setEditCost(Number(e.target.value))}
+                    className="tabular-nums mt-1 w-full rounded-xl border border-[#DCE7DD] bg-white px-3 py-2.5"
+                  />
+                </label>
+              </div>
+              <label className="block font-bold">
+                Batas Minimum Alert ({editUnit})
+                <input
+                  type="number"
+                  min={0}
+                  step="0.1"
+                  required
+                  value={editMin}
+                  onChange={(e) => setEditMin(Number(e.target.value))}
+                  className="tabular-nums mt-1 w-full rounded-xl border border-[#DCE7DD] bg-white px-3 py-2.5"
+                />
+              </label>
+              <p className="rounded-xl bg-[#FEF5D4] p-2.5 text-[11px] font-semibold text-[#92400E]">
+                Saat harga modal bahan diperbarui, HPP seluruh menu yang memakai bahan ini di Resep BOM otomatis dihitung ulang!
+              </p>
+            </div>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditingIng(null)}
+                className="rounded-xl border border-[#DCE7DD] bg-white px-4 py-2 text-xs font-bold"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                className="rounded-xl bg-[#5D9668] px-5 py-2 text-xs font-bold text-white"
+              >
+                Simpan &amp; Update HPP
               </button>
             </div>
           </form>

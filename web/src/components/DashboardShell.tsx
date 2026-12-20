@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   BarChart3,
+  BookOpen,
   ChefHat,
   Coffee,
   CreditCard,
@@ -50,6 +51,7 @@ const NAV_GROUPS = [
       { href: "/dashboard/landing", label: "Tampilan Landing Page", icon: Palette },
       { href: "/dashboard/events", label: "Event & Live Music", icon: Music },
       { href: "/dashboard/menus", label: "Kelola Menu & Harga", icon: UtensilsCrossed },
+      { href: "/dashboard/recipes", label: "Resep & HPP (BOM)", icon: BookOpen },
       { href: "/dashboard/inventory", label: "Kelola Stok Bahan", icon: Package },
     ],
   },

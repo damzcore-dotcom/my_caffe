@@ -8,11 +8,74 @@ use uuid::Uuid;
 
 use crate::error::{AppError, AppResult};
 use crate::models::{
-    AuditLog, Branch, BranchMenuOverride, KitchenStation, MenuItem, PublicMenuItem, RoleCode,
-    Tenant, WsEvent,
+    AuditLog, Branch, BranchMenuOverride, Ingredient, KitchenStation, MenuItem, PublicMenuItem,
+    RecipeIngredientSpec, RoleCode, Tenant, WsEvent,
 };
 use crate::modules::auth::{ensure_roles, ensure_tenant_access, Claims};
 use crate::state::{AppState, DataStore};
+
+/// Resolves an ingredient for a given branch: matches exact ingredient_id in that branch first,
+/// and falls back to matching by ingredient name in that branch so 1 brand recipe works across all branches.
+pub fn find_branch_ingredient<'a>(
+    store: &'a DataStore,
+    branch_id: Uuid,
+    spec: &RecipeIngredientSpec,
+) -> Option<&'a Ingredient> {
+    store
+        .ingredients
+        .iter()
+        .find(|i| i.id == spec.ingredient_id && i.branch_id == branch_id)
+        .or_else(|| {
+            store.ingredients.iter().find(|i| {
+                i.branch_id == branch_id
+                    && i.name.eq_ignore_ascii_case(spec.ingredient_name.trim())
+            })
+        })
+}
+
+/// Computes live BOM HPP (Cost of Goods) and max portions possible from ingredient stock alone.
+pub fn compute_bom_metrics(
+    store: &DataStore,
+    branch_id: Option<Uuid>,
+    menu: &MenuItem,
+) -> (i64, Option<i32>) {
+    if menu.recipe_specs.is_empty() {
+        return (0, None);
+    }
+
+    let mut total_hpp: f64 = 0.0;
+    let mut bom_min: Option<i32> = None;
+
+    for spec in &menu.recipe_specs {
+        if spec.quantity <= 0.0 {
+            continue;
+        }
+        let ing_opt = match branch_id {
+            Some(bid) => find_branch_ingredient(store, bid, spec),
+            None => store
+                .ingredients
+                .iter()
+                .find(|i| i.id == spec.ingredient_id)
+                .or_else(|| {
+                    store
+                        .ingredients
+                        .iter()
+                        .find(|i| i.name.eq_ignore_ascii_case(spec.ingredient_name.trim()))
+                }),
+        };
+
+        if let Some(ing) = ing_opt {
+            total_hpp += (ing.unit_cost as f64) * spec.quantity;
+            let possible = (ing.current_stock / spec.quantity).floor().max(0.0) as i32;
+            bom_min = Some(match bom_min {
+                Some(prev) => prev.min(possible),
+                None => possible,
+            });
+        }
+    }
+
+    (total_hpp.round() as i64, bom_min)
+}
 
 /// Computes live effective availability & remaining portions by combining:
 /// 1) Manual branch override (`is_available` & optional daily `stock_portion`)
@@ -26,24 +89,7 @@ pub fn compute_effective_stock(
 ) -> (bool, Option<i32>) {
     let manual_available = ov.map(|o| o.is_available).unwrap_or(true);
     let manual_portion = ov.and_then(|o| o.stock_portion);
-
-    let mut bom_min: Option<i32> = None;
-    for spec in &menu.recipe_specs {
-        if spec.quantity <= 0.0 {
-            continue;
-        }
-        if let Some(ing) = store
-            .ingredients
-            .iter()
-            .find(|i| i.id == spec.ingredient_id && i.branch_id == branch_id)
-        {
-            let possible = (ing.current_stock / spec.quantity).floor().max(0.0) as i32;
-            bom_min = Some(match bom_min {
-                Some(prev) => prev.min(possible),
-                None => possible,
-            });
-        }
-    }
+    let (_hpp, bom_min) = compute_bom_metrics(store, Some(branch_id), menu);
 
     let effective_portion = match (manual_portion, bom_min) {
         (Some(m), Some(b)) => Some(m.min(b)),
@@ -83,13 +129,31 @@ pub struct AdminMenuItemView {
     pub effective_price: i64,
     pub price_override: Option<i64>,
     pub cost_of_goods: i64,
+    pub bom_hpp: i64,
+    pub bom_max_portions: Option<i32>,
+    pub gross_margin_pct: f64,
     pub prep_minutes: i32,
     pub image_url: String,
     pub allergens: Vec<String>,
+    pub recipe_steps: Vec<String>,
+    pub recipe_specs: Vec<RecipeIngredientSpec>,
     pub is_best_seller_pinned: bool,
     pub is_available: bool,
     pub stock_portion: Option<i32>,
     pub sales_30d: i32,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RecipeSpecInput {
+    pub ingredient_id: Uuid,
+    pub quantity: f64,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateMenuRecipeRequest {
+    pub recipe_specs: Vec<RecipeSpecInput>,
+    pub recipe_steps: Option<Vec<String>>,
+    pub auto_sync_cogs: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -313,12 +377,22 @@ pub async fn list_admin_menus(
                     .find(|o| o.branch_id == bid && o.menu_id == m.id)
             });
             let price_override = ov.and_then(|o| o.price_override);
+            let effective_price = price_override.unwrap_or(m.base_price);
             let (eff_avail, eff_portion) = match target_branch_id {
                 Some(bid) => compute_effective_stock(&store, bid, m, ov),
                 None => (
                     ov.map(|o| o.is_available).unwrap_or(true),
                     ov.and_then(|o| o.stock_portion),
                 ),
+            };
+            let (bom_hpp, bom_max_portions) = compute_bom_metrics(&store, target_branch_id, m);
+            let active_hpp = if bom_hpp > 0 { bom_hpp } else { m.cost_of_goods };
+            let gross_margin_pct = if effective_price > 0 {
+                (((effective_price - active_hpp) as f64 / effective_price as f64) * 100.0 * 10.0)
+                    .round()
+                    / 10.0
+            } else {
+                0.0
             };
             AdminMenuItemView {
                 id: m.id,
@@ -328,12 +402,17 @@ pub async fn list_admin_menus(
                 station: m.station.clone(),
                 description: m.description.clone(),
                 base_price: m.base_price,
-                effective_price: price_override.unwrap_or(m.base_price),
+                effective_price,
                 price_override,
                 cost_of_goods: m.cost_of_goods,
+                bom_hpp,
+                bom_max_portions,
+                gross_margin_pct,
                 prep_minutes: m.prep_minutes,
                 image_url: m.image_url.clone(),
                 allergens: m.allergens.clone(),
+                recipe_steps: m.recipe_steps.clone(),
+                recipe_specs: m.recipe_specs.clone(),
                 is_best_seller_pinned: m.is_best_seller_pinned,
                 is_available: eff_avail,
                 stock_portion: eff_portion,
@@ -503,6 +582,107 @@ pub async fn update_menu(
         created_at: Utc::now(),
     });
     let tenant_id = updated.tenant_id;
+    drop(store);
+
+    state
+        .broadcast_tenant(
+            tenant_id,
+            WsEvent::CatalogUpdated {
+                kind: "menu".into(),
+            },
+        )
+        .await;
+
+    Ok(Json(updated))
+}
+
+/// PUT /admin/menus/{menu_id}/recipe — Save BOM recipe ingredients + KDS steps & auto-sync HPP (COGS)
+pub async fn update_menu_recipe(
+    claims: Claims,
+    Path(menu_id): Path<Uuid>,
+    State(state): State<AppState>,
+    Json(payload): Json<UpdateMenuRecipeRequest>,
+) -> AppResult<Json<MenuItem>> {
+    ensure_roles(&claims, &[RoleCode::Owner, RoleCode::BranchManager])?;
+    let mut store = state.store.write().await;
+
+    let idx = store
+        .menus
+        .iter()
+        .position(|m| m.id == menu_id)
+        .ok_or_else(|| AppError::NotFound("Menu tidak ditemukan".into()))?;
+    let tenant_id = store.menus[idx].tenant_id;
+    ensure_tenant_access(&claims, tenant_id)?;
+
+    let mut hydrated_specs: Vec<RecipeIngredientSpec> = Vec::new();
+    let mut computed_hpp: f64 = 0.0;
+
+    for row in payload.recipe_specs {
+        if row.quantity <= 0.0 || !row.quantity.is_finite() {
+            return Err(AppError::BadRequest(
+                "Takaran bahan pada resep harus lebih besar dari 0".into(),
+            ));
+        }
+        let ing = store
+            .ingredients
+            .iter()
+            .find(|i| i.id == row.ingredient_id && i.tenant_id == tenant_id)
+            .cloned()
+            .ok_or_else(|| {
+                AppError::BadRequest("Salah satu bahan baku tidak ditemukan di stok cabang".into())
+            })?;
+
+        // Merge duplicate ingredient rows cleanly if sent twice
+        if let Some(existing) = hydrated_specs
+            .iter_mut()
+            .find(|s| s.ingredient_id == ing.id)
+        {
+            existing.quantity += row.quantity;
+        } else {
+            hydrated_specs.push(RecipeIngredientSpec {
+                ingredient_id: ing.id,
+                ingredient_name: ing.name.clone(),
+                quantity: row.quantity,
+                unit: ing.unit.clone(),
+            });
+        }
+        computed_hpp += (ing.unit_cost as f64) * row.quantity;
+    }
+
+    store.menus[idx].recipe_specs = hydrated_specs;
+    if let Some(steps) = payload.recipe_steps {
+        let clean_steps: Vec<String> = steps
+            .into_iter()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+        if !clean_steps.is_empty() {
+            store.menus[idx].recipe_steps = clean_steps;
+        }
+    }
+
+    let auto_sync = payload.auto_sync_cogs.unwrap_or(true);
+    if auto_sync && !store.menus[idx].recipe_specs.is_empty() {
+        store.menus[idx].cost_of_goods = computed_hpp.round().max(0.0) as i64;
+    }
+
+    let updated = store.menus[idx].clone();
+    store.audit_logs.push(AuditLog {
+        id: Uuid::new_v4(),
+        tenant_id,
+        branch_id: None,
+        actor_name: claims.full_name,
+        action: "recipe_updated".into(),
+        entity_type: "menu".into(),
+        entity_id: Some(updated.id),
+        details: format!(
+            "Resep '{}' diperbarui ({} bahan baku, HPP Rp{})",
+            updated.name,
+            updated.recipe_specs.len(),
+            updated.cost_of_goods
+        ),
+        created_at: Utc::now(),
+    });
     drop(store);
 
     state

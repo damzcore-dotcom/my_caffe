@@ -180,7 +180,7 @@ pub async fn create_order(
     let mut max_prep_minutes: i32 = 3;
 
     // Track ingredient deductions to apply atomically after all items validate
-    let mut stock_deductions: Vec<(Uuid, f64)> = Vec::new();
+    let mut stock_deductions: Vec<(Uuid, String, f64)> = Vec::new();
     let mut portion_deductions: Vec<(Uuid, i32)> = Vec::new();
 
     for input in &payload.items {
@@ -237,7 +237,11 @@ pub async fn create_order(
         max_prep_minutes = max_prep_minutes.max(menu.prep_minutes);
 
         for spec in &menu.recipe_specs {
-            stock_deductions.push((spec.ingredient_id, spec.quantity * (input.quantity as f64)));
+            stock_deductions.push((
+                spec.ingredient_id,
+                spec.ingredient_name.clone(),
+                spec.quantity * (input.quantity as f64),
+            ));
         }
         portion_deductions.push((menu.id, input.quantity));
 
@@ -347,19 +351,28 @@ pub async fn create_order(
     };
 
     // Deduct ingredient stock automatically from menu recipes & log stock movements
-    for (ing_id, qty_used) in stock_deductions {
-        if let Some(ing) = store
+    // Supports multi-branch matching (ID first, fallback to branch + ingredient name)
+    for (ing_id, ing_name_hint, qty_used) in stock_deductions {
+        let matched_idx = store
             .ingredients
-            .iter_mut()
-            .find(|i| i.id == ing_id && i.branch_id == branch.id)
-        {
+            .iter()
+            .position(|i| i.id == ing_id && i.branch_id == branch.id)
+            .or_else(|| {
+                store.ingredients.iter().position(|i| {
+                    i.branch_id == branch.id && i.name.eq_ignore_ascii_case(ing_name_hint.trim())
+                })
+            });
+
+        if let Some(i_idx) = matched_idx {
+            let ing = &mut store.ingredients[i_idx];
             ing.current_stock = (ing.current_stock - qty_used).max(0.0);
+            let actual_ing_id = ing.id;
             let ing_name = ing.name.clone();
             store.stock_movements.push(StockMovement {
                 id: Uuid::new_v4(),
                 tenant_id: branch.tenant_id,
                 branch_id: branch.id,
-                ingredient_id: ing_id,
+                ingredient_id: actual_ing_id,
                 ingredient_name: ing_name,
                 movement_type: "sale_deduction".to_string(),
                 quantity_delta: -qty_used,
@@ -483,9 +496,56 @@ pub async fn void_order(
 
     ensure_tenant_access(&claims, store.orders[idx].tenant_id)?;
 
+    let prev_status = store.orders[idx].status.clone();
     store.orders[idx].status = OrderStatus::Cancelled;
     store.orders[idx].updated_at = Utc::now();
     let voided = store.orders[idx].clone();
+
+    // If order is voided BEFORE kitchen starts preparing, restore recipe ingredients automatically!
+    let mut restored_any = false;
+    if prev_status == OrderStatus::Received {
+        let now = Utc::now();
+        for item in &voided.items {
+            for spec in &item.recipe_specs {
+                let restore_qty = spec.quantity * (item.quantity as f64);
+                if restore_qty <= 0.0 {
+                    continue;
+                }
+                let matched_idx = store
+                    .ingredients
+                    .iter()
+                    .position(|i| i.id == spec.ingredient_id && i.branch_id == voided.branch_id)
+                    .or_else(|| {
+                        store.ingredients.iter().position(|i| {
+                            i.branch_id == voided.branch_id
+                                && i.name.eq_ignore_ascii_case(spec.ingredient_name.trim())
+                        })
+                    });
+
+                if let Some(i_idx) = matched_idx {
+                    let ing = &mut store.ingredients[i_idx];
+                    ing.current_stock += restore_qty;
+                    let actual_id = ing.id;
+                    let ing_name = ing.name.clone();
+                    store.stock_movements.push(StockMovement {
+                        id: Uuid::new_v4(),
+                        tenant_id: voided.tenant_id,
+                        branch_id: voided.branch_id,
+                        ingredient_id: actual_id,
+                        ingredient_name: ing_name,
+                        movement_type: "void_restoration".to_string(),
+                        quantity_delta: restore_qty,
+                        notes: Some(format!(
+                            "Pengembalian otomatis bahan dari void order {} (belum dimasak)",
+                            voided.order_number
+                        )),
+                        created_at: now,
+                    });
+                    restored_any = true;
+                }
+            }
+        }
+    }
 
     store.audit_logs.push(AuditLog {
         id: Uuid::new_v4(),
@@ -496,11 +556,30 @@ pub async fn void_order(
         entity_type: "order".to_string(),
         entity_id: Some(voided.id),
         details: format!(
-            "Void order {} (Rp{}) — Alasan: {}",
-            voided.order_number, voided.grand_total, payload.reason
+            "Void order {} (Rp{}) — Alasan: {}{}",
+            voided.order_number,
+            voided.grand_total,
+            payload.reason,
+            if restored_any {
+                " • Bahan baku dikembalikan otomatis"
+            } else {
+                ""
+            }
         ),
         created_at: Utc::now(),
     });
+    drop(store);
+
+    if restored_any {
+        state
+            .broadcast_branch(
+                voided.branch_id,
+                WsEvent::CatalogUpdated {
+                    kind: "menu".into(),
+                },
+            )
+            .await;
+    }
 
     Ok(Json(voided))
 }

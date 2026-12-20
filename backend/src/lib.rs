@@ -344,6 +344,10 @@ pub fn build_router(state: AppState) -> Router {
             patch(menu::update_menu).delete(menu::delete_menu),
         )
         .route(
+            "/admin/menus/{menu_id}/recipe",
+            axum::routing::put(menu::update_menu_recipe),
+        )
+        .route(
             "/menus/{menu_id}/availability",
             patch(menu::update_menu_availability),
         )
@@ -443,6 +447,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/branches/{branch_id}/ingredients",
             post(stock::create_ingredient),
+        )
+        .route(
+            "/branches/{branch_id}/ingredients/{ingredient_id}",
+            patch(stock::update_ingredient),
         )
         .route(
             "/branches/{branch_id}/stock-movements",
@@ -1797,5 +1805,224 @@ mod tests {
         assert!(is_allowed_cors_origin("https://pendopocoffee.id", &configured));
         assert!(!is_allowed_cors_origin("https://evil-attacker.com", &configured));
         assert!(!is_allowed_cors_origin("http://8.8.8.8:3000", &configured));
+    }
+
+    #[tokio::test]
+    async fn test_recipe_bom_editor_hpp_auto_deduction_and_void_restore() {
+        let state = AppState::new(Config::for_tests(), None);
+        let app = build_router(state);
+
+        let token = login_as_owner(&app).await;
+        let auth_hdr = format!("Bearer {}", token);
+
+        // 1. Create a fresh ingredient: Sirup Pandan (1000 ml, Rp 100/ml)
+        let ing_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/branches/{}/ingredients", BRANCH_KEMANG))
+                    .header("authorization", &auth_hdr)
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "name": "Sirup Pandan Test",
+                            "unit": "ml",
+                            "current_stock": 100.0,
+                            "min_threshold": 20.0,
+                            "unit_cost": 100
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(ing_res.status(), StatusCode::OK);
+        let ing = read_json(ing_res).await;
+        let ing_id = ing["id"].as_str().unwrap().to_string();
+
+        // 2. Create a new menu item (Rp 30.000) and attach BOM recipe (25 ml Sirup Pandan => HPP Rp 2.500, max 4 portions)
+        let menu_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/admin/menus")
+                    .header("authorization", &auth_hdr)
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "name": "Kopi Pandan Spesial",
+                            "category": "Coffee",
+                            "station": "bar",
+                            "description": "Kopi susu pandan wangi",
+                            "base_price": 30000,
+                            "branch_id": BRANCH_KEMANG
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(menu_res.status(), StatusCode::OK);
+        let menu = read_json(menu_res).await;
+        let menu_id = menu["id"].as_str().unwrap().to_string();
+
+        let rec_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri(format!("/admin/menus/{}/recipe", menu_id))
+                    .header("authorization", &auth_hdr)
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "recipe_specs": [
+                                { "ingredient_id": ing_id, "quantity": 25.0 }
+                            ],
+                            "recipe_steps": ["Tuang 25ml sirup pandan", "Tambahkan susu & espresso"],
+                            "auto_sync_cogs": true
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(rec_res.status(), StatusCode::OK);
+        let updated_menu = read_json(rec_res).await;
+        assert_eq!(updated_menu["cost_of_goods"].as_i64().unwrap(), 2500);
+        assert_eq!(updated_menu["recipe_specs"].as_array().unwrap().len(), 1);
+
+        // 3. Order 2 cups -> automatically deducts 50ml (remaining 50ml, max 2 cups left)
+        let ord_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/orders")
+                    .header("authorization", &auth_hdr)
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "branch_id": BRANCH_KEMANG,
+                            "order_type": "takeaway",
+                            "items": [
+                                { "menu_id": menu_id, "quantity": 2 }
+                            ]
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(ord_res.status(), StatusCode::OK);
+        let ord = read_json(ord_res).await;
+        let order_id = ord["id"].as_str().unwrap().to_string();
+
+        let inv_after = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/branches/{}/inventory", BRANCH_KEMANG))
+                    .header("authorization", &auth_hdr)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let inv_json = read_json(inv_after).await;
+        let pandan = inv_json["ingredients"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["id"].as_str() == Some(ing_id.as_str()))
+            .unwrap();
+        assert!((pandan["current_stock"].as_f64().unwrap() - 50.0).abs() < 0.01);
+
+        // 4. Void order while still 'received' -> automatically restores 50ml back to 100ml!
+        let void_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/orders/{}/void", order_id))
+                    .header("authorization", &auth_hdr)
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({ "reason": "Salah input kasir" }).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(void_res.status(), StatusCode::OK);
+
+        let inv_restored = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/branches/{}/inventory", BRANCH_KEMANG))
+                    .header("authorization", &auth_hdr)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let inv_restored_json = read_json(inv_restored).await;
+        let pandan2 = inv_restored_json["ingredients"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["id"].as_str() == Some(ing_id.as_str()))
+            .unwrap();
+        assert!((pandan2["current_stock"].as_f64().unwrap() - 100.0).abs() < 0.01);
+
+        // 5. Update ingredient unit_cost to Rp 120/ml -> linked menu HPP auto-recalculates to 25 * 120 = Rp 3.000!
+        let upd_ing = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("PATCH")
+                    .uri(format!("/branches/{}/ingredients/{}", BRANCH_KEMANG, ing_id))
+                    .header("authorization", &auth_hdr)
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({ "unit_cost": 120 }).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(upd_ing.status(), StatusCode::OK);
+
+        let menus_after = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/admin/menus?branch_id={}", BRANCH_KEMANG))
+                    .header("authorization", &auth_hdr)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let menus_json = read_json(menus_after).await;
+        let m_after = menus_json
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["id"].as_str() == Some(menu_id.as_str()))
+            .unwrap();
+        assert_eq!(m_after["cost_of_goods"].as_i64().unwrap(), 3000);
+        assert_eq!(m_after["bom_hpp"].as_i64().unwrap(), 3000);
+        assert_eq!(m_after["bom_max_portions"].as_i64().unwrap(), 4);
     }
 }

@@ -20,7 +20,7 @@ import {
   BRANCH_KEMANG_ID,
   DEFAULT_CAFE_SLUG,
   formatRp,
-  WS_BASE,
+  getWsBase,
 } from "@/lib/api";
 import type {
   Branch,
@@ -139,7 +139,7 @@ function DisplayBoardContent({ onLogout }: { onLogout: () => void }) {
 
   useEffect(() => {
     loadDisplayData();
-    const ws = new WebSocket(`${WS_BASE}/ws/branches/${BRANCH_KEMANG_ID}`);
+    const ws = new WebSocket(`${getWsBase()}/ws/branches/${BRANCH_KEMANG_ID}`);
     ws.onmessage = () => loadDisplayData();
     const poll = setInterval(() => loadDisplayData(), 30_000);
     return () => {

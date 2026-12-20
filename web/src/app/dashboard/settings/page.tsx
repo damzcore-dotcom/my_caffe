@@ -27,7 +27,7 @@ import {
   Wifi,
   X,
 } from "lucide-react";
-import { API_BASE, authFetch, formatRp } from "@/lib/api";
+import { authFetch, formatRp, getApiBase } from "@/lib/api";
 import { getStoredSession } from "@/lib/auth";
 import { applyCafeTheme, CAFE_THEMES, type CafeThemeId } from "@/lib/themes";
 import type { Branch, DisplayVideoItem, Promo, Tenant } from "@/lib/types";
@@ -454,7 +454,7 @@ function AdminSettingsContent({
     setUploadingVideo(true);
     try {
       const sess = getStoredSession();
-      const res = await fetch(`${API_BASE}/admin/upload-video`, {
+      const res = await fetch(`${getApiBase()}/admin/upload-video`, {
         method: "POST",
         headers: {
           "Content-Type": file.type || "video/mp4",

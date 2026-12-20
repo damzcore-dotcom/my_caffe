@@ -31,7 +31,7 @@ import {
   BRANCH_KEMANG_ID,
   DEFAULT_CAFE_SLUG,
   formatElapsed,
-  WS_BASE,
+  getWsBase,
 } from "@/lib/api";
 import type {
   KitchenStation,
@@ -182,7 +182,7 @@ function KitchenDisplayContent({
   }, [loadOrders]);
 
   useEffect(() => {
-    const ws = new WebSocket(`${WS_BASE}/ws/branches/${BRANCH_KEMANG_ID}`);
+    const ws = new WebSocket(`${getWsBase()}/ws/branches/${BRANCH_KEMANG_ID}`);
     ws.onopen = () => setWsConnected(true);
     ws.onclose = () => setWsConnected(false);
     ws.onmessage = () => loadOrders();

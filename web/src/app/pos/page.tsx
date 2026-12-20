@@ -40,7 +40,7 @@ import {
   BRANCH_KEMANG_ID,
   DEFAULT_CAFE_SLUG,
   formatRp,
-  WS_BASE,
+  getWsBase,
 } from "@/lib/api";
 import type {
   Branch,
@@ -243,7 +243,7 @@ function CashierPosContent({
 
   useEffect(() => {
     loadPosData();
-    const ws = new WebSocket(`${WS_BASE}/ws/branches/${BRANCH_KEMANG_ID}`);
+    const ws = new WebSocket(`${getWsBase()}/ws/branches/${BRANCH_KEMANG_ID}`);
     ws.onmessage = (ev) => {
       try {
         const msg = JSON.parse(ev.data);

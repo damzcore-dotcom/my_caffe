@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { apiFetch, BRANCH_KEMANG_ID, DEFAULT_CAFE_SLUG, WS_BASE } from "@/lib/api";
+import { apiFetch, BRANCH_KEMANG_ID, DEFAULT_CAFE_SLUG, getWsBase } from "@/lib/api";
 import { applyCafeTheme, getCachedCafeTheme } from "@/lib/themes";
 import type { Tenant } from "@/lib/types";
 
@@ -37,7 +37,7 @@ export function ThemeProvider() {
     // 3. Real-time sync across TV Display, POS, KDS & open customer tabs via WebSocket
     let ws: WebSocket | null = null;
     try {
-      ws = new WebSocket(`${WS_BASE}/ws/branches/${BRANCH_KEMANG_ID}`);
+      ws = new WebSocket(`${getWsBase()}/ws/branches/${BRANCH_KEMANG_ID}`);
       ws.onmessage = (ev) => {
         try {
           const msg = JSON.parse(ev.data);

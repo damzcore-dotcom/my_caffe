@@ -19,7 +19,7 @@ import {
   Users,
   Utensils,
 } from "lucide-react";
-import { apiFetch, DEFAULT_CAFE_SLUG, formatRp, WS_BASE } from "@/lib/api";
+import { apiFetch, DEFAULT_CAFE_SLUG, formatRp, getWsBase } from "@/lib/api";
 import type {
   Booking,
   CafeTable,
@@ -127,7 +127,7 @@ export default function CustomerQrTablePage({
 
   useEffect(() => {
     if (!bootstrap?.branch.id) return;
-    const ws = new WebSocket(`${WS_BASE}/ws/branches/${bootstrap.branch.id}`);
+    const ws = new WebSocket(`${getWsBase()}/ws/branches/${bootstrap.branch.id}`);
     ws.onmessage = () => loadData();
     return () => ws.close();
   }, [bootstrap?.branch.id, loadData]);

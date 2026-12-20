@@ -190,16 +190,47 @@ async fn security_headers_middleware(req: Request, next: Next) -> Response {
     res
 }
 
-pub fn build_router(state: AppState) -> Router {
-    let allowed_origins: Vec<HeaderValue> = state
-        .config
-        .allowed_origins
+fn is_allowed_cors_origin(origin_str: &str, configured_origins: &[String]) -> bool {
+    let trimmed = origin_str.trim().trim_end_matches('/');
+    if configured_origins
         .iter()
-        .filter_map(|o| o.parse::<HeaderValue>().ok())
-        .collect();
+        .any(|o| o.trim().trim_end_matches('/').eq_ignore_ascii_case(trimmed))
+    {
+        return true;
+    }
+
+    // Automatically allow private LAN & loopback browser origins (e.g. http://192.168.x.x:3000,
+    // http://10.x.x.x:3000, http://localhost:3000) for local Wi-Fi POS/KDS/Tablet/HP access,
+    // while strictly blocking untrusted public internet origins.
+    let rest = if let Some(r) = trimmed.strip_prefix("http://") {
+        r
+    } else if let Some(r) = trimmed.strip_prefix("https://") {
+        r
+    } else {
+        return false;
+    };
+
+    // Strip path if any, then extract host (handling IPv6 [::1]:3000 or IPv4 192.168.1.5:3000)
+    let authority = rest.split('/').next().unwrap_or("");
+    let host = if let Some(bracketed) = authority.strip_prefix('[') {
+        bracketed.split(']').next().unwrap_or("")
+    } else {
+        authority.split(':').next().unwrap_or("")
+    };
+
+    is_private_or_local_ip(host, &[])
+}
+
+pub fn build_router(state: AppState) -> Router {
+    let configured_origins = state.config.allowed_origins.clone();
 
     let cors = CorsLayer::new()
-        .allow_origin(AllowOrigin::list(allowed_origins))
+        .allow_origin(AllowOrigin::predicate(move |origin: &HeaderValue, _parts| {
+            origin
+                .to_str()
+                .map(|s| is_allowed_cors_origin(s, &configured_origins))
+                .unwrap_or(false)
+        }))
         .allow_methods([
             Method::GET,
             Method::POST,
@@ -1750,5 +1781,21 @@ mod tests {
         assert!(rep["net_sales"].as_i64().unwrap() > 0);
         assert!(!rep["menu_sales"].as_array().unwrap().is_empty());
         assert!(!rep["branches"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn test_lan_cors_allows_private_ips_and_blocks_untrusted_public() {
+        let configured = vec![
+            "http://127.0.0.1:3000".to_string(),
+            "https://pendopocoffee.id".to_string(),
+        ];
+        assert!(is_allowed_cors_origin("http://127.0.0.1:3000", &configured));
+        assert!(is_allowed_cors_origin("http://localhost:3000", &configured));
+        assert!(is_allowed_cors_origin("http://192.168.100.225:3000", &configured));
+        assert!(is_allowed_cors_origin("http://10.0.1.25:3000", &configured));
+        assert!(is_allowed_cors_origin("http://172.16.5.9:3000", &configured));
+        assert!(is_allowed_cors_origin("https://pendopocoffee.id", &configured));
+        assert!(!is_allowed_cors_origin("https://evil-attacker.com", &configured));
+        assert!(!is_allowed_cors_origin("http://8.8.8.8:3000", &configured));
     }
 }

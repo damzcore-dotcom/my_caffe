@@ -251,7 +251,7 @@ pub async fn upload_admin_image(
     fs::write(&file_path, &bytes).map_err(|e| AppError::Internal(e.to_string()))?;
 
     Ok(Json(UploadImageResponse {
-        url: format!("http://127.0.0.1:8080/uploads/{}", filename),
+        url: format!("/uploads/{}", filename),
         filename,
     }))
 }
@@ -291,7 +291,7 @@ pub async fn upload_admin_video(
     fs::write(&file_path, &body).map_err(|e| AppError::Internal(e.to_string()))?;
 
     Ok(Json(UploadImageResponse {
-        url: format!("http://127.0.0.1:8080/uploads/{}", filename),
+        url: format!("/uploads/{}", filename),
         filename,
     }))
 }

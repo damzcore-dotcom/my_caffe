@@ -39,6 +39,7 @@ function PublicBookingContent() {
   const searchParams = useSearchParams();
   const initialBranch = searchParams.get("branch") || "purwakarta";
   const initialGuests = Number(searchParams.get("guests") || 2);
+  const initialFacility = searchParams.get("facility") || "";
 
   const [branches, setBranches] = useState<Branch[]>([]);
   const [selectedSlug, setSelectedSlug] = useState(initialBranch);
@@ -61,7 +62,9 @@ function PublicBookingContent() {
   const [guestCount, setGuestCount] = useState(initialGuests);
   const [dateStr, setDateStr] = useState(() => new Date().toISOString().split("T")[0]);
   const [timeStr, setTimeStr] = useState("16:00");
-  const [notes, setNotes] = useState("");
+  const [notes, setNotes] = useState(
+    initialFacility ? `Reservasi Fasilitas: ${initialFacility}` : ""
+  );
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmed, setConfirmed] = useState<{

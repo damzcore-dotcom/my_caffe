@@ -60,6 +60,7 @@ pub struct DataStore {
     pub landing_configs: Vec<LandingPageConfig>,
     pub receipt_configs: Vec<ReceiptConfig>,
     pub events: Vec<CafeEvent>,
+    pub facilities: Vec<CafeFacility>,
     pub network_security: NetworkSecurityConfig,
     pub authorized_devices: Vec<AuthorizedDevice>,
     pub device_pairing_codes: Vec<DevicePairingCode>,
@@ -602,6 +603,114 @@ impl DataStore {
             });
         }
 
+        // Seed Karaoke & Facility rental items into Menu/POS catalog (Category: "Fasilitas & Karaoke")
+        let m_karaoke_vip = Uuid::from_u128(0x7777f001_0000_0000_0000_000000000001);
+        let m_karaoke_mini = Uuid::from_u128(0x7777f002_0000_0000_0000_000000000002);
+        let m_karaoke_pkg3 = Uuid::from_u128(0x7777f003_0000_0000_0000_000000000003);
+
+        let facility_menu_seeds = vec![
+            (
+                m_karaoke_vip,
+                "FAS-KRK-01",
+                "VIP Karaoke Room — Pendopo Lounge (1 Jam)",
+                "Ruang karaoke VIP kedap suara kapasitas 6–10 orang lengkap dengan Smart TV 65\", 2 Mic Wireless Pro, sound system jernih, dan AC dingin.",
+                75000,
+                true,
+                vec![
+                    MenuVariant {
+                        id: Uuid::from_u128(0x9999f001_0000_0000_0000_000000000001),
+                        group_name: "Durasi Sewa".into(),
+                        option_name: "1 Jam (Reguler)".into(),
+                        price_delta: 0,
+                        is_default: true,
+                    },
+                    MenuVariant {
+                        id: Uuid::from_u128(0x9999f001_0000_0000_0000_000000000002),
+                        group_name: "Durasi Sewa".into(),
+                        option_name: "2 Jam (Hemat Rp15.000)".into(),
+                        price_delta: 60000,
+                        is_default: false,
+                    },
+                    MenuVariant {
+                        id: Uuid::from_u128(0x9999f001_0000_0000_0000_000000000003),
+                        group_name: "Durasi Sewa".into(),
+                        option_name: "3 Jam + Mix Platter".into(),
+                        price_delta: 145000,
+                        is_default: false,
+                    },
+                ],
+                "https://images.unsplash.com/photo-1516450360452-9312f5e86fc7?auto=format&fit=crop&w=800&q=80",
+            ),
+            (
+                m_karaoke_mini,
+                "FAS-KRK-02",
+                "Mini Karaoke Box — Couple & Friends (1 Jam)",
+                "Ruang karaoke privat nyaman untuk 2–5 orang dengan koleksi lagu update, 2 mic wireless, dan layanan antar makan-minum langsung ke ruangan.",
+                50000,
+                false,
+                vec![
+                    MenuVariant {
+                        id: Uuid::from_u128(0x9999f002_0000_0000_0000_000000000001),
+                        group_name: "Durasi Sewa".into(),
+                        option_name: "1 Jam (Reguler)".into(),
+                        price_delta: 0,
+                        is_default: true,
+                    },
+                    MenuVariant {
+                        id: Uuid::from_u128(0x9999f002_0000_0000_0000_000000000002),
+                        group_name: "Durasi Sewa".into(),
+                        option_name: "2 Jam (Hemat Rp10.000)".into(),
+                        price_delta: 40000,
+                        is_default: false,
+                    },
+                ],
+                "https://images.unsplash.com/photo-1514525253161-7a46d19cd819?auto=format&fit=crop&w=800&q=80",
+            ),
+            (
+                m_karaoke_pkg3,
+                "FAS-KRK-03",
+                "Paket Karaoke Rame-Rame (3 Jam + Snack & Minum)",
+                "Sewa VIP Karaoke Room 3 jam penuh sudah termasuk 1 Mix Platter jumbo + 1 Pitcher Ice Tea / 4 Kopi Susu Warga untuk hingga 10 orang.",
+                245000,
+                true,
+                vec![],
+                "https://images.unsplash.com/photo-1516450360452-9312f5e86fc7?auto=format&fit=crop&w=800&q=80",
+            ),
+        ];
+
+        for (fid, sku, name, desc, price, best, vars, img) in facility_menu_seeds {
+            menus.push(MenuItem {
+                id: fid,
+                tenant_id: TENANT_KOPI_BOTANI,
+                sku: sku.into(),
+                name: name.into(),
+                category: "Fasilitas & Karaoke".into(),
+                station: KitchenStation::Bar,
+                description: desc.into(),
+                base_price: price,
+                cost_of_goods: (price * 15) / 100,
+                prep_minutes: 5,
+                image_url: img.into(),
+                allergens: vec![],
+                recipe_steps: vec![
+                    "Cek kebersihan ruang karaoke, AC, & baterai mic wireless".into(),
+                    "Nyalakan Smart TV & sistem audio sebelum tamu masuk".into(),
+                    "Catat jam mulai & jam selesai sesi di kasir POS".into(),
+                ],
+                recipe_specs: vec![],
+                variants: vars,
+                is_best_seller_pinned: best,
+                sales_30d: 145,
+            });
+            branch_menu_overrides.push(BranchMenuOverride {
+                branch_id: BRANCH_KEMANG,
+                menu_id: fid,
+                price_override: None,
+                is_available: true,
+                stock_portion: None,
+            });
+        }
+
         // Tenant 2 exclusive menu (for multi-tenant isolation test)
         let m_senja = Uuid::from_u128(0x88880001_0000_0000_0000_000000000001);
         menus.push(MenuItem {
@@ -1100,6 +1209,91 @@ impl DataStore {
             },
         ];
 
+        let facilities = vec![
+            CafeFacility {
+                id: Uuid::from_u128(0xffff0001_0000_0000_0000_000000000001),
+                tenant_id: TENANT_KOPI_BOTANI,
+                branch_id: Some(BRANCH_KEMANG),
+                name: "VIP Karaoke Room — Pendopo Lounge".into(),
+                category: "Karaoke".into(),
+                tagline: "Ruang Karaoke Privat Kedap Suara • Sound Pro".into(),
+                description: "Ruang karaoke VIP bernuansa kayu hangat & modern untuk kumpul keluarga, ulang tahun, arisan, hingga nongkrong seru bareng teman. Bisa pesan kopi, sate maranggi, dan camilan langsung diantar ke ruangan!".into(),
+                base_price: 75000,
+                pricing_unit: "per jam".into(),
+                capacity_label: "6–10 Orang".into(),
+                operating_hours: "11:00 – 22:00 WIB".into(),
+                location_area: "Ruang VIP Lantai 1 (Samping Joglo)".into(),
+                highlights: vec![
+                    "Smart TV 65\" + Koleksi Lagu Update & YouTube Karaoke".into(),
+                    "2 Mic Wireless Pro + Speaker Subwoofer Jernih".into(),
+                    "AC Dingin, Sofa Nyaman & Kedap Suara".into(),
+                    "Bisa Pesan Makan & Minum Langsung dari Ruangan".into(),
+                ],
+                packages: vec![
+                    FacilityPackage {
+                        name: "Reguler 1 Jam".into(),
+                        duration_or_note: "60 Menit • Maks 10 Orang".into(),
+                        price: 75000,
+                    },
+                    FacilityPackage {
+                        name: "Paket Hemat 2 Jam".into(),
+                        duration_or_note: "120 Menit • Hemat Rp15.000".into(),
+                        price: 135000,
+                    },
+                    FacilityPackage {
+                        name: "Paket Rame-Rame 3 Jam + F&B".into(),
+                        duration_or_note: "3 Jam + 1 Mix Platter + 4 Minuman".into(),
+                        price: 245000,
+                    },
+                ],
+                image_url: "https://images.unsplash.com/photo-1516450360452-9312f5e86fc7?auto=format&fit=crop&w=900&q=80".into(),
+                is_bookable: true,
+                show_in_menu: true,
+                linked_menu_id: Some(m_karaoke_vip),
+                is_featured: true,
+                is_published: true,
+                created_at: now - Duration::days(4),
+            },
+            CafeFacility {
+                id: Uuid::from_u128(0xffff0002_0000_0000_0000_000000000002),
+                tenant_id: TENANT_KOPI_BOTANI,
+                branch_id: Some(BRANCH_KEMANG),
+                name: "Mini Karaoke Box — Couple & Friends".into(),
+                category: "Karaoke".into(),
+                tagline: "Ruang Privat Cozy untuk 2–5 Orang".into(),
+                description: "Pilihan pas untuk nyanyi santai berdua atau geng kecil tanpa harus sewa ruangan besar. Harga ramah di kantong dengan kualitas audio tetap jernih & bebas pesan semua menu kafe.".into(),
+                base_price: 50000,
+                pricing_unit: "per jam".into(),
+                capacity_label: "2–5 Orang".into(),
+                operating_hours: "11:00 – 22:00 WIB".into(),
+                location_area: "Area Indoor Lounge".into(),
+                highlights: vec![
+                    "Smart TV 50\" + Sistem Karaoke Lengkap".into(),
+                    "2 Mic Wireless & Pencahayaan Ambient".into(),
+                    "Ruang Privat Full AC & Wi-Fi Kencang".into(),
+                ],
+                packages: vec![
+                    FacilityPackage {
+                        name: "Reguler 1 Jam".into(),
+                        duration_or_note: "60 Menit • Maks 5 Orang".into(),
+                        price: 50000,
+                    },
+                    FacilityPackage {
+                        name: "Paket Santai 2 Jam".into(),
+                        duration_or_note: "120 Menit • Hemat Rp10.000".into(),
+                        price: 90000,
+                    },
+                ],
+                image_url: "https://images.unsplash.com/photo-1514525253161-7a46d19cd819?auto=format&fit=crop&w=900&q=80".into(),
+                is_bookable: true,
+                show_in_menu: true,
+                linked_menu_id: Some(m_karaoke_mini),
+                is_featured: false,
+                is_published: true,
+                created_at: now - Duration::days(3),
+            },
+        ];
+
         Self {
             tenants,
             branches,
@@ -1120,6 +1314,7 @@ impl DataStore {
             landing_configs,
             receipt_configs,
             events,
+            facilities,
             network_security: NetworkSecurityConfig {
                 tenant_id: TENANT_KOPI_BOTANI,
                 local_only_pos_kds: true,

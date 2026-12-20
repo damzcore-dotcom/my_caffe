@@ -469,6 +469,36 @@ export interface CafeEvent {
   created_at: string;
 }
 
+export interface FacilityPackage {
+  name: string;
+  duration_or_note: string;
+  price: number;
+}
+
+export interface CafeFacility {
+  id: string;
+  tenant_id: string;
+  branch_id?: string | null;
+  name: string;
+  category: string;
+  tagline: string;
+  description: string;
+  base_price: number;
+  pricing_unit: string;
+  capacity_label: string;
+  operating_hours: string;
+  location_area: string;
+  highlights: string[];
+  packages: FacilityPackage[];
+  image_url: string;
+  is_bookable: boolean;
+  show_in_menu: boolean;
+  linked_menu_id?: string | null;
+  is_featured: boolean;
+  is_published: boolean;
+  created_at: string;
+}
+
 export interface DashboardSummary {
   tenant_name: string;
   plan_code: string;

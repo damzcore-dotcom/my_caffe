@@ -13,6 +13,7 @@ import {
   LogOut,
   MapPin,
   Menu,
+  Mic,
   Monitor,
   Music,
   Package,
@@ -49,6 +50,7 @@ const NAV_GROUPS = [
     group: "Katalog & Konten",
     items: [
       { href: "/dashboard/landing", label: "Tampilan Landing Page", icon: Palette },
+      { href: "/dashboard/facilities", label: "Fasilitas & Karaoke", icon: Mic },
       { href: "/dashboard/events", label: "Event & Live Music", icon: Music },
       { href: "/dashboard/menus", label: "Kelola Menu & Harga", icon: UtensilsCrossed },
       { href: "/dashboard/recipes", label: "Resep & HPP (BOM)", icon: BookOpen },

@@ -204,6 +204,45 @@ pub struct CafeEvent {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct FacilityPackage {
+    pub name: String,
+    pub duration_or_note: String,
+    pub price: i64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CafeFacility {
+    pub id: Uuid,
+    pub tenant_id: Uuid,
+    pub branch_id: Option<Uuid>,
+    pub name: String,
+    pub category: String, // "Karaoke" | "Billiard" | "Meeting Room" | "VIP Room" | "Gaming / PS5" | "Coworking" | custom
+    pub tagline: String,
+    pub description: String,
+    pub base_price: i64,
+    pub pricing_unit: String, // "per jam" | "per 2 jam" | "per sesi" | "gratis"
+    pub capacity_label: String,
+    pub operating_hours: String,
+    pub location_area: String,
+    #[serde(default)]
+    pub highlights: Vec<String>,
+    #[serde(default)]
+    pub packages: Vec<FacilityPackage>,
+    pub image_url: String,
+    #[serde(default = "default_true")]
+    pub is_bookable: bool,
+    #[serde(default = "default_true")]
+    pub show_in_menu: bool,
+    #[serde(default)]
+    pub linked_menu_id: Option<Uuid>,
+    #[serde(default = "default_true")]
+    pub is_featured: bool,
+    #[serde(default = "default_true")]
+    pub is_published: bool,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct PaymentGatewaySettings {
     pub tenant_id: Uuid,
     pub provider: String, // "midtrans" | "xendit" | "doku"

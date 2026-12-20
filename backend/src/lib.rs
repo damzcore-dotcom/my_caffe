@@ -292,6 +292,10 @@ pub fn build_router(state: AppState) -> Router {
             get(landing::get_public_events),
         )
         .route(
+            "/public/{cafe_slug}/facilities",
+            get(landing::get_public_facilities),
+        )
+        .route(
             "/public/{cafe_slug}/receipt-config",
             get(landing::get_public_receipt_config),
         )
@@ -307,6 +311,14 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/admin/events/{event_id}",
             patch(landing::update_admin_event).delete(landing::delete_admin_event),
+        )
+        .route(
+            "/admin/facilities",
+            get(landing::list_admin_facilities).post(landing::create_admin_facility),
+        )
+        .route(
+            "/admin/facilities/{facility_id}",
+            patch(landing::update_admin_facility).delete(landing::delete_admin_facility),
         )
         .route(
             "/admin/landing",
@@ -2024,5 +2036,105 @@ mod tests {
         assert_eq!(m_after["cost_of_goods"].as_i64().unwrap(), 3000);
         assert_eq!(m_after["bom_hpp"].as_i64().unwrap(), 3000);
         assert_eq!(m_after["bom_max_portions"].as_i64().unwrap(), 4);
+    }
+
+    #[tokio::test]
+    async fn test_dynamic_facilities_crud_and_pos_menu_sync() {
+        let state = AppState::new(Config::for_tests(), None);
+        let app = build_router(state);
+
+        // 1. Public facilities endpoint returns seeded Karaoke rooms immediately
+        let pub_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/public/pendopo-coffee/facilities")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(pub_res.status(), StatusCode::OK);
+        let seeded_facs = read_json(pub_res).await;
+        assert!(seeded_facs.as_array().unwrap().len() >= 2);
+        assert_eq!(seeded_facs[0]["category"].as_str().unwrap(), "Karaoke");
+
+        // 2. Owner adds a brand-new facility for future cafe needs (e.g. Meja Billiard) with show_in_menu = true
+        let token = login_as_owner(&app).await;
+        let auth_hdr = format!("Bearer {}", token);
+        let create_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/admin/facilities")
+                    .header("authorization", &auth_hdr)
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "name": "Meja Billiard 9-Ball VIP",
+                            "category": "Billiard",
+                            "tagline": "Meja turnamen 9-feet + stik pro",
+                            "description": "Area billiard santai di lantai 2.",
+                            "base_price": 45000,
+                            "pricing_unit": "per jam",
+                            "capacity_label": "2-4 Orang",
+                            "operating_hours": "12:00 - 23:00 WIB",
+                            "location_area": "Lantai 2 Lounge",
+                            "highlights": ["Meja 9-feet standar", "4 Stik Pro"],
+                            "packages": [
+                                { "name": "1 Jam", "duration_or_note": "60 Menit", "price": 45000 },
+                                { "name": "2 Jam Hemat", "duration_or_note": "120 Menit", "price": 80000 }
+                            ],
+                            "show_in_menu": true,
+                            "is_published": true
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(create_res.status(), StatusCode::OK);
+        let created = read_json(create_res).await;
+        let fac_id = created["id"].as_str().unwrap().to_string();
+        let linked_menu_id = created["linked_menu_id"].as_str().unwrap().to_string();
+
+        // 3. Verify the newly created Billiard facility automatically appeared in the Public Menu / POS catalog!
+        let menu_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/public/pendopo-coffee/purwakarta/menu")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(menu_res.status(), StatusCode::OK);
+        let menu_json = read_json(menu_res).await;
+        let has_billiard_in_menu = menu_json["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m["id"].as_str() == Some(linked_menu_id.as_str()));
+        assert!(has_billiard_in_menu);
+
+        // 4. Delete the facility -> linked menu item is also cleanly removed
+        let del_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("DELETE")
+                    .uri(format!("/admin/facilities/{}", fac_id))
+                    .header("authorization", &auth_hdr)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(del_res.status(), StatusCode::OK);
     }
 }

@@ -7,6 +7,7 @@ import {
   Calendar,
   CalendarCheck,
   Camera,
+  CheckCircle2,
   ChevronDown,
   Clock,
   Coffee,
@@ -23,6 +24,7 @@ import {
   Ticket,
   Trees,
   Tv,
+  Users,
   UtensilsCrossed,
   X,
   Zap,
@@ -36,6 +38,7 @@ import {
 import type {
   Branch,
   CafeEvent,
+  CafeFacility,
   GalleryPhotoItem,
   LandingPageConfig,
   PublicMenuItem,
@@ -149,6 +152,7 @@ function shortBranchLabel(branchName: string, brandName: string): string {
 export default function PublicLandingPage() {
   const [landing, setLanding] = useState<LandingPageConfig>(FALLBACK_LANDING);
   const [events, setEvents] = useState<CafeEvent[]>([]);
+  const [facilities, setFacilities] = useState<CafeFacility[]>([]);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [isMultiBranch, setIsMultiBranch] = useState<boolean>(true);
   const [selectedSlug, setSelectedSlug] = useState<string>(DEFAULT_BRANCH_SLUG);
@@ -179,10 +183,12 @@ export default function PublicLandingPage() {
         `/public/${DEFAULT_CAFE_SLUG}/branches`
       ),
       apiFetch<CafeEvent[]>(`/public/${DEFAULT_CAFE_SLUG}/events`).catch(() => []),
+      apiFetch<CafeFacility[]>(`/public/${DEFAULT_CAFE_SLUG}/facilities`).catch(() => []),
     ])
-      .then(([landingRes, branchRes, eventsRes]) => {
+      .then(([landingRes, branchRes, eventsRes, facilitiesRes]) => {
         setLanding(landingRes);
         setEvents(eventsRes);
+        setFacilities(facilitiesRes);
         if (landingRes.booking_widget_time_slots.length > 0) {
           setBookingTime(landingRes.booking_widget_time_slots[0]);
         }
@@ -310,6 +316,17 @@ export default function PublicLandingPage() {
                 className="whitespace-nowrap rounded-full px-3.5 py-1.5 transition hover:bg-[#E5F3E7] hover:text-[#1F3A2B]"
               >
                 Galeri
+              </a>
+            )}
+            {facilities.length > 0 && (
+              <a
+                href="#fasilitas"
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 transition hover:bg-[#E5F3E7] hover:text-[#1F3A2B]"
+              >
+                Fasilitas
+                <span className="rounded-full bg-[#E5F3E7] px-1.5 py-0.5 text-[10px] font-extrabold text-[#477A52]">
+                  {facilities.length}
+                </span>
               </a>
             )}
             {events.length > 0 && (
@@ -442,6 +459,15 @@ export default function PublicLandingPage() {
                   className="rounded-xl border border-[#DCE7DD] bg-white px-3.5 py-2.5 text-[#1F3A2B] hover:bg-[#E5F3E7]"
                 >
                   Galeri Suasana
+                </a>
+              )}
+              {facilities.length > 0 && (
+                <a
+                  href="#fasilitas"
+                  onClick={() => setMobileNavOpen(false)}
+                  className="rounded-xl border border-[#B8DABF] bg-[#E5F3E7]/70 px-3.5 py-2.5 text-[#1F3A2B] hover:bg-[#E5F3E7]"
+                >
+                  Fasilitas &amp; Karaoke ({facilities.length})
                 </a>
               )}
               {events.length > 0 && (
@@ -1063,6 +1089,177 @@ export default function PublicLandingPage() {
           )}
         </div>
       </section>
+
+      {/* 6B. Dynamic Cafe Facilities & Entertainment Section (Karaoke, Billiard, Meeting Room, etc.) */}
+      {facilities.length > 0 && (
+        <section
+          id="fasilitas"
+          className="scroll-mt-24 border-t border-[#DCE7DD] bg-gradient-to-b from-[#FDFCF6] to-[#E5F3E7]/45 px-4 py-12 sm:py-16"
+        >
+          <div className="mx-auto max-w-7xl">
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#B8DABF] bg-[#E5F3E7] px-3.5 py-1 text-[11px] font-extrabold text-[#477A52] sm:text-xs">
+                  <Mic2 className="h-3.5 w-3.5 text-[#EE6C4D]" />
+                  Fasilitas &amp; Hiburan Kafe
+                </span>
+                <h2 className="font-display mt-2.5 text-2xl font-extrabold text-[#1F3A2B] sm:text-3xl lg:text-4xl">
+                  Fasilitas Spesial di {landing.brand_name}
+                </h2>
+                <p className="mt-1.5 max-w-2xl text-xs text-[#5C7265] sm:text-sm">
+                  Nikmati ruang karaoke privat dan berbagai fasilitas seru sambil memesan kopi &amp; hidangan favorit langsung dari ruangan.
+                </p>
+              </div>
+              <Link
+                href={`/booking?branch=${selectedSlug}`}
+                className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#5D9668] bg-white px-4 py-2 text-xs font-extrabold text-[#1F3A2B] transition hover:bg-[#5D9668] hover:text-white"
+              >
+                <CalendarCheck className="h-3.5 w-3.5" />
+                Reservasi Ruangan
+              </Link>
+            </div>
+
+            <div className="mt-7 grid gap-5 lg:grid-cols-2">
+              {facilities.map((fac) => (
+                <article
+                  key={fac.id}
+                  className="group flex flex-col overflow-hidden rounded-3xl border-2 border-[#B8DABF] bg-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-xl"
+                >
+                  {/* Facility Photo + Category & Price Badge */}
+                  <div className="relative h-56 w-full overflow-hidden bg-[#1F3A2B] sm:h-64">
+                    <img
+                      src={fac.image_url}
+                      alt={fac.name}
+                      className="h-full w-full object-cover transition duration-700 group-hover:scale-105"
+                    />
+                    <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-transparent" />
+
+                    <div className="absolute left-4 top-4 flex flex-wrap gap-2">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#FEF5D4] px-3 py-1 text-[11px] font-extrabold text-[#92400E] shadow-xs">
+                        <Mic2 className="h-3 w-3 text-[#EE6C4D]" />
+                        {fac.category}
+                      </span>
+                      {fac.is_featured && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#EE6C4D] px-3 py-1 text-[11px] font-extrabold text-white shadow-xs">
+                          <Sparkles className="h-3 w-3" />
+                          Favorit
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="absolute bottom-4 left-4 right-4 flex items-end justify-between gap-3">
+                      <div className="min-w-0">
+                        <h3 className="font-display text-xl font-extrabold leading-tight text-white drop-shadow sm:text-2xl">
+                          {fac.name}
+                        </h3>
+                        {fac.tagline && (
+                          <p className="mt-0.5 text-xs font-semibold text-white/85">
+                            {fac.tagline}
+                          </p>
+                        )}
+                      </div>
+                      <div className="shrink-0 rounded-2xl bg-[#EE6C4D] px-4 py-2 text-right text-white shadow-lg ring-2 ring-white/30">
+                        <p className="text-[9px] font-bold uppercase tracking-wider text-white/90">
+                          Mulai Dari
+                        </p>
+                        <p className="tabular-nums font-display text-lg font-extrabold leading-none">
+                          {fac.base_price === 0 ? "Gratis" : formatRp(fac.base_price)}
+                        </p>
+                        <p className="mt-0.5 text-[10px] font-bold text-white/90">
+                          {fac.pricing_unit}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Facility Details, Highlights & Price Packages */}
+                  <div className="flex flex-1 flex-col p-5 sm:p-6">
+                    <div className="flex flex-wrap gap-2 text-[11px] font-bold text-[#5C7265]">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#E5F3E7] px-3 py-1 text-[#1F3A2B]">
+                        <Users className="h-3.5 w-3.5 text-[#5D9668]" />
+                        {fac.capacity_label}
+                      </span>
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#FEF5D4] px-3 py-1 text-[#92400E]">
+                        <Clock className="h-3.5 w-3.5" />
+                        {fac.operating_hours}
+                      </span>
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#E3F0FB] px-3 py-1 text-[#1D4ED8]">
+                        <MapPin className="h-3.5 w-3.5" />
+                        {fac.location_area}
+                      </span>
+                    </div>
+
+                    {fac.description && (
+                      <p className="mt-3 text-xs leading-relaxed text-[#5C7265] sm:text-sm">
+                        {fac.description}
+                      </p>
+                    )}
+
+                    {/* Highlights */}
+                    {fac.highlights.length > 0 && (
+                      <ul className="mt-3.5 grid gap-1.5 sm:grid-cols-2">
+                        {fac.highlights.map((h, idx) => (
+                          <li
+                            key={idx}
+                            className="flex items-start gap-1.5 text-xs font-semibold text-[#1F3A2B]"
+                          >
+                            <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#5D9668]" />
+                            <span>{h}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+
+                    {/* Pricing Packages Table */}
+                    {fac.packages.length > 0 && (
+                      <div className="mt-4 rounded-2xl border border-[#DCE7DD] bg-[#FDFCF6] p-3.5">
+                        <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#477A52]">
+                          Pilihan Paket &amp; Harga {fac.category}
+                        </p>
+                        <div className="mt-2 divide-y divide-[#DCE7DD]">
+                          {fac.packages.map((pkg, pIdx) => (
+                            <div
+                              key={pIdx}
+                              className="flex items-center justify-between gap-3 py-2 text-xs first:pt-0 last:pb-0"
+                            >
+                              <div>
+                                <p className="font-extrabold text-[#1F3A2B]">{pkg.name}</p>
+                                {pkg.duration_or_note && (
+                                  <p className="text-[11px] text-[#5C7265]">
+                                    {pkg.duration_or_note}
+                                  </p>
+                                )}
+                              </div>
+                              <span className="tabular-nums shrink-0 rounded-full bg-[#E5F3E7] px-3 py-1 text-xs font-extrabold text-[#1F3A2B]">
+                                {pkg.price === 0 ? "Gratis" : formatRp(pkg.price)}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {fac.is_bookable && (
+                      <div className="mt-5 pt-1">
+                        <Link
+                          href={`/booking?branch=${selectedSlug}&facility=${encodeURIComponent(
+                            fac.name
+                          )}`}
+                          className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-[#EE6C4D] px-5 py-3 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#DC5A3B] sm:text-sm"
+                        >
+                          <CalendarCheck className="h-4 w-4" />
+                          Booking {fac.name}
+                          <ArrowRight className="h-4 w-4" />
+                        </Link>
+                      </div>
+                    )}
+                  </div>
+                </article>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* 7. Dynamic Story Section & 8. Branches Section */}
       {(landing.story_enabled || landing.branches_section_enabled) && (

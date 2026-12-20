@@ -14,7 +14,10 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::error::{AppError, AppResult};
-use crate::models::{AuditLog, CafeEvent, LandingPageConfig, Order, OrderType, ReceiptConfig, RoleCode, WsEvent};
+use crate::models::{
+    AuditLog, BranchMenuOverride, CafeEvent, CafeFacility, FacilityPackage, KitchenStation,
+    LandingPageConfig, MenuItem, MenuVariant, Order, OrderType, ReceiptConfig, RoleCode, WsEvent,
+};
 use crate::modules::auth::{ensure_roles, ensure_tenant_access, Claims};
 use crate::state::AppState;
 
@@ -702,6 +705,543 @@ pub async fn delete_admin_event(
             tenant_id,
             WsEvent::CatalogUpdated {
                 kind: "event".into(),
+            },
+        )
+        .await;
+
+    Ok(Json(serde_json::json!({ "ok": true, "deleted_id": removed.id })))
+}
+
+// =============================================================================
+// DYNAMIC CAFE FACILITIES CMS (Karaoke, Billiard, Meeting Room, VIP, etc.)
+// Multi-tenant SaaS: Any cafe can add/edit/hide facilities & sync them to POS Menu!
+// =============================================================================
+
+#[derive(Debug, Deserialize)]
+pub struct CreateFacilityRequest {
+    pub branch_id: Option<Uuid>,
+    pub name: String,
+    pub category: String,
+    pub tagline: Option<String>,
+    pub description: Option<String>,
+    pub base_price: i64,
+    pub pricing_unit: Option<String>,
+    pub capacity_label: Option<String>,
+    pub operating_hours: Option<String>,
+    pub location_area: Option<String>,
+    pub highlights: Option<Vec<String>>,
+    pub packages: Option<Vec<FacilityPackage>>,
+    pub image_url: Option<String>,
+    pub is_bookable: Option<bool>,
+    pub show_in_menu: Option<bool>,
+    pub is_featured: Option<bool>,
+    pub is_published: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateFacilityRequest {
+    pub branch_id: Option<Uuid>,
+    pub name: Option<String>,
+    pub category: Option<String>,
+    pub tagline: Option<String>,
+    pub description: Option<String>,
+    pub base_price: Option<i64>,
+    pub pricing_unit: Option<String>,
+    pub capacity_label: Option<String>,
+    pub operating_hours: Option<String>,
+    pub location_area: Option<String>,
+    pub highlights: Option<Vec<String>>,
+    pub packages: Option<Vec<FacilityPackage>>,
+    pub image_url: Option<String>,
+    pub is_bookable: Option<bool>,
+    pub show_in_menu: Option<bool>,
+    pub is_featured: Option<bool>,
+    pub is_published: Option<bool>,
+}
+
+fn build_facility_menu_variants(base_price: i64, packages: &[FacilityPackage]) -> Vec<MenuVariant> {
+    if packages.is_empty() {
+        return vec![];
+    }
+    packages
+        .iter()
+        .enumerate()
+        .map(|(i, p)| MenuVariant {
+            id: Uuid::new_v4(),
+            group_name: "Pilihan Paket".into(),
+            option_name: if p.duration_or_note.trim().is_empty() {
+                p.name.clone()
+            } else {
+                format!("{} ({})", p.name, p.duration_or_note)
+            },
+            price_delta: (p.price - base_price).max(0),
+            is_default: i == 0,
+        })
+        .collect()
+}
+
+/// GET /public/{cafe_slug}/facilities — Public list of published cafe facilities for Landing Page
+pub async fn get_public_facilities(
+    Path(cafe_slug): Path<String>,
+    State(state): State<AppState>,
+) -> AppResult<Json<Vec<CafeFacility>>> {
+    let store = state.store.read().await;
+    let resolved = if cafe_slug == "kopi-botani" {
+        "pendopo-coffee"
+    } else {
+        cafe_slug.as_str()
+    };
+
+    let tenant = store
+        .tenants
+        .iter()
+        .find(|t| t.slug == resolved && t.is_active)
+        .ok_or_else(|| AppError::NotFound("Kafe tidak ditemukan".into()))?;
+
+    let mut list: Vec<CafeFacility> = store
+        .facilities
+        .iter()
+        .filter(|f| f.tenant_id == tenant.id && f.is_published)
+        .cloned()
+        .collect();
+    list.sort_by(|a, b| {
+        b.is_featured
+            .cmp(&a.is_featured)
+            .then_with(|| a.created_at.cmp(&b.created_at))
+    });
+    Ok(Json(list))
+}
+
+/// GET /admin/facilities — Admin list of all facilities (published & hidden drafts)
+pub async fn list_admin_facilities(
+    claims: Claims,
+    State(state): State<AppState>,
+) -> AppResult<Json<Vec<CafeFacility>>> {
+    ensure_roles(&claims, &[RoleCode::Owner, RoleCode::BranchManager])?;
+    let tenant_id = claims
+        .tenant_id
+        .ok_or_else(|| AppError::Forbidden("Tenant tidak ditemukan".into()))?;
+
+    let store = state.store.read().await;
+    let mut list: Vec<CafeFacility> = store
+        .facilities
+        .iter()
+        .filter(|f| f.tenant_id == tenant_id)
+        .cloned()
+        .collect();
+    list.sort_by(|a, b| {
+        b.is_featured
+            .cmp(&a.is_featured)
+            .then_with(|| b.created_at.cmp(&a.created_at))
+    });
+    Ok(Json(list))
+}
+
+/// POST /admin/facilities — Create any new facility (Karaoke, Billiard, Meeting Room, etc.) + optional Menu/POS sync
+pub async fn create_admin_facility(
+    claims: Claims,
+    State(state): State<AppState>,
+    Json(payload): Json<CreateFacilityRequest>,
+) -> AppResult<Json<CafeFacility>> {
+    ensure_roles(&claims, &[RoleCode::Owner, RoleCode::BranchManager])?;
+    let tenant_id = claims
+        .tenant_id
+        .ok_or_else(|| AppError::Forbidden("Tenant tidak ditemukan".into()))?;
+
+    let name = payload.name.trim().to_string();
+    if name.is_empty() {
+        return Err(AppError::BadRequest("Nama fasilitas wajib diisi".into()));
+    }
+    if payload.base_price < 0 {
+        return Err(AppError::BadRequest("Harga fasilitas tidak boleh negatif".into()));
+    }
+
+    let category = if payload.category.trim().is_empty() {
+        "Fasilitas".to_string()
+    } else {
+        payload.category.trim().to_string()
+    };
+    let pricing_unit = payload
+        .pricing_unit
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| if payload.base_price == 0 { "gratis".into() } else { "per jam".into() });
+    let image_url = payload
+        .image_url
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| {
+            "https://images.unsplash.com/photo-1516450360452-9312f5e86fc7?auto=format&fit=crop&w=900&q=80"
+                .to_string()
+        });
+    let highlights: Vec<String> = payload
+        .highlights
+        .unwrap_or_default()
+        .into_iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    let packages: Vec<FacilityPackage> = payload
+        .packages
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|p| !p.name.trim().is_empty() && p.price >= 0)
+        .collect();
+    let show_in_menu = payload.show_in_menu.unwrap_or(payload.base_price > 0);
+    let description = payload.description.unwrap_or_default().trim().to_string();
+
+    let mut store = state.store.write().await;
+    let default_branch_id = payload.branch_id.or_else(|| {
+        store
+            .branches
+            .iter()
+            .find(|b| b.tenant_id == tenant_id)
+            .map(|b| b.id)
+    });
+
+    let mut linked_menu_id: Option<Uuid> = None;
+    if show_in_menu {
+        let menu_id = Uuid::new_v4();
+        let sku = format!("FAS-{}", &menu_id.to_string()[..6].to_uppercase());
+        let menu_category = format!("Fasilitas & {}", category);
+        let variants = build_facility_menu_variants(payload.base_price, &packages);
+
+        store.menus.push(MenuItem {
+            id: menu_id,
+            tenant_id,
+            sku,
+            name: format!("{} ({})", name, pricing_unit),
+            category: menu_category,
+            station: KitchenStation::Bar,
+            description: if description.is_empty() {
+                format!("Layanan fasilitas {} ({})", category, pricing_unit)
+            } else {
+                description.clone()
+            },
+            base_price: payload.base_price,
+            cost_of_goods: (payload.base_price * 15) / 100,
+            prep_minutes: 5,
+            image_url: image_url.clone(),
+            allergens: vec![],
+            recipe_steps: vec![format!("Siapkan area/ruangan fasilitas '{}'", name)],
+            recipe_specs: vec![],
+            variants,
+            is_best_seller_pinned: payload.is_featured.unwrap_or(false),
+            sales_30d: 0,
+        });
+
+        if let Some(bid) = default_branch_id {
+            store.branch_menu_overrides.push(BranchMenuOverride {
+                branch_id: bid,
+                menu_id,
+                price_override: None,
+                is_available: payload.is_published.unwrap_or(true),
+                stock_portion: None,
+            });
+        }
+        linked_menu_id = Some(menu_id);
+    }
+
+    let fac = CafeFacility {
+        id: Uuid::new_v4(),
+        tenant_id,
+        branch_id: default_branch_id,
+        name: name.clone(),
+        category: category.clone(),
+        tagline: payload.tagline.unwrap_or_default().trim().to_string(),
+        description,
+        base_price: payload.base_price,
+        pricing_unit,
+        capacity_label: payload
+            .capacity_label
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "4–8 Orang".into()),
+        operating_hours: payload
+            .operating_hours
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "10:00 – 22:00 WIB".into()),
+        location_area: payload
+            .location_area
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "Area Utama Kafe".into()),
+        highlights,
+        packages,
+        image_url,
+        is_bookable: payload.is_bookable.unwrap_or(true),
+        show_in_menu,
+        linked_menu_id,
+        is_featured: payload.is_featured.unwrap_or(false),
+        is_published: payload.is_published.unwrap_or(true),
+        created_at: Utc::now(),
+    };
+
+    store.facilities.push(fac.clone());
+    store.audit_logs.push(AuditLog {
+        id: Uuid::new_v4(),
+        tenant_id,
+        branch_id: fac.branch_id,
+        actor_name: claims.full_name,
+        action: "facility_created".into(),
+        entity_type: "facility".into(),
+        entity_id: Some(fac.id),
+        details: format!(
+            "Fasilitas baru '{}' ({} • Rp{} {}) ditambahkan{}",
+            fac.name,
+            fac.category,
+            fac.base_price,
+            fac.pricing_unit,
+            if fac.show_in_menu { " & sinkron ke Menu POS" } else { "" }
+        ),
+        created_at: Utc::now(),
+    });
+    drop(store);
+
+    state
+        .broadcast_tenant(
+            tenant_id,
+            WsEvent::CatalogUpdated {
+                kind: "menu".into(),
+            },
+        )
+        .await;
+
+    Ok(Json(fac))
+}
+
+/// PATCH /admin/facilities/{facility_id} — Update facility info, packages, pricing & keep linked POS menu in sync
+pub async fn update_admin_facility(
+    claims: Claims,
+    Path(facility_id): Path<Uuid>,
+    State(state): State<AppState>,
+    Json(payload): Json<UpdateFacilityRequest>,
+) -> AppResult<Json<CafeFacility>> {
+    ensure_roles(&claims, &[RoleCode::Owner, RoleCode::BranchManager])?;
+    let tenant_id = claims
+        .tenant_id
+        .ok_or_else(|| AppError::Forbidden("Tenant tidak ditemukan".into()))?;
+
+    let mut store = state.store.write().await;
+    let idx = store
+        .facilities
+        .iter()
+        .position(|f| f.id == facility_id && f.tenant_id == tenant_id)
+        .ok_or_else(|| AppError::NotFound("Fasilitas tidak ditemukan".into()))?;
+
+    {
+        let fac = &mut store.facilities[idx];
+        if let Some(v) = payload.branch_id {
+            fac.branch_id = Some(v);
+        }
+        if let Some(v) = payload.name {
+            if !v.trim().is_empty() {
+                fac.name = v.trim().to_string();
+            }
+        }
+        if let Some(v) = payload.category {
+            if !v.trim().is_empty() {
+                fac.category = v.trim().to_string();
+            }
+        }
+        if let Some(v) = payload.tagline {
+            fac.tagline = v.trim().to_string();
+        }
+        if let Some(v) = payload.description {
+            fac.description = v.trim().to_string();
+        }
+        if let Some(v) = payload.base_price {
+            fac.base_price = v.max(0);
+        }
+        if let Some(v) = payload.pricing_unit {
+            if !v.trim().is_empty() {
+                fac.pricing_unit = v.trim().to_string();
+            }
+        }
+        if let Some(v) = payload.capacity_label {
+            fac.capacity_label = v.trim().to_string();
+        }
+        if let Some(v) = payload.operating_hours {
+            fac.operating_hours = v.trim().to_string();
+        }
+        if let Some(v) = payload.location_area {
+            fac.location_area = v.trim().to_string();
+        }
+        if let Some(v) = payload.highlights {
+            fac.highlights = v
+                .into_iter()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect();
+        }
+        if let Some(v) = payload.packages {
+            fac.packages = v
+                .into_iter()
+                .filter(|p| !p.name.trim().is_empty() && p.price >= 0)
+                .collect();
+        }
+        if let Some(v) = payload.image_url {
+            if !v.trim().is_empty() {
+                fac.image_url = v.trim().to_string();
+            }
+        }
+        if let Some(v) = payload.is_bookable {
+            fac.is_bookable = v;
+        }
+        if let Some(v) = payload.show_in_menu {
+            fac.show_in_menu = v;
+        }
+        if let Some(v) = payload.is_featured {
+            fac.is_featured = v;
+        }
+        if let Some(v) = payload.is_published {
+            fac.is_published = v;
+        }
+    }
+
+    // Sync linked MenuItem in POS/Menu catalog
+    let fac_snapshot = store.facilities[idx].clone();
+    if fac_snapshot.show_in_menu {
+        let menu_category = format!("Fasilitas & {}", fac_snapshot.category);
+        let variants = build_facility_menu_variants(fac_snapshot.base_price, &fac_snapshot.packages);
+        if let Some(mid) = fac_snapshot.linked_menu_id {
+            if let Some(m) = store.menus.iter_mut().find(|m| m.id == mid) {
+                m.name = format!("{} ({})", fac_snapshot.name, fac_snapshot.pricing_unit);
+                m.category = menu_category;
+                m.description = fac_snapshot.description.clone();
+                m.base_price = fac_snapshot.base_price;
+                m.image_url = fac_snapshot.image_url.clone();
+                m.variants = variants;
+                m.is_best_seller_pinned = fac_snapshot.is_featured;
+            }
+            if let Some(ov) = store
+                .branch_menu_overrides
+                .iter_mut()
+                .find(|o| o.menu_id == mid)
+            {
+                ov.is_available = fac_snapshot.is_published;
+            }
+        } else {
+            let new_mid = Uuid::new_v4();
+            store.menus.push(MenuItem {
+                id: new_mid,
+                tenant_id,
+                sku: format!("FAS-{}", &new_mid.to_string()[..6].to_uppercase()),
+                name: format!("{} ({})", fac_snapshot.name, fac_snapshot.pricing_unit),
+                category: menu_category,
+                station: KitchenStation::Bar,
+                description: fac_snapshot.description.clone(),
+                base_price: fac_snapshot.base_price,
+                cost_of_goods: (fac_snapshot.base_price * 15) / 100,
+                prep_minutes: 5,
+                image_url: fac_snapshot.image_url.clone(),
+                allergens: vec![],
+                recipe_steps: vec![format!("Siapkan area/ruangan fasilitas '{}'", fac_snapshot.name)],
+                recipe_specs: vec![],
+                variants,
+                is_best_seller_pinned: fac_snapshot.is_featured,
+                sales_30d: 0,
+            });
+            if let Some(bid) = fac_snapshot.branch_id.or_else(|| {
+                store
+                    .branches
+                    .iter()
+                    .find(|b| b.tenant_id == tenant_id)
+                    .map(|b| b.id)
+            }) {
+                store.branch_menu_overrides.push(BranchMenuOverride {
+                    branch_id: bid,
+                    menu_id: new_mid,
+                    price_override: None,
+                    is_available: fac_snapshot.is_published,
+                    stock_portion: None,
+                });
+            }
+            store.facilities[idx].linked_menu_id = Some(new_mid);
+        }
+    } else if let Some(mid) = fac_snapshot.linked_menu_id {
+        // Hide from Menu/POS if show_in_menu turned off
+        if let Some(ov) = store
+            .branch_menu_overrides
+            .iter_mut()
+            .find(|o| o.menu_id == mid)
+        {
+            ov.is_available = false;
+        }
+    }
+
+    let updated = store.facilities[idx].clone();
+    store.audit_logs.push(AuditLog {
+        id: Uuid::new_v4(),
+        tenant_id,
+        branch_id: updated.branch_id,
+        actor_name: claims.full_name,
+        action: "facility_updated".into(),
+        entity_type: "facility".into(),
+        entity_id: Some(updated.id),
+        details: format!(
+            "Fasilitas '{}' diperbarui (Rp{} {})",
+            updated.name, updated.base_price, updated.pricing_unit
+        ),
+        created_at: Utc::now(),
+    });
+    drop(store);
+
+    state
+        .broadcast_tenant(
+            tenant_id,
+            WsEvent::CatalogUpdated {
+                kind: "menu".into(),
+            },
+        )
+        .await;
+
+    Ok(Json(updated))
+}
+
+/// DELETE /admin/facilities/{facility_id} — Delete facility & remove linked POS menu item if synced
+pub async fn delete_admin_facility(
+    claims: Claims,
+    Path(facility_id): Path<Uuid>,
+    State(state): State<AppState>,
+) -> AppResult<Json<serde_json::Value>> {
+    ensure_roles(&claims, &[RoleCode::Owner, RoleCode::BranchManager])?;
+    let tenant_id = claims
+        .tenant_id
+        .ok_or_else(|| AppError::Forbidden("Tenant tidak ditemukan".into()))?;
+
+    let mut store = state.store.write().await;
+    let idx = store
+        .facilities
+        .iter()
+        .position(|f| f.id == facility_id && f.tenant_id == tenant_id)
+        .ok_or_else(|| AppError::NotFound("Fasilitas tidak ditemukan".into()))?;
+
+    let removed = store.facilities.remove(idx);
+    if let Some(mid) = removed.linked_menu_id {
+        store.menus.retain(|m| m.id != mid);
+        store.branch_menu_overrides.retain(|o| o.menu_id != mid);
+    }
+
+    store.audit_logs.push(AuditLog {
+        id: Uuid::new_v4(),
+        tenant_id,
+        branch_id: removed.branch_id,
+        actor_name: claims.full_name,
+        action: "facility_deleted".into(),
+        entity_type: "facility".into(),
+        entity_id: Some(removed.id),
+        details: format!("Fasilitas dihapus: {}", removed.name),
+        created_at: Utc::now(),
+    });
+    drop(store);
+
+    state
+        .broadcast_tenant(
+            tenant_id,
+            WsEvent::CatalogUpdated {
+                kind: "menu".into(),
             },
         )
         .await;

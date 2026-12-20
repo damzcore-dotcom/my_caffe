@@ -4,7 +4,7 @@ cd /d "%~dp0"
 title MyCaffe Launcher
 
 echo ============================================================
-echo   MyCaffe — SaaS Kafe Multi-Cabang (Kopi Botani Nusantara)
+echo   CMS (Caffe Management System) — Multi-Cabang Terpadu
 echo ============================================================
 echo.
 
@@ -78,6 +78,9 @@ echo   Payment & Promo  : http://127.0.0.1:3000/dashboard/settings  (PIN: 9999)
 echo   Denah & Booking  : http://127.0.0.1:3000/dashboard/tables    (PIN: 1122)
 echo   Kasir / POS      : http://127.0.0.1:3000/pos                 (PIN: 1234)
 echo   Layar Dapur KDS  : http://127.0.0.1:3000/kds                 (PIN: 5678)
+echo   Portal Karyawan  : http://127.0.0.1:3000/attendance          (Absen GPS/Face & Slip Gaji)
+echo   HR & Payroll     : http://127.0.0.1:3000/dashboard/employees (PIN: 9999)
+echo   Laporan P&L      : http://127.0.0.1:3000/dashboard/reports   (PIN: 9999)
 echo   API Health       : http://127.0.0.1:8080/health
 echo ============================================================
 echo   Untuk mematikan kedua server, klik dua kali: hentikan-mycaffe.bat

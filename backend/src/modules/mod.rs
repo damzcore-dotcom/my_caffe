@@ -1,5 +1,6 @@
 pub mod auth;
 pub mod booking;
+pub mod hr;
 pub mod landing;
 pub mod menu;
 pub mod order;

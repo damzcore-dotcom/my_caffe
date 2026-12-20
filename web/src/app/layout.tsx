@@ -3,9 +3,9 @@ import { ThemeProvider } from "@/components/ThemeProvider";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Pendopo Coffee Purwakarta — #TimelessCoffee • Menu Online & Booking Meja",
+  title: "CMS (Caffe Management System) — Pendopo Coffee Purwakarta",
   description:
-    "Pendopo Coffee Purwakarta (Jl. Veteran / Sadang No.15): ruang Joglo terbuka & taman hijau asri. Lihat 100+ menu resmi, booking meja, pesan QR & QRIS.",
+    "CMS (Caffe Management System) terpadu: Menu Online, Booking Meja, Fasilitas Karaoke, POS Kasir, Dapur KDS, Display TV, Laporan Keuangan P&L, dan HR/Absensi GPS & Slip Gaji.",
   manifest: "/manifest.json",
 };
 

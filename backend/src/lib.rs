@@ -18,7 +18,8 @@ use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::trace::TraceLayer;
 
 use crate::modules::{
-    auth, booking, landing, menu, order, payment, promo, report, stock, table_session, tenant, ws,
+    auth, booking, hr, landing, menu, order, payment, promo, report, stock, table_session, tenant,
+    ws,
 };
 use crate::state::AppState;
 
@@ -179,7 +180,7 @@ async fn security_headers_middleware(req: Request, next: Next) -> Response {
     );
     headers.insert(
         header::HeaderName::from_static("permissions-policy"),
-        HeaderValue::from_static("camera=(), microphone=(), geolocation=()"),
+        HeaderValue::from_static("camera=(self), microphone=(), geolocation=(self)"),
     );
     if is_sensitive {
         headers.insert(
@@ -476,9 +477,55 @@ pub fn build_router(state: AppState) -> Router {
             "/branches/{branch_id}/shifts/close",
             post(stock::close_current_shift),
         )
-        // Owner Multi-Branch Dashboard & Executive Reports (PDF/Excel)
+        // Owner Multi-Branch Dashboard, Expenses & Executive 100% Real P&L Reports (CMS)
         .route("/dashboard/summary", get(report::get_dashboard_summary))
         .route("/admin/reports", get(report::get_admin_reports))
+        .route(
+            "/admin/expenses",
+            get(report::list_admin_expenses).post(report::create_admin_expense),
+        )
+        .route(
+            "/admin/expenses/{exp_id}",
+            axum::routing::delete(report::delete_admin_expense),
+        )
+        // Employee Self-Service Portal (Free access via Employee Code + PIN + GPS + Face Detection)
+        .route("/attendance/config", get(hr::get_attendance_config))
+        .route("/attendance/my-portal", post(hr::get_employee_my_portal))
+        .route(
+            "/attendance/clock-in",
+            post(hr::employee_clock_in)
+                .layer(axum::extract::DefaultBodyLimit::max(6 * 1024 * 1024)),
+        )
+        .route(
+            "/attendance/clock-out",
+            post(hr::employee_clock_out)
+                .layer(axum::extract::DefaultBodyLimit::max(6 * 1024 * 1024)),
+        )
+        // Admin HR: Employees, Attendance GPS/Face Settings, Manual Attendance & Payroll/Slip Gaji
+        .route(
+            "/admin/employees",
+            get(hr::list_admin_employees).post(hr::create_admin_employee),
+        )
+        .route(
+            "/admin/employees/{emp_id}",
+            patch(hr::update_admin_employee).delete(hr::delete_admin_employee),
+        )
+        .route(
+            "/admin/attendance/settings",
+            get(hr::get_admin_attendance_settings).patch(hr::update_admin_attendance_settings),
+        )
+        .route("/admin/attendance", get(hr::list_admin_attendance))
+        .route("/admin/attendance/manual", post(hr::record_manual_attendance))
+        .route("/admin/payroll", get(hr::get_admin_payroll))
+        .route("/admin/payroll/generate", post(hr::generate_admin_payroll))
+        .route(
+            "/admin/payroll/items/{item_id}",
+            patch(hr::update_admin_payroll_item),
+        )
+        .route(
+            "/admin/payroll/{run_id}/status",
+            post(hr::update_admin_payroll_status),
+        )
         // WebSocket real-time per branch
         .route("/ws/branches/{branch_id}", get(ws::branch_ws_handler))
         .layer(middleware::from_fn_with_state(
@@ -2136,5 +2183,205 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(del_res.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn test_cms_hr_gps_face_attendance_payroll_and_accurate_pnl() {
+        let state = AppState::new(Config::for_tests(), None);
+        let app = build_router(state);
+
+        let token = login_as_owner(&app).await;
+        let auth_hdr = format!("Bearer {}", token);
+
+        // 1. Verify GPS Geofence rejects clock-in from far away (Jakarta ~80km from Purwakarta)
+        let far_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/attendance/clock-in")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "employee_code": "EMP-003",
+                            "pin": "2222",
+                            "latitude": -6.2000,
+                            "longitude": 106.8166,
+                            "face_verified": true,
+                            "face_confidence": 95
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(far_res.status(), StatusCode::BAD_REQUEST);
+
+        // 2. Verify Face Detection guard rejects clock-in when face_verified=false
+        let no_face_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/attendance/clock-in")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "employee_code": "EMP-003",
+                            "pin": "2222",
+                            "latitude": -6.5441,
+                            "longitude": 107.4462,
+                            "face_verified": false,
+                            "face_confidence": 10
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(no_face_res.status(), StatusCode::BAD_REQUEST);
+
+        // 3. Valid GPS (inside 150m radius) + Face verified -> Clock-In & Clock-Out succeed!
+        let ok_in = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/attendance/clock-in")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "employee_code": "EMP-003",
+                            "pin": "2222",
+                            "latitude": -6.54415,
+                            "longitude": 107.44622,
+                            "face_verified": true,
+                            "face_confidence": 94
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(ok_in.status(), StatusCode::OK);
+        let in_json = read_json(ok_in).await;
+        assert!(in_json["face_verified"].as_bool().unwrap());
+        assert!(in_json["clock_in_distance_m"].as_i64().unwrap() < 50);
+
+        let ok_out = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/attendance/clock-out")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "employee_code": "EMP-003",
+                            "pin": "2222",
+                            "latitude": -6.54412,
+                            "longitude": 107.44620,
+                            "face_verified": true,
+                            "face_confidence": 96
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(ok_out.status(), StatusCode::OK);
+
+        // 4. Generate Payroll for current month & Approve it -> automatically reflected in P&L Report!
+        let wib = chrono::FixedOffset::east_opt(7 * 3600).unwrap();
+        let ym = chrono::Utc::now().with_timezone(&wib).format("%Y-%m").to_string();
+        let gen_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/admin/payroll/generate")
+                    .header("authorization", &auth_hdr)
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({ "period_month": ym }).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(gen_res.status(), StatusCode::OK);
+        let gen_json = read_json(gen_res).await;
+        let run_id = gen_json["runs"][0]["id"].as_str().unwrap().to_string();
+        let expected_payroll = gen_json["runs"][0]["total_net_pay"].as_i64().unwrap();
+        assert!(expected_payroll > 0);
+
+        let app_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/admin/payroll/{}/status", run_id))
+                    .header("authorization", &auth_hdr)
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({ "status": "approved" }).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(app_res.status(), StatusCode::OK);
+
+        // 5. Employee self-service portal returns personal Slip Gaji for EMP-003!
+        let portal_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/attendance/my-portal")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "employee_code": "EMP-003",
+                            "pin": "2222"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(portal_res.status(), StatusCode::OK);
+        let portal_json = read_json(portal_res).await;
+        assert!(!portal_json["payslips"].as_array().unwrap().is_empty());
+
+        // 6. Financial Report P&L reconciles exact Gross - Discounts = Net Sales & includes Approved Payroll!
+        let rep_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/admin/reports?period=month")
+                    .header("authorization", &auth_hdr)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(rep_res.status(), StatusCode::OK);
+        let rep = read_json(rep_res).await;
+        assert_eq!(
+            rep["gross_sales"].as_i64().unwrap() - rep["total_discounts"].as_i64().unwrap(),
+            rep["net_sales"].as_i64().unwrap()
+        );
+        assert_eq!(
+            rep["payroll_expense_total"].as_i64().unwrap(),
+            expected_payroll
+        );
+        assert!(rep["operational_expense_total"].as_i64().unwrap() > 0);
     }
 }

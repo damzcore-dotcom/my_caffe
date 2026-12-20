@@ -719,3 +719,178 @@ pub enum WsEvent {
         kind: String, // "menu" | "event" | "landing" | "branch_settings"
     },
 }
+
+// =============================================================================
+// OPERATIONAL EXPENSES & HR / EMPLOYEE / GPS-FACE ATTENDANCE / PAYROLL (CMS)
+// =============================================================================
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct OperationalExpense {
+    pub id: Uuid,
+    pub tenant_id: Uuid,
+    pub branch_id: Option<Uuid>,
+    pub category: String, // "Listrik & Air" | "Sewa Tempat" | "Belanja Bahan" | "Internet & IT" | "Pemeliharaan" | "Marketing" | "Lainnya"
+    pub description: String,
+    pub amount: i64,
+    pub expense_date: String, // YYYY-MM-DD
+    pub payment_source: String, // "Kas Tunai" | "Transfer Bank" | "QRIS / E-Wallet"
+    pub recorded_by: String,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SalaryType {
+    Monthly,
+    Daily,
+    Hourly,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct AttendanceSettings {
+    pub tenant_id: Uuid,
+    pub cafe_latitude: f64,
+    pub cafe_longitude: f64,
+    pub location_label: String,
+    pub max_radius_meters: i32,
+    pub require_gps: bool,
+    pub strict_radius_block: bool,
+    pub require_face_detection: bool,
+    pub late_tolerance_minutes: i32,
+    pub allow_self_service_portal: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Employee {
+    pub id: Uuid,
+    pub tenant_id: Uuid,
+    pub branch_id: Uuid,
+    pub user_id: Option<Uuid>,
+    pub employee_code: String, // e.g. "EMP-001"
+    pub full_name: String,
+    pub position: String, // "Manajer Cabang" | "Head Barista" | "Barista" | "Kasir" | "Koki / Kitchen" | "Server / Waiter" | "Steward"
+    pub employment_status: String, // "Tetap" | "Kontrak" | "Part-Time"
+    pub phone: String,
+    pub bank_name: String,
+    pub bank_account: String,
+    pub join_date: String, // YYYY-MM-DD
+    pub salary_type: SalaryType,
+    pub base_salary: i64, // Monthly salary OR Daily wage OR Hourly rate
+    pub daily_allowance: i64, // Uang makan + transport per hari hadir
+    pub overtime_rate_per_hour: i64,
+    pub late_penalty: i64, // Potongan per kejadian terlambat
+    pub shift_start: String, // "08:00"
+    pub shift_end: String,   // "16:00"
+    #[serde(skip_serializing)]
+    pub pin_hash: String, // Hashed PIN for self-service attendance & payslip portal
+    pub is_active: bool,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum AttendanceStatus {
+    Present,
+    Late,
+    Permission, // Izin
+    Sick,       // Sakit
+    Leave,      // Cuti
+    Absent,     // Alpha
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct AttendanceRecord {
+    pub id: Uuid,
+    pub tenant_id: Uuid,
+    pub branch_id: Uuid,
+    pub employee_id: Uuid,
+    pub employee_name: String,
+    pub employee_code: String,
+    pub position: String,
+    pub work_date: String, // YYYY-MM-DD (WIB)
+    pub status: AttendanceStatus,
+    pub clock_in_at: Option<DateTime<Utc>>,
+    pub clock_out_at: Option<DateTime<Utc>>,
+    pub late_minutes: i32,
+    pub work_minutes: i32,
+    pub overtime_minutes: i32,
+    // GPS & Face Verification Evidence
+    pub clock_in_lat: Option<f64>,
+    pub clock_in_lng: Option<f64>,
+    pub clock_in_distance_m: Option<i32>,
+    pub clock_in_photo_url: Option<String>,
+    pub clock_out_lat: Option<f64>,
+    pub clock_out_lng: Option<f64>,
+    pub clock_out_distance_m: Option<i32>,
+    pub clock_out_photo_url: Option<String>,
+    pub face_verified: bool,
+    pub face_confidence: u8,
+    pub out_of_radius: bool,
+    pub notes: Option<String>,
+    pub verified_by: Option<String>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PayrollStatus {
+    Draft,
+    Approved,
+    Paid,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PayrollItem {
+    pub id: Uuid,
+    pub payroll_run_id: Uuid,
+    pub tenant_id: Uuid,
+    pub branch_id: Uuid,
+    pub employee_id: Uuid,
+    pub employee_code: String,
+    pub employee_name: String,
+    pub position: String,
+    pub bank_name: String,
+    pub bank_account: String,
+    pub phone: String,
+    pub salary_type: SalaryType,
+    pub period_month: String, // YYYY-MM
+    pub present_days: i32,
+    pub late_count: i32,
+    pub absent_days: i32,
+    pub total_work_hours: f64,
+    pub overtime_hours: f64,
+    // Earnings
+    pub base_pay: i64,
+    pub allowance_pay: i64,
+    pub overtime_pay: i64,
+    pub bonus_pay: i64,
+    // Deductions
+    pub late_deduction: i64,
+    pub absent_deduction: i64,
+    pub cash_advance_deduction: i64, // Kasbon / pinjaman
+    pub other_deduction: i64,
+    // Totals
+    pub gross_pay: i64,
+    pub total_deductions: i64,
+    pub net_pay: i64, // Take-Home Pay
+    pub notes: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PayrollRun {
+    pub id: Uuid,
+    pub tenant_id: Uuid,
+    pub branch_id: Option<Uuid>,
+    pub period_month: String, // YYYY-MM
+    pub period_label: String, // e.g. "Desember 2026"
+    pub status: PayrollStatus,
+    pub total_employees: usize,
+    pub total_gross_pay: i64,
+    pub total_deductions: i64,
+    pub total_net_pay: i64,
+    pub payment_method: String, // "Transfer Bank" | "Tunai"
+    pub approved_by: Option<String>,
+    pub paid_at: Option<DateTime<Utc>>,
+    pub created_by: String,
+    pub created_at: DateTime<Utc>,
+}

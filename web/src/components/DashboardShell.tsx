@@ -9,6 +9,8 @@ import {
   ChefHat,
   Coffee,
   CreditCard,
+  Fingerprint,
+  IdCard,
   LayoutDashboard,
   LogOut,
   MapPin,
@@ -42,7 +44,8 @@ const NAV_GROUPS = [
     group: "Utama",
     items: [
       { href: "/dashboard", label: "Ringkasan Owner", icon: LayoutDashboard },
-      { href: "/dashboard/reports", label: "Laporan & Export", icon: BarChart3 },
+      { href: "/dashboard/reports", label: "Laporan Keuangan (P&L)", icon: BarChart3 },
+      { href: "/dashboard/employees", label: "Karyawan, Absen & Gaji", icon: IdCard },
       { href: "/dashboard/tables", label: "Denah & Layout Meja", icon: MapPin },
     ],
   },
@@ -72,6 +75,7 @@ const NAV_GROUPS = [
       { href: "/pos", label: "Layar Kasir (POS)", icon: CreditCard },
       { href: "/kds", label: "Layar Dapur (KDS)", icon: ChefHat },
       { href: "/display", label: "Display Menu TV", icon: Monitor },
+      { href: "/attendance", label: "Portal Absen & Slip Gaji", icon: Fingerprint },
     ],
   },
 ];
@@ -109,7 +113,7 @@ export function DashboardShell({
               </p>
               <p className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#E5F3E7]">
                 <Sparkles className="h-3 w-3 text-[#FEF5D4]" />
-                Admin &amp; Owner Suite
+                CMS • Caffe Management System
               </p>
             </div>
           </div>

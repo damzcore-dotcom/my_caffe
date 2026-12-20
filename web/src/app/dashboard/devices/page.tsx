@@ -8,8 +8,11 @@ import {
   KeyRound,
   Link2,
   Lock,
+  MessageCircle,
   Plus,
   RefreshCw,
+  Send,
+  Share2,
   ShieldCheck,
   Smartphone,
   Tablet,
@@ -83,7 +86,26 @@ function AdminDevicesContent({
   const [creating, setCreating] = useState(false);
   const [togglingPolicy, setTogglingPolicy] = useState(false);
   const [latestCode, setLatestCode] = useState<PairingCodeView | null>(null);
+  const [shareTarget, setShareTarget] = useState<"pos" | "kds">("pos");
+  const [shareOrigin, setShareOrigin] = useState<string>("");
   const [notice, setNotice] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const current = window.location.origin;
+    const isLoopback =
+      window.location.hostname === "127.0.0.1" ||
+      window.location.hostname === "localhost";
+    const saved = window.localStorage.getItem("mycaffe_pairing_origin");
+    if (!isLoopback) {
+      setShareOrigin(current);
+      window.localStorage.setItem("mycaffe_pairing_origin", current);
+    } else if (saved && !saved.includes("127.0.0.1") && !saved.includes("localhost")) {
+      setShareOrigin(saved);
+    } else {
+      setShareOrigin(current);
+    }
+  }, []);
 
   useEffect(() => {
     if (!notice) return;
@@ -130,6 +152,7 @@ function AdminDevicesContent({
         }
       );
       setLatestCode(created);
+      setShareTarget(created.scope === "kds" ? "kds" : "pos");
       setDeviceName("");
       setNotice({
         type: "ok",
@@ -201,15 +224,95 @@ function AdminDevicesContent({
     }
   }
 
-  function copyText(text: string, label: string) {
-    if (typeof navigator !== "undefined" && navigator.clipboard) {
-      navigator.clipboard.writeText(text);
-      setNotice({ type: "ok", text: `${label} disalin ke clipboard!` });
+  async function copyText(text: string, label: string) {
+    if (typeof window === "undefined") return;
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+        setNotice({ type: "ok", text: `${label} berhasil disalin ke clipboard!` });
+        return;
+      }
+    } catch {
+      // fallback below for HTTP LAN IP on mobile browsers
+    }
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      document.execCommand("copy");
+      document.body.removeChild(ta);
+      setNotice({ type: "ok", text: `${label} berhasil disalin ke clipboard!` });
+    } catch {
+      setNotice({
+        type: "err",
+        text: "Browser menolak salin otomatis — silakan salin link secara manual.",
+      });
     }
   }
 
-  const origin =
-    typeof window !== "undefined" ? window.location.origin : "http://127.0.0.1:3000";
+  const effectiveOrigin = (
+    shareOrigin.trim() ||
+    (typeof window !== "undefined" ? window.location.origin : "http://127.0.0.1:3000")
+  ).replace(/\/$/, "");
+
+  const isOriginLoopback =
+    effectiveOrigin.includes("127.0.0.1") || effectiveOrigin.includes("localhost");
+
+  function getPairLink(c: PairingCodeView, target?: "pos" | "kds") {
+    const route = target || (c.scope === "kds" ? "kds" : "pos");
+    return `${effectiveOrigin}/${route}?pair=${c.code}`;
+  }
+
+  function buildShareMessage(c: PairingCodeView, target?: "pos" | "kds") {
+    const route = target || (c.scope === "kds" ? "kds" : "pos");
+    const link = getPairLink(c, route);
+    const roleLabel = route === "kds" ? "Layar Dapur (KDS)" : "Kasir (POS)";
+    return [
+      `🔐 Aktivasi Perangkat Kafe — Pendopo Coffee`,
+      `Perangkat: ${c.device_name} (${roleLabel})`,
+      `Kode Pairing: ${c.code} (berlaku 15 menit, 1× pakai)`,
+      ``,
+      `Klik link berikut dari browser Tablet/HP untuk langsung aktif:`,
+      link,
+    ].join("\n");
+  }
+
+  function getWhatsAppUrl(c: PairingCodeView, target?: "pos" | "kds") {
+    const text = buildShareMessage(c, target);
+    return `https://wa.me/?text=${encodeURIComponent(text)}`;
+  }
+
+  function getTelegramUrl(c: PairingCodeView, target?: "pos" | "kds") {
+    const route = target || (c.scope === "kds" ? "kds" : "pos");
+    const link = getPairLink(c, route);
+    const roleLabel = route === "kds" ? "Layar Dapur (KDS)" : "Kasir (POS)";
+    const text = `🔐 Aktivasi ${roleLabel} — ${c.device_name} | Kode: ${c.code} (berlaku 15 menit, 1× pakai). Klik link untuk aktif 1-klik:`;
+    return `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(text)}`;
+  }
+
+  async function handleNativeShare(c: PairingCodeView, target?: "pos" | "kds") {
+    const route = target || (c.scope === "kds" ? "kds" : "pos");
+    const link = getPairLink(c, route);
+    const text = buildShareMessage(c, route);
+    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+      try {
+        await navigator.share({
+          title: `Aktivasi ${c.device_name}`,
+          text,
+          url: link,
+        });
+        return;
+      } catch {
+        // user cancelled or unsupported -> fallback to copy
+      }
+    }
+    copyText(link, "Link Aktivasi");
+  }
 
   return (
     <DashboardShell
@@ -429,43 +532,132 @@ function AdminDevicesContent({
                   className="inline-flex items-center gap-1 rounded-xl bg-[#5D9668] px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-[#477A52]"
                 >
                   <Copy className="h-3.5 w-3.5" />
-                  Salin
+                  Salin Kode
                 </button>
               </div>
-              <div className="mt-3 flex flex-wrap gap-2">
-                {(latestCode.scope === "pos" || latestCode.scope === "both") && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      copyText(
-                        `${origin}/pos?pair=${latestCode.code}`,
-                        "Link Aktivasi POS"
-                      )
-                    }
-                    className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl border border-[#5D9668] bg-white px-3 py-2 text-[11px] font-extrabold text-[#1F3A2B] hover:bg-[#FDFCF6]"
-                  >
-                    <Link2 className="h-3.5 w-3.5 text-[#5D9668]" />
-                    Salin Link Aktivasi POS
-                  </button>
-                )}
-                {(latestCode.scope === "kds" || latestCode.scope === "both") && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      copyText(
-                        `${origin}/kds?pair=${latestCode.code}`,
-                        "Link Aktivasi Dapur"
-                      )
-                    }
-                    className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl border border-[#5D9668] bg-white px-3 py-2 text-[11px] font-extrabold text-[#1F3A2B] hover:bg-[#FDFCF6]"
-                  >
-                    <Link2 className="h-3.5 w-3.5 text-[#5D9668]" />
-                    Salin Link Aktivasi KDS
-                  </button>
+
+              {/* Alamat Server untuk Link (agar bisa diakses dari Tablet/HP lain via WA/Telegram) */}
+              <div className="mt-3 rounded-xl border border-[#B8DABF] bg-white/85 p-3">
+                <label className="block text-[10px] font-extrabold uppercase tracking-wider text-[#5C7265]">
+                  Alamat Server untuk Link Pairing (IP Wi-Fi / Domain)
+                  <input
+                    type="text"
+                    value={shareOrigin}
+                    onChange={(e) => {
+                      setShareOrigin(e.target.value);
+                      if (typeof window !== "undefined") {
+                        window.localStorage.setItem("mycaffe_pairing_origin", e.target.value);
+                      }
+                    }}
+                    placeholder="http://192.168.100.225:3000"
+                    className="mt-1 w-full rounded-lg border border-[#DCE7DD] bg-[#FDFCF6] px-2.5 py-1.5 font-mono text-[11px] font-bold text-[#1F3A2B]"
+                  />
+                </label>
+                {isOriginLoopback && (
+                  <p className="mt-1.5 text-[10px] font-bold text-[#C2410C]">
+                    ⚠️ Link saat ini masih memakai localhost/127.0.0.1. Ganti ke IP Wi-Fi PC server (mis. http://192.168.100.225:3000) atau domain hosting agar link bisa dibuka dari Tablet/HP lain!
+                  </p>
                 )}
               </div>
+
+              {/* Pilih target halaman jika scope = both */}
+              {latestCode.scope === "both" && (
+                <div className="mt-3 grid grid-cols-2 gap-1.5 rounded-xl bg-white/80 p-1">
+                  <button
+                    type="button"
+                    onClick={() => setShareTarget("pos")}
+                    className={`rounded-lg py-1.5 text-[11px] font-extrabold transition ${
+                      shareTarget === "pos"
+                        ? "bg-[#5D9668] text-white"
+                        : "text-[#5C7265] hover:text-[#1F3A2B]"
+                    }`}
+                  >
+                    Link Kasir (POS)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShareTarget("kds")}
+                    className={`rounded-lg py-1.5 text-[11px] font-extrabold transition ${
+                      shareTarget === "kds"
+                        ? "bg-[#5D9668] text-white"
+                        : "text-[#5C7265] hover:text-[#1F3A2B]"
+                    }`}
+                  >
+                    Link Dapur (KDS)
+                  </button>
+                </div>
+              )}
+
+              {/* Preview Link 1-Klik */}
+              <div className="mt-2.5 truncate rounded-xl border border-[#DCE7DD] bg-white px-3 py-2 font-mono text-[10px] font-bold text-[#5C7265]">
+                {getPairLink(
+                  latestCode,
+                  latestCode.scope === "both" ? shareTarget : undefined
+                )}
+              </div>
+
+              {/* Tombol Aksi Kirim Link: Salin, WhatsApp, Telegram, Share HP */}
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    copyText(
+                      getPairLink(
+                        latestCode,
+                        latestCode.scope === "both" ? shareTarget : undefined
+                      ),
+                      "Link Aktivasi 1-Klik"
+                    )
+                  }
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border-2 border-[#5D9668] bg-white px-3 py-2.5 text-[11px] font-extrabold text-[#1F3A2B] transition hover:bg-[#FDFCF6]"
+                >
+                  <Link2 className="h-3.5 w-3.5 text-[#5D9668]" />
+                  Salin Link
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleNativeShare(
+                      latestCode,
+                      latestCode.scope === "both" ? shareTarget : undefined
+                    )
+                  }
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border-2 border-[#B8DABF] bg-white px-3 py-2.5 text-[11px] font-extrabold text-[#1F3A2B] transition hover:bg-[#FDFCF6]"
+                >
+                  <Share2 className="h-3.5 w-3.5 text-[#EE6C4D]" />
+                  Bagikan (HP)
+                </button>
+
+                <a
+                  href={getWhatsAppUrl(
+                    latestCode,
+                    latestCode.scope === "both" ? shareTarget : undefined
+                  )}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#25D366] px-3 py-2.5 text-[11px] font-extrabold text-white shadow-xs transition hover:brightness-95"
+                >
+                  <MessageCircle className="h-4 w-4" />
+                  Kirim via WhatsApp
+                </a>
+
+                <a
+                  href={getTelegramUrl(
+                    latestCode,
+                    latestCode.scope === "both" ? shareTarget : undefined
+                  )}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#229ED9] px-3 py-2.5 text-[11px] font-extrabold text-white shadow-xs transition hover:brightness-95"
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  Kirim via Telegram
+                </a>
+              </div>
+
               <p className="mt-2.5 text-[11px] text-[#5C7265]">
-                Buka link di atas pada Tablet / HP / PC Kasir atau Dapur untuk langsung mendaftarkannya dalam 1 klik!
+                Klik <strong>Kirim via WhatsApp / Telegram</strong> dari HP untuk langsung membuka aplikasi, pilih kontak staf/tablet, lalu link aktivasi otomatis terisi siap kirim!
               </p>
             </div>
           )}
@@ -476,25 +668,56 @@ function AdminDevicesContent({
               <p className="font-display text-sm font-extrabold">
                 Kode Pairing Menunggu Aktivasi ({data.active_pairing_codes.length})
               </p>
-              <div className="mt-2.5 space-y-2">
+              <div className="mt-2.5 space-y-2.5">
                 {data.active_pairing_codes.map((c) => (
                   <div
                     key={c.id}
-                    className="flex items-center justify-between gap-2 rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] px-3 py-2"
+                    className="rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] p-3"
                   >
-                    <div>
-                      <p className="font-mono font-extrabold text-[#1F3A2B]">{c.code}</p>
-                      <p className="text-[10px] text-[#5C7265]">
-                        {c.device_name} • {c.scope.toUpperCase()}
-                      </p>
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <p className="font-mono font-extrabold text-[#1F3A2B]">{c.code}</p>
+                        <p className="text-[10px] text-[#5C7265]">
+                          {c.device_name} • {c.scope.toUpperCase()}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => copyText(getPairLink(c), "Link Pairing")}
+                        className="inline-flex items-center gap-1 rounded-lg bg-[#E5F3E7] px-2.5 py-1.5 text-[10px] font-extrabold text-[#1F3A2B] hover:bg-[#D5ECDA]"
+                      >
+                        <Link2 className="h-3 w-3" />
+                        Salin Link
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => copyText(c.code, "Kode Pairing")}
-                      className="rounded-lg bg-[#E5F3E7] px-2.5 py-1 text-[10px] font-extrabold text-[#1F3A2B]"
-                    >
-                      Salin
-                    </button>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      <a
+                        href={getWhatsAppUrl(c)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-[#25D366] px-2.5 py-1.5 text-[10px] font-extrabold text-white hover:brightness-95"
+                      >
+                        <MessageCircle className="h-3 w-3" />
+                        WhatsApp
+                      </a>
+                      <a
+                        href={getTelegramUrl(c)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-[#229ED9] px-2.5 py-1.5 text-[10px] font-extrabold text-white hover:brightness-95"
+                      >
+                        <Send className="h-3 w-3" />
+                        Telegram
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => copyText(c.code, "Kode Pairing")}
+                        className="inline-flex items-center justify-center gap-1 rounded-lg border border-[#DCE7DD] bg-white px-2.5 py-1.5 text-[10px] font-extrabold text-[#5C7265] hover:text-[#1F3A2B]"
+                      >
+                        <Copy className="h-3 w-3" />
+                        Kode
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>

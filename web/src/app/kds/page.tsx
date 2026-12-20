@@ -16,6 +16,8 @@ import {
   Flame,
   LayoutDashboard,
   LogOut,
+  Maximize2,
+  Minimize2,
   PackageX,
   Printer,
   Search,
@@ -110,7 +112,48 @@ function KitchenDisplayContent({
   const [selectedRecipeItem, setSelectedRecipeItem] = useState<OrderItem | null>(null);
   const [recipeExpanded, setRecipeExpanded] = useState(false);
   const [wsConnected, setWsConnected] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const onFsChange = () => {
+      const doc = document as Document & {
+        webkitFullscreenElement?: Element | null;
+      };
+      setIsFullscreen(Boolean(doc.fullscreenElement || doc.webkitFullscreenElement));
+    };
+    document.addEventListener("fullscreenchange", onFsChange);
+    document.addEventListener("webkitfullscreenchange", onFsChange);
+    return () => {
+      document.removeEventListener("fullscreenchange", onFsChange);
+      document.removeEventListener("webkitfullscreenchange", onFsChange);
+    };
+  }, []);
+
+  async function toggleFullscreen() {
+    try {
+      const doc = document as Document & {
+        webkitFullscreenElement?: Element | null;
+        webkitExitFullscreen?: () => Promise<void> | void;
+      };
+      const el = document.documentElement as HTMLElement & {
+        webkitRequestFullscreen?: () => Promise<void> | void;
+      };
+      if (!doc.fullscreenElement && !doc.webkitFullscreenElement) {
+        if (el.requestFullscreen) {
+          await el.requestFullscreen();
+        } else if (el.webkitRequestFullscreen) {
+          await el.webkitRequestFullscreen();
+        }
+      } else if (doc.exitFullscreen) {
+        await doc.exitFullscreen();
+      } else if (doc.webkitExitFullscreen) {
+        await doc.webkitExitFullscreen();
+      }
+    } catch {
+      // ignore if browser blocks fullscreen
+    }
+  }
 
   const loadOrders = useCallback(async () => {
     try {
@@ -308,6 +351,25 @@ function KitchenDisplayContent({
                 Dashboard
               </Link>
             )}
+            <button
+              type="button"
+              onClick={toggleFullscreen}
+              title={isFullscreen ? "Keluar dari Layar Penuh (Esc)" : "Tampilkan Layar Penuh (Fullscreen)"}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-extrabold transition ${
+                isFullscreen
+                  ? "border border-[#F5DF98]/50 bg-[#FEF5D4] text-[#1F3A2B] hover:opacity-90"
+                  : "bg-[#EE6C4D] text-white shadow-xs hover:bg-[#DC5A3B]"
+              }`}
+            >
+              {isFullscreen ? (
+                <Minimize2 className="h-3.5 w-3.5" />
+              ) : (
+                <Maximize2 className="h-3.5 w-3.5" />
+              )}
+              <span className="hidden sm:inline">
+                {isFullscreen ? "Keluar Full" : "Layar Penuh"}
+              </span>
+            </button>
             <div className="tabular-nums flex items-center gap-1.5 rounded-xl border border-[#3B6B4F] bg-[#13261C] px-2.5 py-1.5 text-xs font-extrabold text-[#FEF5D4]">
               <Clock className="h-3.5 w-3.5 text-[#EE6C4D]" />
               {clockStr}

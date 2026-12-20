@@ -44,6 +44,8 @@ import type {
 } from "@/lib/types";
 import { StaffGuard } from "@/components/StaffGuard";
 import { DeviceGate } from "@/components/DeviceGate";
+import { CafeBrandLogo } from "@/components/CafeBrandLogo";
+import { useCafeBrand } from "@/lib/brand";
 
 export default function KitchenDisplaySystemPage() {
   return (
@@ -102,6 +104,7 @@ function KitchenDisplayContent({
   canOpenDashboard: boolean;
   onLogout: () => void;
 }) {
+  const brand = useCafeBrand();
   const [orders, setOrders] = useState<Order[]>([]);
   const [menuItems, setMenuItems] = useState<PublicMenuItem[]>([]);
   const [stockDrawerOpen, setStockDrawerOpen] = useState(false);
@@ -300,16 +303,20 @@ function KitchenDisplayContent({
         <div className="mx-auto flex max-w-[1680px] flex-wrap items-center justify-between gap-2.5">
           {/* Left: Brand & Live Counters */}
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#5D9668] to-[#477A52] text-white shadow-md ring-2 ring-[#B8DABF]/30">
-              <ChefHat className="h-5 w-5" />
-            </div>
+            {brand.logo_url ? (
+              <CafeBrandLogo logoUrl={brand.logo_url} cafeName={brand.name} size="sm" />
+            ) : (
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#5D9668] to-[#477A52] text-white shadow-md ring-2 ring-[#B8DABF]/30">
+                <ChefHat className="h-5 w-5" />
+              </div>
+            )}
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="font-display text-base font-extrabold tracking-tight sm:text-lg">
                   {stationTitle}
                 </h1>
                 <span className="rounded-full bg-[#FEF5D4] px-2 py-0.5 text-[10px] font-extrabold text-[#1F3A2B]">
-                  Pendopo Coffee
+                  {brand.name}
                 </span>
                 <span className="hidden items-center gap-1 rounded-full bg-[#EE6C4D]/25 px-2 py-0.5 text-[10px] font-extrabold text-[#FCA5A5] sm:inline-flex">
                   <Bell className="h-3 w-3" />

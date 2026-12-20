@@ -21,6 +21,8 @@ import {
   UserCheck,
 } from "lucide-react";
 import { apiFetch, formatRp } from "@/lib/api";
+import { useCafeBrand } from "@/lib/brand";
+import { CafeBrandLogo } from "@/components/CafeBrandLogo";
 import {
   openPayslipPrintWindow,
   type PayslipPrintData,
@@ -102,6 +104,7 @@ interface EmployeePayslipView {
   approved_by?: string | null;
   paid_at?: string | null;
   tenant_name: string;
+  tenant_logo_url?: string;
   branch_name: string;
   branch_address: string;
 }
@@ -117,6 +120,7 @@ interface PortalSessionData {
   };
   branch_name: string;
   tenant_name: string;
+  tenant_logo_url?: string;
   settings: AttendanceSettings;
   today_record?: AttendanceRecord | null;
   recent_attendance: AttendanceRecord[];
@@ -207,7 +211,9 @@ function analyzeFaceOnCanvas(canvas: HTMLCanvasElement): {
 }
 
 export default function EmployeeSelfServicePortalPage() {
+  const brand = useCafeBrand();
   const [tenantName, setTenantName] = useState("Pendopo Coffee");
+  const [tenantLogoUrl, setTenantLogoUrl] = useState("");
   const [settings, setSettings] = useState<AttendanceSettings | null>(null);
   const [roster, setRoster] = useState<RosterItem[]>([]);
   const [nowClock, setNowClock] = useState("");
@@ -259,11 +265,13 @@ export default function EmployeeSelfServicePortalPage() {
   useEffect(() => {
     apiFetch<{
       tenant_name: string;
+      tenant_logo_url?: string;
       settings: AttendanceSettings;
       roster: RosterItem[];
     }>("/attendance/config")
       .then((res) => {
         setTenantName(res.tenant_name);
+        setTenantLogoUrl(res.tenant_logo_url || "");
         setSettings(res.settings);
         setRoster(res.roster);
         if (res.roster.length > 0) setSelectedEmpId(res.roster[0].id);
@@ -523,6 +531,7 @@ export default function EmployeeSelfServicePortalPage() {
   function handleDownloadPayslip(p: EmployeePayslipView) {
     const slip: PayslipPrintData = {
       tenantName: p.tenant_name,
+      tenantLogoUrl: p.tenant_logo_url || tenantLogoUrl || brand.logo_url,
       branchName: p.branch_name,
       branchAddress: p.branch_address,
       periodLabel: p.period_label,
@@ -568,12 +577,15 @@ export default function EmployeeSelfServicePortalPage() {
       <header className="sticky top-0 z-20 border-b border-[#B8DABF] bg-[#1F3A2B] px-4 py-3 text-white shadow-md">
         <div className="mx-auto flex max-w-2xl items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#5D9668] text-white">
-              <Coffee className="h-5 w-5" />
-            </div>
+            <CafeBrandLogo
+              logoUrl={tenantLogoUrl || brand.logo_url}
+              cafeName={tenantName || brand.name}
+              size="sm"
+              variant="matcha"
+            />
             <div>
               <p className="font-display text-sm font-extrabold leading-tight">
-                {tenantName} — Portal Karyawan
+                {tenantName || brand.name} — Portal Karyawan
               </p>
               <p className="text-[10px] font-semibold text-[#B8DABF]">
                 CMS (Caffe Management System) • Absensi GPS/Wajah &amp; Slip Gaji

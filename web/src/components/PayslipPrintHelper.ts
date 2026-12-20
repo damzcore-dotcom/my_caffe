@@ -1,7 +1,9 @@
 import { formatRp } from "@/lib/api";
+import { resolveAbsoluteLogoUrl } from "@/lib/brand";
 
 export interface PayslipPrintData {
   tenantName: string;
+  tenantLogoUrl?: string;
   branchName?: string;
   branchAddress?: string;
   periodLabel: string;
@@ -84,6 +86,7 @@ export function openPayslipPrintWindow(
     month: "long",
     year: "numeric",
   });
+  const logoAbs = resolveAbsoluteLogoUrl(slip.tenantLogoUrl);
 
   const html = `<!DOCTYPE html>
 <html lang="id">
@@ -98,6 +101,8 @@ export function openPayslipPrintWindow(
   .toolbar button { background: #EE6C4D; color: #fff; border: none; padding: 8px 16px; border-radius: 8px; font-weight: 700; cursor: pointer; font-size: 12px; }
   .sheet { max-width: 720px; margin: 0 auto; border: 2px solid #1F3A2B; border-radius: 14px; padding: 22px 26px; }
   .top { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2.5px solid #1F3A2B; padding-bottom: 12px; margin-bottom: 14px; }
+  .brand-wrap { display: flex; align-items: center; gap: 12px; }
+  .brand-logo { width: 52px; height: 52px; object-fit: contain; background: #fff; border: 1.5px solid #D6D3D1; border-radius: 12px; padding: 4px; flex-shrink: 0; }
   .cms-pill { display: inline-block; background: #1F3A2B; color: #FEF5D4; font-size: 9px; font-weight: 800; letter-spacing: 0.1em; padding: 2px 9px; border-radius: 99px; margin-bottom: 4px; }
   .top h1 { margin: 0; font-size: 19px; color: #1F3A2B; }
   .top p { margin: 2px 0 0; font-size: 10.5px; color: #57534E; }
@@ -139,10 +144,13 @@ export function openPayslipPrintWindow(
 
   <div class="sheet">
     <div class="top">
-      <div>
-        <span class="cms-pill">CMS • CAFFE MANAGEMENT SYSTEM</span>
-        <h1>${esc(slip.tenantName)}</h1>
-        <p>${esc(slip.branchName || slip.tenantName)}${slip.branchAddress ? ` • ${esc(slip.branchAddress)}` : ""}</p>
+      <div class="brand-wrap">
+        ${logoAbs ? `<img src="${esc(logoAbs)}" alt="${esc(slip.tenantName)}" class="brand-logo" />` : ""}
+        <div>
+          <span class="cms-pill">CMS • CAFFE MANAGEMENT SYSTEM</span>
+          <h1>${esc(slip.tenantName)}</h1>
+          <p>${esc(slip.branchName || slip.tenantName)}${slip.branchAddress ? ` • ${esc(slip.branchAddress)}` : ""}</p>
+        </div>
       </div>
       <div class="doc-title">
         <h2>SLIP GAJI KARYAWAN</h2>

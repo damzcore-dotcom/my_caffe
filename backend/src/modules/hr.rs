@@ -155,6 +155,7 @@ pub struct AttendanceRosterItem {
 #[derive(Debug, Serialize)]
 pub struct AttendancePortalConfigResponse {
     pub tenant_name: String,
+    pub tenant_logo_url: String,
     pub settings: AttendanceSettings,
     pub today_date: String,
     pub roster: Vec<AttendanceRosterItem>,
@@ -189,6 +190,7 @@ pub struct EmployeePayslipView {
     pub approved_by: Option<String>,
     pub paid_at: Option<chrono::DateTime<Utc>>,
     pub tenant_name: String,
+    pub tenant_logo_url: String,
     pub branch_name: String,
     pub branch_address: String,
 }
@@ -198,6 +200,7 @@ pub struct EmployeePortalResponse {
     pub employee: Employee,
     pub branch_name: String,
     pub tenant_name: String,
+    pub tenant_logo_url: String,
     pub settings: AttendanceSettings,
     pub today_record: Option<AttendanceRecord>,
     pub recent_attendance: Vec<AttendanceRecord>,
@@ -265,6 +268,7 @@ pub async fn get_attendance_config(
 
     Ok(Json(AttendancePortalConfigResponse {
         tenant_name: tenant.name,
+        tenant_logo_url: tenant.logo_url,
         settings,
         today_date,
         roster,
@@ -381,6 +385,7 @@ pub async fn get_employee_my_portal(
                 approved_by: run.approved_by.clone(),
                 paid_at: run.paid_at,
                 tenant_name: tenant.name.clone(),
+                tenant_logo_url: tenant.logo_url.clone(),
                 branch_name: branch_name.clone(),
                 branch_address: branch_address.clone(),
             })
@@ -392,6 +397,7 @@ pub async fn get_employee_my_portal(
         employee: emp,
         branch_name,
         tenant_name: tenant.name,
+        tenant_logo_url: tenant.logo_url,
         settings,
         today_record,
         recent_attendance,
@@ -1217,6 +1223,7 @@ pub struct PayrollQuery {
 #[derive(Debug, Serialize)]
 pub struct PayrollOverviewResponse {
     pub tenant_name: String,
+    pub tenant_logo_url: String,
     pub runs: Vec<PayrollRun>,
     pub items: Vec<PayrollItem>,
 }
@@ -1253,12 +1260,11 @@ pub async fn get_admin_payroll(
         .tenant_id
         .ok_or_else(|| AppError::Forbidden("Tenant tidak ditemukan".into()))?;
     let store = state.store.read().await;
-    let tenant_name = store
-        .tenants
-        .iter()
-        .find(|t| t.id == tenant_id)
+    let tenant = store.tenants.iter().find(|t| t.id == tenant_id);
+    let tenant_name = tenant
         .map(|t| t.name.clone())
         .unwrap_or_else(|| "Kafe CMS".into());
+    let tenant_logo_url = tenant.map(|t| t.logo_url.clone()).unwrap_or_default();
 
     let mut runs: Vec<PayrollRun> = store
         .payroll_runs
@@ -1285,6 +1291,7 @@ pub async fn get_admin_payroll(
 
     Ok(Json(PayrollOverviewResponse {
         tenant_name,
+        tenant_logo_url,
         runs,
         items,
     }))
@@ -1471,15 +1478,15 @@ pub async fn generate_admin_payroll(
         created_at: Utc::now(),
     });
 
-    let tenant_name = store
-        .tenants
-        .iter()
-        .find(|t| t.id == tenant_id)
+    let tenant = store.tenants.iter().find(|t| t.id == tenant_id);
+    let tenant_name = tenant
         .map(|t| t.name.clone())
         .unwrap_or_else(|| "Kafe CMS".into());
+    let tenant_logo_url = tenant.map(|t| t.logo_url.clone()).unwrap_or_default();
 
     Ok(Json(PayrollOverviewResponse {
         tenant_name,
+        tenant_logo_url,
         runs: vec![run],
         items: generated_items,
     }))

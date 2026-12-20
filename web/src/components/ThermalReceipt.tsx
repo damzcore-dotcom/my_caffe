@@ -105,7 +105,7 @@ export function ThermalReceiptPaper({
           <img
             src={config.logo_url}
             alt={config.store_name}
-            className="mx-auto mb-1.5 h-10 w-10 rounded-full object-cover grayscale"
+            className="mx-auto mb-1.5 h-12 w-12 rounded-xl bg-white object-contain p-0.5 grayscale"
           />
         )}
         <p className={`${is80 ? "text-[15px]" : "text-[13px]"} font-bold tracking-wide`}>

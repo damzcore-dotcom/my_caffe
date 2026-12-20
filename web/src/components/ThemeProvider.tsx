@@ -2,13 +2,15 @@
 
 import { useEffect } from "react";
 import { apiFetch, BRANCH_KEMANG_ID, DEFAULT_CAFE_SLUG, getWsBase } from "@/lib/api";
+import { applyCafeBrand, getCachedBrand } from "@/lib/brand";
 import { applyCafeTheme, getCachedCafeTheme } from "@/lib/themes";
 import type { Tenant } from "@/lib/types";
 
 export function ThemeProvider() {
   useEffect(() => {
-    // 1. Apply cached theme immediately to avoid any flash
+    // 1. Apply cached theme & brand identity immediately to avoid any flash
     applyCafeTheme(getCachedCafeTheme());
+    applyCafeBrand(getCachedBrand());
 
     const syncTheme = async () => {
       try {
@@ -18,8 +20,15 @@ export function ThemeProvider() {
         if (res.tenant?.theme_id) {
           applyCafeTheme(res.tenant.theme_id);
         }
+        if (res.tenant) {
+          applyCafeBrand({
+            name: res.tenant.name,
+            tagline: res.tenant.tagline,
+            logo_url: res.tenant.logo_url || "",
+          });
+        }
       } catch {
-        // keep cached theme
+        // keep cached theme & brand
       }
     };
 

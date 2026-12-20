@@ -948,6 +948,7 @@ pub async fn bootstrap_first_owner(
             slug: "pendopo-coffee".into(),
             name: payload.cafe_name.trim().to_string(),
             tagline: "Specialty Coffee & Space".into(),
+            logo_url: "".into(),
             primary_color: "#5D9668".into(),
             accent_color: "#EE6C4D".into(),
             subdomain: "kafe".into(),

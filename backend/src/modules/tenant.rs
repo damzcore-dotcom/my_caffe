@@ -37,6 +37,9 @@ pub struct UpdateNetworkSecurityRequest {
 
 #[derive(Debug, Deserialize)]
 pub struct UpdateAppearanceRequest {
+    pub name: Option<String>,
+    pub tagline: Option<String>,
+    pub logo_url: Option<String>,
     pub theme_id: Option<String>,
     pub display_slide_seconds: Option<u16>,
     pub display_items_per_page: Option<u8>,
@@ -488,6 +491,51 @@ pub async fn update_appearance_settings(
         .iter()
         .position(|t| t.id == tenant_id)
         .ok_or_else(|| AppError::NotFound("Tenant tidak ditemukan".into()))?;
+
+    if let Some(ref cafe_name) = payload.name {
+        let trimmed = cafe_name.trim();
+        if !trimmed.is_empty() {
+            store.tenants[idx].name = trimmed.to_string();
+            if let Some(lc) = store
+                .landing_configs
+                .iter_mut()
+                .find(|c| c.tenant_id == tenant_id)
+            {
+                lc.brand_name = trimmed.to_string();
+            }
+            if let Some(rc) = store
+                .receipt_configs
+                .iter_mut()
+                .find(|c| c.tenant_id == tenant_id)
+            {
+                rc.store_name = trimmed.to_uppercase();
+            }
+        }
+    }
+
+    if let Some(ref tagline) = payload.tagline {
+        store.tenants[idx].tagline = tagline.trim().to_string();
+    }
+
+    if let Some(ref logo) = payload.logo_url {
+        let clean_logo = logo.trim().to_string();
+        store.tenants[idx].logo_url = clean_logo.clone();
+        if let Some(lc) = store
+            .landing_configs
+            .iter_mut()
+            .find(|c| c.tenant_id == tenant_id)
+        {
+            lc.logo_url = clean_logo.clone();
+        }
+        if let Some(rc) = store
+            .receipt_configs
+            .iter_mut()
+            .find(|c| c.tenant_id == tenant_id)
+        {
+            rc.logo_url = clean_logo.clone();
+            rc.show_logo = !clean_logo.is_empty();
+        }
+    }
 
     if let Some(ref tid) = payload.theme_id {
         let norm = tid.trim().to_lowercase();

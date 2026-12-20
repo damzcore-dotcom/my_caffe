@@ -273,6 +273,8 @@ pub struct Tenant {
     pub slug: String,
     pub name: String,
     pub tagline: String,
+    #[serde(default)]
+    pub logo_url: String,
     pub primary_color: String,
     pub accent_color: String,
     pub subdomain: String,

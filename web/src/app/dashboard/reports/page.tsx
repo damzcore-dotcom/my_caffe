@@ -25,6 +25,7 @@ import {
   X,
 } from "lucide-react";
 import { authFetch, formatRp } from "@/lib/api";
+import { resolveAbsoluteLogoUrl } from "@/lib/brand";
 import type { Branch, BranchPerformance } from "@/lib/types";
 import { StaffGuard } from "@/components/StaffGuard";
 import { DashboardShell } from "@/components/DashboardShell";
@@ -148,6 +149,7 @@ interface ReportLowStockRow {
 interface FinancialReportResponse {
   generated_at: string;
   tenant_name: string;
+  tenant_logo_url?: string;
   branch_label: string;
   period_code: string;
   period_label: string;
@@ -410,6 +412,7 @@ function openExecutivePdfPrintWindow(
     dateStyle: "full",
     timeStyle: "short",
   });
+  const logoAbs = resolveAbsoluteLogoUrl(report.tenant_logo_url);
 
   const html = `<!DOCTYPE html>
 <html lang="id">
@@ -421,6 +424,8 @@ function openExecutivePdfPrintWindow(
   * { box-sizing: border-box; }
   body { font-family: "Segoe UI", system-ui, -apple-system, sans-serif; color: #1C1917; margin: 0; padding: 0; background: #fff; font-size: 10.5px; line-height: 1.45; }
   .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 3px solid #1F3A2B; padding-bottom: 12px; margin-bottom: 16px; }
+  .brand-wrap { display: flex; align-items: center; gap: 12px; }
+  .brand-logo { width: 56px; height: 56px; object-fit: contain; background: #fff; border: 1.5px solid #D6D3D1; border-radius: 12px; padding: 4px; flex-shrink: 0; }
   .cms-tag { display: inline-block; background: #1F3A2B; color: #FEF5D4; font-size: 9px; font-weight: 800; letter-spacing: 0.1em; padding: 2px 8px; border-radius: 99px; margin-bottom: 4px; }
   .brand h1 { margin: 0; font-size: 20px; color: #1F3A2B; letter-spacing: -0.02em; }
   .brand p { margin: 2px 0 0; color: #57534E; font-size: 10.5px; }
@@ -457,10 +462,13 @@ function openExecutivePdfPrintWindow(
   </div>
 
   <div class="header">
-    <div class="brand">
-      <span class="cms-tag">CMS • CAFFE MANAGEMENT SYSTEM</span>
-      <h1>${escapeHtml(report.tenant_name)}</h1>
-      <p>Laporan Keuangan &amp; Laba Rugi (P&amp;L) Resmi • ${escapeHtml(report.branch_label)} • 100% Transaksi Nyata</p>
+    <div class="brand-wrap">
+      ${logoAbs ? `<img src="${escapeHtml(logoAbs)}" alt="${escapeHtml(report.tenant_name)}" class="brand-logo" />` : ""}
+      <div class="brand">
+        <span class="cms-tag">CMS • CAFFE MANAGEMENT SYSTEM</span>
+        <h1>${escapeHtml(report.tenant_name)}</h1>
+        <p>Laporan Keuangan &amp; Laba Rugi (P&amp;L) Resmi • ${escapeHtml(report.branch_label)} • 100% Transaksi Nyata</p>
+      </div>
     </div>
     <div class="meta">
       <div><strong>Periode:</strong> ${escapeHtml(report.period_label)}</div>

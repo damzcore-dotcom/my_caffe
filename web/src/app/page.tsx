@@ -35,6 +35,8 @@ import {
   DEFAULT_CAFE_SLUG,
   formatRp,
 } from "@/lib/api";
+import { useCafeBrand } from "@/lib/brand";
+import { CafeBrandLogo } from "@/components/CafeBrandLogo";
 import type {
   Branch,
   CafeEvent,
@@ -150,6 +152,7 @@ function shortBranchLabel(branchName: string, brandName: string): string {
 }
 
 export default function PublicLandingPage() {
+  const brand = useCafeBrand();
   const [landing, setLanding] = useState<LandingPageConfig>(FALLBACK_LANDING);
   const [events, setEvents] = useState<CafeEvent[]>([]);
   const [facilities, setFacilities] = useState<CafeFacility[]>([]);
@@ -278,20 +281,16 @@ export default function PublicLandingPage() {
         >
           {/* Left: Brand */}
           <Link href="/" className="group flex min-w-0 shrink-0 items-center gap-2.5">
-            {landing.logo_url ? (
-              <img
-                src={landing.logo_url}
-                alt={landing.brand_name}
-                className="h-9 w-9 shrink-0 rounded-full border-2 border-[#B8DABF] object-cover shadow-2xs transition group-hover:scale-105 lg:h-10 lg:w-10"
-              />
-            ) : (
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-2 border-[#B8DABF] bg-gradient-to-br from-[#E5F3E7] to-[#D1EAD5] text-[#477A52] shadow-2xs transition group-hover:scale-105 lg:h-10 lg:w-10">
-                <Coffee className="h-4 w-4 lg:h-5 lg:w-5" />
-              </div>
-            )}
+            <CafeBrandLogo
+              logoUrl={landing.logo_url || brand.logo_url}
+              cafeName={landing.brand_name || brand.name}
+              size="md"
+              shape="circle"
+              className="border-2 border-[#B8DABF] transition group-hover:scale-105"
+            />
             <div className="min-w-0">
               <p className="font-display truncate whitespace-nowrap text-base font-extrabold leading-tight tracking-tight text-[#1F3A2B] lg:text-lg">
-                {landing.brand_name}
+                {landing.brand_name || brand.name}
               </p>
               <p className="hidden truncate whitespace-nowrap text-[11px] font-semibold text-[#5D9668] sm:block">
                 {landing.brand_subtitle}

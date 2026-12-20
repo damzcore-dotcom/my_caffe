@@ -32,6 +32,8 @@ import type {
   Tenant,
 } from "@/lib/types";
 import { StaffGuard } from "@/components/StaffGuard";
+import { CafeBrandLogo } from "@/components/CafeBrandLogo";
+import { useCafeBrand } from "@/lib/brand";
 
 interface DisplayBoardPageSlide {
   category: string;
@@ -52,6 +54,7 @@ export default function CustomerMenuDisplayBoardPage() {
 }
 
 function DisplayBoardContent({ onLogout }: { onLogout: () => void }) {
+  const brand = useCafeBrand();
   const [branch, setBranch] = useState<Branch | null>(null);
   const [promoText, setPromoText] = useState<string>(
     "PROMO PENDOPO COFFEE PURWAKARTA: Kode BOTANI15 Diskon 15% QR Order & PENDOPO20K Happy Hour Sore!"
@@ -293,13 +296,16 @@ function DisplayBoardContent({ onLogout }: { onLogout: () => void }) {
       <header className="shrink-0 border-b border-white/10 bg-[#1F3A2B] px-5 py-2.5 shadow-md">
         <div className="mx-auto flex max-w-[1840px] items-center justify-between gap-3">
           <div className="flex items-center gap-3.5">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#5D9668] text-white shadow-md ring-2 ring-[#FEF5D4]/30">
-              <Coffee className="h-5 w-5" />
-            </div>
+            <CafeBrandLogo
+              logoUrl={brand.logo_url}
+              cafeName={brand.name || brandName}
+              size="md"
+              variant="matcha"
+            />
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="font-display text-xl font-extrabold tracking-tight text-white sm:text-2xl">
-                  {brandName}
+                  {brand.name || brandName}
                 </h1>
                 <span className="inline-flex items-center gap-1 rounded-full bg-[#FEF5D4] px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#1F3A2B]">
                   <Sparkles className="h-3 w-3 text-[#D97706]" />

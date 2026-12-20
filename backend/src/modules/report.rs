@@ -485,6 +485,7 @@ pub struct ReportLowStockRow {
 pub struct FinancialReportResponse {
     pub generated_at: chrono::DateTime<Utc>,
     pub tenant_name: String,
+    pub tenant_logo_url: String,
     pub branch_label: String,
     pub period_code: String,
     pub period_label: String,
@@ -1113,6 +1114,7 @@ pub async fn get_admin_reports(
     Ok(Json(FinancialReportResponse {
         generated_at: now,
         tenant_name: tenant.name,
+        tenant_logo_url: tenant.logo_url,
         branch_label,
         period_code,
         period_label,

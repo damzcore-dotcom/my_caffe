@@ -2,8 +2,10 @@
 
 import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Coffee, KeyRound, Lock, Mail, ShieldCheck } from "lucide-react";
+import { KeyRound, Lock, Mail, ShieldCheck } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { useCafeBrand } from "@/lib/brand";
+import { CafeBrandLogo } from "@/components/CafeBrandLogo";
 import {
   canRoleAccessPath,
   getDefaultRouteForRole,
@@ -13,6 +15,7 @@ import {
 
 function StaffLoginForm() {
   const router = useRouter();
+  const brand = useCafeBrand();
   const searchParams = useSearchParams();
   const nextPath = searchParams.get("next");
 
@@ -57,15 +60,18 @@ function StaffLoginForm() {
     <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-[#E5F3E7] via-[#FDFCF6] to-[#FEF5D4] p-4">
       <div className="w-full max-w-md rounded-3xl border-2 border-[#B8DABF] bg-white p-7 text-[#1F3A2B] shadow-xl">
         <div className="flex items-center gap-3">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#5D9668] text-white shadow-xs">
-            <Coffee className="h-6 w-6" />
-          </div>
-          <div>
+          <CafeBrandLogo
+            logoUrl={brand.logo_url}
+            cafeName={brand.name}
+            size="lg"
+            variant="matcha"
+          />
+          <div className="min-w-0">
             <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#5D9668]">
-              Portal Internal Staf &amp; Admin
+              CMS • Portal Internal Staf &amp; Admin
             </p>
-            <h1 className="font-display text-2xl font-extrabold text-[#1F3A2B]">
-              Pendopo Coffee
+            <h1 className="font-display truncate text-2xl font-extrabold text-[#1F3A2B]">
+              {brand.name}
             </h1>
           </div>
         </div>

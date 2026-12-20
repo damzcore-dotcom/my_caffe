@@ -29,10 +29,12 @@ import {
 } from "lucide-react";
 import { authFetch, formatRp, getApiBase } from "@/lib/api";
 import { getStoredSession } from "@/lib/auth";
+import { applyCafeBrand } from "@/lib/brand";
 import { applyCafeTheme, CAFE_THEMES, type CafeThemeId } from "@/lib/themes";
 import type { Branch, DisplayVideoItem, Promo, Tenant } from "@/lib/types";
 import { StaffGuard } from "@/components/StaffGuard";
 import { DashboardShell } from "@/components/DashboardShell";
+import { CafeBrandLogo } from "@/components/CafeBrandLogo";
 
 interface PaymentGatewaySettings {
   provider: string;
@@ -86,6 +88,10 @@ function AdminSettingsContent({
   const [savingSecurity, setSavingSecurity] = useState(false);
   const [savingNetSec, setSavingNetSec] = useState(false);
   const [savingAppearance, setSavingAppearance] = useState(false);
+  const [cafeName, setCafeName] = useState("Pendopo Coffee");
+  const [cafeTagline, setCafeTagline] = useState("");
+  const [cafeLogoUrl, setCafeLogoUrl] = useState("");
+  const [uploadingLogo, setUploadingLogo] = useState(false);
   const [selectedTheme, setSelectedTheme] = useState<CafeThemeId>("vibrant_matcha");
   const [displaySeconds, setDisplaySeconds] = useState<number>(6);
   const [displayPerPage, setDisplayPerPage] = useState<4 | 6>(6);
@@ -152,6 +158,9 @@ function AdminSettingsContent({
         authFetch<Promo[]>("/admin/promos"),
       ]);
       setTenant(setRes.tenant);
+      setCafeName(setRes.tenant.name || "Pendopo Coffee");
+      setCafeTagline(setRes.tenant.tagline || "");
+      setCafeLogoUrl(setRes.tenant.logo_url || "");
       setMultiBranchEnabled(setRes.tenant.multi_branch_enabled ?? true);
       if (setRes.tenant.theme_id) {
         setSelectedTheme(setRes.tenant.theme_id as CafeThemeId);
@@ -518,6 +527,39 @@ function AdminSettingsContent({
     });
   }
 
+  async function handleUploadCafeLogo(file: File) {
+    if (file.size > 8 * 1024 * 1024) {
+      setNotice({ type: "err", text: "Ukuran file logo maksimal 8 MB (PNG/JPG/WebP)." });
+      return;
+    }
+    setUploadingLogo(true);
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(new Error("Gagal membaca file logo"));
+        reader.readAsDataURL(file);
+      });
+      const res = await authFetch<{ url: string }>("/admin/upload-image", {
+        method: "POST",
+        body: JSON.stringify({ filename: file.name, data_base64: dataUrl }),
+      });
+      setCafeLogoUrl(res.url);
+      applyCafeBrand({ name: cafeName, tagline: cafeTagline, logo_url: res.url });
+      setNotice({
+        type: "ok",
+        text: "Logo kafe berhasil diunggah! Klik tombol 'Simpan Identitas, Tema & Display' agar tersimpan permanen di seluruh CMS & laporan.",
+      });
+    } catch (err) {
+      setNotice({
+        type: "err",
+        text: err instanceof Error ? err.message : "Gagal mengunggah logo kafe",
+      });
+    } finally {
+      setUploadingLogo(false);
+    }
+  }
+
   async function saveAppearanceSettings(e: React.FormEvent) {
     e.preventDefault();
     setSavingAppearance(true);
@@ -525,6 +567,9 @@ function AdminSettingsContent({
       const updated = await authFetch<Tenant>("/admin/settings/appearance", {
         method: "PATCH",
         body: JSON.stringify({
+          name: cafeName.trim(),
+          tagline: cafeTagline.trim(),
+          logo_url: cafeLogoUrl.trim(),
           theme_id: selectedTheme,
           display_slide_seconds: Number(displaySeconds) || 6,
           display_items_per_page: displayPerPage,
@@ -534,6 +579,11 @@ function AdminSettingsContent({
         }),
       });
       setTenant(updated);
+      applyCafeBrand({
+        name: updated.name,
+        tagline: updated.tagline,
+        logo_url: updated.logo_url || "",
+      });
       const applied = applyCafeTheme(updated.theme_id);
       if (typeof window !== "undefined") {
         window.dispatchEvent(new CustomEvent("mycaffe:theme-changed", { detail: applied }));
@@ -543,9 +593,9 @@ function AdminSettingsContent({
       setSavedSection("appearance");
       setNotice({
         type: "ok",
-        text: `🎨 Tema "${themeName}" & Display TV (${updated.display_slide_seconds} dtk • ${
-          updated.display_videos?.length || 0
-        } video produk) tersimpan & langsung tayang real-time!`,
+        text: `✨ Identitas "${updated.name}"${
+          updated.logo_url ? " + Logo Kafe" : ""
+        }, Tema "${themeName}" & Display TV tersimpan & langsung aktif di seluruh CMS & Laporan PDF!`,
       });
     } catch (err) {
       setNotice({
@@ -612,10 +662,10 @@ function AdminSettingsContent({
             </div>
             <div>
               <h2 className="font-display text-lg font-extrabold">
-                Tema Tampilan Sistem (5 Pilihan) &amp; Pengaturan Display TV
+                Identitas Logo Kafe, Tema Sistem (5 Pilihan) &amp; Display TV
               </h2>
               <p className="text-xs text-[#5C7265]">
-                Pilih tema visual kafe Anda — langsung berlaku di Website, Booking, QR Meja, Kasir POS, Dapur KDS, Display TV &amp; Admin!
+                Atur Nama, Logo presisi, dan Tema kafe — otomatis tampil seragam di Website, Sidebar CMS, POS, KDS, Display TV, Portal Absen, Struk, Slip Gaji &amp; Laporan PDF!
               </p>
             </div>
           </div>
@@ -627,6 +677,119 @@ function AdminSettingsContent({
             <Monitor className="h-3.5 w-3.5 text-[#477A52]" />
             Buka Layar Display TV
           </Link>
+        </div>
+
+        {/* Cafe Name, Tagline & Precision Logo Uploader */}
+        <div className="mt-4 grid gap-4 rounded-2xl border-2 border-[#DCE7DD] bg-[#FDFCF6] p-4 lg:grid-cols-12">
+          <div className="space-y-3 text-xs lg:col-span-7">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block font-bold">
+                Nama Kafe Resmi
+                <input
+                  type="text"
+                  required
+                  value={cafeName}
+                  onChange={(e) => setCafeName(e.target.value)}
+                  placeholder="Contoh: Pendopo Coffee"
+                  className="mt-1 w-full rounded-xl border border-[#DCE7DD] bg-white px-3 py-2 font-extrabold text-[#1F3A2B]"
+                />
+              </label>
+              <label className="block font-bold">
+                Tagline / Subtitle Kafe
+                <input
+                  type="text"
+                  value={cafeTagline}
+                  onChange={(e) => setCafeTagline(e.target.value)}
+                  placeholder="#TimelessCoffee • Purwakarta"
+                  className="mt-1 w-full rounded-xl border border-[#DCE7DD] bg-white px-3 py-2 font-semibold text-[#1F3A2B]"
+                />
+              </label>
+            </div>
+
+            <div>
+              <label className="block font-bold">
+                Logo Kafe (Rekomendasi PNG Transparan / Rasio 1:1)
+                <input
+                  type="text"
+                  value={cafeLogoUrl}
+                  onChange={(e) => setCafeLogoUrl(e.target.value)}
+                  placeholder="https://... atau klik Upload Logo di bawah"
+                  className="mt-1 w-full rounded-xl border border-[#DCE7DD] bg-white px-3 py-2 font-mono text-[11px]"
+                />
+              </label>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#5D9668] px-3.5 py-2 text-[11px] font-extrabold text-white shadow-2xs transition hover:bg-[#477A52]">
+                  <Upload className="h-3.5 w-3.5" />
+                  {uploadingLogo ? "Mengunggah Logo..." : "Upload File Logo (PNG/JPG/WebP)"}
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    disabled={uploadingLogo}
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) handleUploadCafeLogo(f);
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
+                {cafeLogoUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setCafeLogoUrl("")}
+                    className="inline-flex items-center gap-1 rounded-xl border border-[#F3BFC2] bg-[#FCE4E4] px-3 py-2 text-[11px] font-extrabold text-[#DC2626] hover:bg-[#DC2626] hover:text-white"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Hapus Logo
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* 3-Surface Live Precision Preview */}
+          <div className="space-y-2.5 lg:col-span-5">
+            <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#477A52]">
+              Preview Presisi Logo di Seluruh CMS &amp; Laporan
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="flex items-center gap-2.5 rounded-xl border border-[#DCE7DD] bg-white p-2.5">
+                <CafeBrandLogo logoUrl={cafeLogoUrl} cafeName={cafeName} size="md" />
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-extrabold text-[#1F3A2B]">
+                    {cafeName || "Nama Kafe"}
+                  </p>
+                  <p className="truncate text-[9px] font-semibold text-[#5C7265]">
+                    Website &amp; Sidebar
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2.5 rounded-xl border border-[#2F5740] bg-[#1F3A2B] p-2.5 text-white">
+                <CafeBrandLogo logoUrl={cafeLogoUrl} cafeName={cafeName} size="md" />
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-extrabold text-white">
+                    {cafeName || "Nama Kafe"}
+                  </p>
+                  <p className="truncate text-[9px] font-semibold text-[#B8DABF]">
+                    KDS &amp; Display TV
+                  </p>
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center justify-between gap-2.5 rounded-xl border border-[#DCE7DD] bg-white px-3 py-2">
+              <div className="flex items-center gap-2.5">
+                <CafeBrandLogo logoUrl={cafeLogoUrl} cafeName={cafeName} size="sm" />
+                <div>
+                  <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#1F3A2B]">
+                    Kop Laporan Keuangan &amp; Slip Gaji PDF
+                  </p>
+                  <p className="text-[9px] text-[#5C7265]">
+                    Proporsi terkunci (object-contain) — tidak pernah gepeng atau terpotong
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
 
         {/* 5 Visual Theme Cards */}

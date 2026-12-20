@@ -29,6 +29,8 @@ import {
   X,
 } from "lucide-react";
 import { getRoleLabel, type StoredSession } from "@/lib/auth";
+import { useCafeBrand } from "@/lib/brand";
+import { CafeBrandLogo } from "@/components/CafeBrandLogo";
 
 interface DashboardShellProps {
   session: StoredSession;
@@ -91,6 +93,7 @@ export function DashboardShell({
   children,
 }: DashboardShellProps) {
   const pathname = usePathname();
+  const brand = useCafeBrand();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const isActive = (href: string) =>
@@ -104,12 +107,15 @@ export function DashboardShell({
         <div className="relative overflow-hidden border-b border-[#477A52]/20 bg-gradient-to-br from-[#477A52] via-[#5D9668] to-[#52895D] px-5 py-4 text-white shadow-sm">
           <div className="pointer-events-none absolute -right-6 -top-6 h-20 w-20 rounded-full bg-white/10 blur-xl" />
           <div className="relative flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-white text-[#477A52] shadow-sm">
-              <Coffee className="h-5 w-5" />
-            </div>
+            <CafeBrandLogo
+              logoUrl={brand.logo_url}
+              cafeName={brand.name}
+              size="md"
+              variant="light"
+            />
             <div className="min-w-0">
               <p className="font-display truncate text-base font-extrabold leading-tight tracking-tight">
-                Pendopo Coffee
+                {brand.name}
               </p>
               <p className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#E5F3E7]">
                 <Sparkles className="h-3 w-3 text-[#FEF5D4]" />
@@ -197,12 +203,15 @@ export function DashboardShell({
           <aside className="relative z-10 flex h-full w-72 max-w-[85vw] flex-col bg-[#E8F5EA] shadow-2xl">
             <div className="flex items-center justify-between bg-gradient-to-r from-[#477A52] to-[#5D9668] px-4 py-4 text-white">
               <div className="flex items-center gap-2.5">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white text-[#477A52]">
-                  <Coffee className="h-5 w-5" />
-                </div>
-                <div>
-                  <p className="font-display text-sm font-extrabold">Pendopo Coffee</p>
-                  <p className="text-[11px] text-[#E5F3E7]">{session.user.full_name}</p>
+                <CafeBrandLogo
+                  logoUrl={brand.logo_url}
+                  cafeName={brand.name}
+                  size="sm"
+                  variant="light"
+                />
+                <div className="min-w-0">
+                  <p className="font-display truncate text-sm font-extrabold">{brand.name}</p>
+                  <p className="truncate text-[11px] text-[#E5F3E7]">{session.user.full_name}</p>
                 </div>
               </div>
               <button

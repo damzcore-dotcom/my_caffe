@@ -67,6 +67,8 @@ import {
   type ThermalReceiptData,
 } from "@/components/ThermalReceipt";
 import { FloorPlanCanvas } from "@/components/FloorPlanCanvas";
+import { CafeBrandLogo } from "@/components/CafeBrandLogo";
+import { useCafeBrand } from "@/lib/brand";
 
 interface PosCartItem {
   menu: PublicMenuItem;
@@ -106,6 +108,7 @@ function CashierPosContent({
   canOpenDashboard: boolean;
   onLogout: () => void;
 }) {
+  const brand = useCafeBrand();
   const [menuItems, setMenuItems] = useState<PublicMenuItem[]>([]);
   const [branchInfo, setBranchInfo] = useState<Branch | null>(null);
   const [categories, setCategories] = useState<string[]>(["Semua"]);
@@ -762,12 +765,15 @@ function CashierPosContent({
       <header className="shrink-0 bg-[#5D9668] px-3 py-2 text-white shadow-sm sm:px-4 sm:py-2.5">
         <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-2 sm:gap-3">
           <div className="flex min-w-0 items-center gap-2.5">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-[#477A52] shadow-xs sm:h-10 sm:w-10">
-              <Coffee className="h-5 w-5" />
-            </div>
+            <CafeBrandLogo
+              logoUrl={brand.logo_url}
+              cafeName={brand.name}
+              size="sm"
+              variant="light"
+            />
             <div className="min-w-0">
               <p className="font-display truncate text-sm font-extrabold leading-tight sm:text-base">
-                POS Kasir — Pendopo Coffee
+                POS Kasir — {brand.name}
               </p>
               <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-[#E5F3E7] sm:text-[11px]">
                 <span className="inline-flex items-center gap-1">

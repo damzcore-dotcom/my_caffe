@@ -170,6 +170,7 @@ function AdminEmployeesContent({
   const [selectedMonth, setSelectedMonth] = useState<string>(currentYm);
 
   const [tenantName, setTenantName] = useState("Pendopo Coffee");
+  const [tenantLogoUrl, setTenantLogoUrl] = useState("");
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
   const [runs, setRuns] = useState<PayrollRun[]>([]);
@@ -230,14 +231,18 @@ function AdminEmployeesContent({
       const [empRes, attRes, payRes, setRes] = await Promise.all([
         authFetch<Employee[]>("/admin/employees"),
         authFetch<AttendanceRecord[]>(`/admin/attendance?month=${selectedMonth}`),
-        authFetch<{ tenant_name: string; runs: PayrollRun[]; items: PayrollItem[] }>(
-          `/admin/payroll?month=${selectedMonth}`
-        ),
+        authFetch<{
+          tenant_name: string;
+          tenant_logo_url?: string;
+          runs: PayrollRun[];
+          items: PayrollItem[];
+        }>(`/admin/payroll?month=${selectedMonth}`),
         authFetch<AttendanceSettings>("/admin/attendance/settings"),
       ]);
       setEmployees(empRes);
       setAttendance(attRes);
       setTenantName(payRes.tenant_name || "Pendopo Coffee");
+      setTenantLogoUrl(payRes.tenant_logo_url || "");
       setRuns(payRes.runs);
       setPayrollItems(payRes.items);
       setAttSettings(setRes);
@@ -468,6 +473,7 @@ function AdminEmployeesContent({
   function toPayslipData(item: PayrollItem, run?: PayrollRun): PayslipPrintData {
     return {
       tenantName,
+      tenantLogoUrl,
       periodLabel: run?.period_label || `Periode ${item.period_month}`,
       periodMonth: item.period_month,
       runStatus: run?.status || "draft",

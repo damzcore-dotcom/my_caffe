@@ -19,6 +19,7 @@ export interface Tenant {
   slug: string;
   name: string;
   tagline: string;
+  logo_url?: string;
   primary_color: string;
   accent_color: string;
   subdomain: string;

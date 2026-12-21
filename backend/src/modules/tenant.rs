@@ -75,6 +75,8 @@ pub struct UpdateBranchSettingsRequest {
     pub service_borne_by: Option<String>,
     pub late_policy_minutes: Option<i32>,
     pub dp_refund_policy: Option<String>,
+    pub booking_fee_amount: Option<i64>,
+    pub booking_fee_mode: Option<String>,
     pub is_open: Option<bool>,
 }
 
@@ -327,6 +329,15 @@ pub async fn update_branch_settings(
     }
     if let Some(v) = payload.dp_refund_policy {
         store.branches[idx].dp_refund_policy = v.trim().to_string();
+    }
+    if let Some(v) = payload.booking_fee_amount {
+        store.branches[idx].booking_fee_amount = v.clamp(0, 10_000_000);
+    }
+    if let Some(ref v) = payload.booking_fee_mode {
+        let norm = v.trim().to_lowercase();
+        if norm == "deposit" || norm == "table_fee" {
+            store.branches[idx].booking_fee_mode = norm;
+        }
     }
     if let Some(v) = payload.is_open {
         store.branches[idx].is_open = v;

@@ -9,7 +9,10 @@ import {
   BookOpen,
   ClipboardCheck,
   Edit3,
+  LayoutGrid,
   Plus,
+  Search,
+  Table2,
   X,
 } from "lucide-react";
 import { authFetch, BRANCH_KEMANG_ID, formatRp, formatTimeWib } from "@/lib/api";
@@ -59,6 +62,9 @@ function AdminInventoryContent({
   const [totalInventoryValue, setTotalInventoryValue] = useState(0);
   const [movements, setMovements] = useState<StockMovement[]>([]);
   const [movementFilter, setMovementFilter] = useState<string>("all");
+  const [viewMode, setViewMode] = useState<"table" | "cards">("table");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [stockFilter, setStockFilter] = useState<"all" | "critical" | "safe">("all");
   const [notice, setNotice] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
 
@@ -106,6 +112,26 @@ function AdminInventoryContent({
     }
     return map;
   }, [usageSummaries]);
+
+  const filteredIngredients = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return ingredients.filter((ing) => {
+      const low = ing.current_stock <= ing.min_threshold;
+      if (stockFilter === "critical" && !low) return false;
+      if (stockFilter === "safe" && low) return false;
+      if (q && !ing.name.toLowerCase().includes(q) && !ing.unit.toLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
+    });
+  }, [ingredients, searchQuery, stockFilter]);
+
+  const filteredStockValue = useMemo(() => {
+    return filteredIngredients.reduce((acc, ing) => {
+      const u = usageMap.get(ing.id);
+      return acc + (u ? u.stock_value_idr : Math.round(ing.current_stock * ing.unit_cost));
+    }, 0);
+  }, [filteredIngredients, usageMap]);
 
   const filteredMovements = useMemo(() => {
     if (movementFilter === "all") return movements;
@@ -271,10 +297,259 @@ function AdminInventoryContent({
         </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-12">
-        {/* Ingredient Cards */}
-        <section className="space-y-3 lg:col-span-7">
-          {ingredients.map((ing) => {
+      {/* Search, Filter & View Mode Toolbar */}
+      <div className="mb-5 flex flex-col gap-3 rounded-2xl border border-[#DCE7DD] bg-white p-3.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+        <div className="flex flex-1 flex-wrap items-center gap-2">
+          <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#5C7265]" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Cari nama bahan atau satuan..."
+              className="w-full rounded-lg border border-[#DCE7DD] bg-[#FDFCF6] py-2 pl-8 pr-3 text-xs text-[#1F3A2B] focus:border-[#5D9668] focus:outline-none"
+            />
+          </div>
+
+          <div className="inline-flex rounded-lg border border-[#DCE7DD] bg-[#FDFCF6] p-0.5 text-xs font-semibold">
+            {[
+              { id: "all", label: `Semua (${ingredients.length})` },
+              {
+                id: "critical",
+                label: `Kritis (${ingredients.filter((i) => i.current_stock <= i.min_threshold).length})`,
+              },
+              {
+                id: "safe",
+                label: `Aman (${ingredients.filter((i) => i.current_stock > i.min_threshold).length})`,
+              },
+            ].map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setStockFilter(f.id as "all" | "critical" | "safe")}
+                className={`rounded-md px-2.5 py-1.5 transition-colors ${
+                  stockFilter === f.id
+                    ? "bg-[#5D9668] text-white"
+                    : "text-[#5C7265] hover:text-[#1F3A2B]"
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="hidden items-center gap-1 rounded-lg border border-[#DCE7DD] bg-[#FDFCF6] p-0.5 text-xs font-semibold md:inline-flex">
+          <button
+            type="button"
+            onClick={() => setViewMode("table")}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 transition-colors ${
+              viewMode === "table"
+                ? "bg-[#5D9668] text-white"
+                : "text-[#5C7265] hover:text-[#1F3A2B]"
+            }`}
+          >
+            <Table2 className="h-3.5 w-3.5" />
+            Tabel
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode("cards")}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 transition-colors ${
+              viewMode === "cards"
+                ? "bg-[#5D9668] text-white"
+                : "text-[#5C7265] hover:text-[#1F3A2B]"
+            }`}
+          >
+            <LayoutGrid className="h-3.5 w-3.5" />
+            Kartu
+          </button>
+        </div>
+      </div>
+
+      <div className={viewMode === "table" ? "space-y-6" : "grid gap-6 lg:grid-cols-12"}>
+        {/* INGREDIENT LIST: Executive Table (Desktop when viewMode==='table') + Cards (Mobile or viewMode==='cards') */}
+        <section className={viewMode === "table" ? "space-y-3" : "space-y-3 lg:col-span-7"}>
+          {/* Desktop Full-Width Table View */}
+          {viewMode === "table" && (
+            <div className="hidden overflow-hidden rounded-2xl border border-[#DCE7DD] bg-white md:block">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-[#DCE7DD] bg-[#FDFCF6] text-[11px] font-semibold text-[#5C7265]">
+                      <th className="px-4 py-3 font-semibold">Bahan Baku</th>
+                      <th className="px-4 py-3 font-semibold">Status</th>
+                      <th className="px-4 py-3 text-right font-semibold">Sisa / Batas Min</th>
+                      <th className="px-4 py-3 text-right font-semibold">Terpakai Hari Ini</th>
+                      <th className="px-4 py-3 text-right font-semibold">Harga Modal</th>
+                      <th className="px-4 py-3 text-right font-semibold">Nilai Stok</th>
+                      <th className="px-4 py-3 text-right font-semibold">Aksi Cepat</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#DCE7DD]/70">
+                    {filteredIngredients.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="px-4 py-10 text-center text-xs text-[#5C7265]">
+                          Tidak ada bahan baku yang cocok dengan pencarian atau filter.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredIngredients.map((ing) => {
+                        const low = ing.current_stock <= ing.min_threshold;
+                        const usage = usageMap.get(ing.id);
+                        const stockVal = usage
+                          ? usage.stock_value_idr
+                          : Math.round(ing.current_stock * ing.unit_cost);
+                        const ratioPct =
+                          ing.min_threshold > 0
+                            ? Math.min(100, Math.round((ing.current_stock / (ing.min_threshold * 2)) * 100))
+                            : 100;
+                        return (
+                          <tr
+                            key={ing.id}
+                            className={`transition-colors hover:bg-[#FDFCF6] ${
+                              low ? "bg-[#FCE4E4]/25" : ""
+                            }`}
+                          >
+                            <td className="px-4 py-3">
+                              <p className="font-semibold text-[#1F3A2B]">{ing.name}</p>
+                              <p className="mt-0.5 text-[11px] text-[#5C7265]">
+                                {usage && usage.linked_menu_count > 0 ? (
+                                  <span title={usage.linked_menu_names.join(", ")}>
+                                    Dipakai {usage.linked_menu_count} menu resep
+                                  </span>
+                                ) : (
+                                  "Belum terhubung ke resep"
+                                )}
+                              </p>
+                            </td>
+                            <td className="px-4 py-3">
+                              <span
+                                className={`inline-flex items-center gap-1.5 font-semibold ${
+                                  low ? "text-[#DC2626]" : "text-[#477A52]"
+                                }`}
+                              >
+                                <span
+                                  className={`h-2 w-2 rounded-full ${
+                                    low ? "bg-rose-500" : "bg-emerald-500"
+                                  }`}
+                                />
+                                {low ? "Kritis" : "Aman"}
+                              </span>
+                            </td>
+                            <td className="tabular-nums px-4 py-3 text-right">
+                              <p className={`font-bold ${low ? "text-[#DC2626]" : "text-[#1F3A2B]"}`}>
+                                {ing.current_stock.toFixed(0)} {ing.unit}
+                              </p>
+                              <div className="mt-1 flex items-center justify-end gap-2">
+                                <div className="h-1.5 w-16 overflow-hidden rounded-full bg-[#F3F8F4]">
+                                  <div
+                                    className={`h-full rounded-full ${
+                                      low ? "bg-[#DC2626]" : "bg-[#5D9668]"
+                                    }`}
+                                    style={{ width: `${Math.max(6, ratioPct)}%` }}
+                                  />
+                                </div>
+                                <span className="text-[10px] text-[#5C7265]">
+                                  min {ing.min_threshold}
+                                </span>
+                              </div>
+                            </td>
+                            <td className="tabular-nums px-4 py-3 text-right">
+                              {usage && usage.used_today > 0 ? (
+                                <span className="font-semibold text-[#EE6C4D]">
+                                  -{usage.used_today.toFixed(0)} {ing.unit}
+                                </span>
+                              ) : (
+                                <span className="text-[#5C7265]">—</span>
+                              )}
+                            </td>
+                            <td className="tabular-nums px-4 py-3 text-right text-[#5C7265]">
+                              {formatRp(ing.unit_cost)}/{ing.unit}
+                            </td>
+                            <td className="tabular-nums px-4 py-3 text-right font-semibold text-[#1F3A2B]">
+                              {formatRp(stockVal)}
+                            </td>
+                            <td className="px-4 py-3 text-right">
+                              <div className="inline-flex items-center justify-end gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => openEditIngredient(ing)}
+                                  title="Edit harga modal & batas minimum"
+                                  className="inline-flex items-center gap-1 rounded-lg border border-[#DCE7DD] bg-[#FDFCF6] px-2.5 py-1.5 text-[11px] font-semibold text-[#1F3A2B] transition-colors hover:bg-[#E5F3E7]"
+                                >
+                                  <Edit3 className="h-3 w-3" />
+                                  Edit
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedIng(ing);
+                                    setMoveType("purchase");
+                                    setMoveQty(500);
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-lg bg-[#5D9668] px-2.5 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-[#477A52]"
+                                >
+                                  <ArrowUpCircle className="h-3 w-3" />
+                                  Beli
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedIng(ing);
+                                    setMoveType("waste");
+                                    setMoveQty(50);
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-[#F3BFC2] bg-[#FCE4E4] px-2.5 py-1.5 text-[11px] font-semibold text-[#DC2626] transition-colors hover:bg-[#DC2626] hover:text-white"
+                                >
+                                  <ArrowDownCircle className="h-3 w-3" />
+                                  Waste
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedIng(ing);
+                                    setMoveType("opname_adjustment");
+                                    setMoveQty(0);
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-[#F5DF98] bg-[#FEF5D4] px-2.5 py-1.5 text-[11px] font-semibold text-[#92400E] transition-colors hover:brightness-95"
+                                >
+                                  <ClipboardCheck className="h-3 w-3" />
+                                  Opname
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                  {filteredIngredients.length > 0 && (
+                    <tfoot>
+                      <tr className="border-t border-[#DCE7DD] bg-[#FDFCF6] text-xs font-semibold text-[#1F3A2B]">
+                        <td colSpan={5} className="px-4 py-3 text-right text-[#5C7265]">
+                          Total Valuasi ({filteredIngredients.length} bahan ditampilkan)
+                        </td>
+                        <td className="tabular-nums px-4 py-3 text-right font-bold text-[#1F3A2B]">
+                          {formatRp(filteredStockValue)}
+                        </td>
+                        <td />
+                      </tr>
+                    </tfoot>
+                  )}
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* Card View (Always shown on Mobile < md, or on Desktop when viewMode === 'cards') */}
+          <div className={viewMode === "table" ? "space-y-3 md:hidden" : "space-y-3"}>
+          {filteredIngredients.length === 0 ? (
+            <div className="rounded-2xl border border-[#DCE7DD] bg-white p-8 text-center text-xs text-[#5C7265]">
+              Tidak ada bahan baku yang cocok dengan pencarian atau filter.
+            </div>
+          ) : (
+            filteredIngredients.map((ing) => {
             const low = ing.current_stock <= ing.min_threshold;
             const usage = usageMap.get(ing.id);
             return (
@@ -375,90 +650,217 @@ function AdminInventoryContent({
                 </div>
               </div>
             );
-          })}
+          }))}
+          </div>
         </section>
 
-        {/* Recent Movements Log */}
-        <section className="rounded-2xl border border-[#DCE7DD] bg-white p-5 lg:col-span-5">
-          <h2 className="font-display text-lg font-extrabold">
-            Kartu Stok &amp; Tracking Pergerakan
-          </h2>
-          <p className="text-xs text-[#5C7265]">
-            Otomatis mencatat pemotongan resep POS/QR, pembelian, waste, opname &amp; retur void
-          </p>
-
-          <div className="mt-3 flex flex-wrap gap-1.5">
-            {[
-              { id: "all", label: "Semua" },
-              { id: "sale_deduction", label: "Potong Resep" },
-              { id: "purchase", label: "Pembelian" },
-              { id: "waste", label: "Waste" },
-              { id: "opname_adjustment", label: "Opname" },
-              { id: "void_restoration", label: "Retur Void" },
-            ].map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setMovementFilter(tab.id)}
-                className={`rounded-full px-2.5 py-1 text-[10px] font-extrabold transition ${
-                  movementFilter === tab.id
-                    ? "bg-[#5D9668] text-white"
-                    : "bg-[#E5F3E7] text-[#1F3A2B] hover:bg-[#D5ECDA]"
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
+        {/* Recent Movements Log (Table on Table-Mode Desktop + Cards on Mobile/Card-Mode) */}
+        <section
+          className={`rounded-2xl border border-[#DCE7DD] bg-white p-5 ${
+            viewMode === "table" ? "" : "lg:col-span-5"
+          }`}
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="font-display text-base font-bold text-[#1F3A2B]">
+                Kartu Stok &amp; Tracking Pergerakan
+              </h2>
+              <p className="mt-0.5 text-xs text-[#5C7265]">
+                Otomatis mencatat pemotongan resep POS/QR, pembelian, waste, opname &amp; retur void
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                { id: "all", label: "Semua" },
+                { id: "sale_deduction", label: "Potong Resep" },
+                { id: "purchase", label: "Pembelian" },
+                { id: "waste", label: "Waste" },
+                { id: "opname_adjustment", label: "Opname" },
+                { id: "void_restoration", label: "Retur Void" },
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setMovementFilter(tab.id)}
+                  className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                    movementFilter === tab.id
+                      ? "bg-[#5D9668] text-white"
+                      : "border border-[#DCE7DD] bg-[#FDFCF6] text-[#5C7265] hover:bg-[#E5F3E7] hover:text-[#1F3A2B]"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
           </div>
 
-          <div className="mt-4 max-h-[60vh] space-y-2.5 overflow-y-auto pr-1">
-            {filteredMovements.length === 0 ? (
-              <p className="rounded-xl bg-[#FDFCF6] p-4 text-center text-xs text-[#5C7265]">
-                Belum ada pergerakan stok pada filter ini.
-              </p>
-            ) : (
-              filteredMovements.map((mv) => {
-                const badgeLabel =
-                  mv.movement_type === "sale_deduction"
-                    ? "RESEP POS/QR"
-                    : mv.movement_type === "purchase"
-                    ? "PEMBELIAN"
-                    : mv.movement_type === "waste"
-                    ? "WASTE"
-                    : mv.movement_type === "void_restoration"
-                    ? "RETUR VOID"
-                    : "OPNAME";
-                return (
-                  <div
-                    key={mv.id}
-                    className="flex items-center justify-between gap-2 rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] px-3.5 py-2.5 text-xs"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <p className="font-bold text-[#1F3A2B]">{mv.ingredient_name}</p>
-                        <span className="rounded-md bg-[#E5F3E7] px-1.5 py-0.5 text-[9px] font-extrabold text-[#477A52]">
-                          {badgeLabel}
+          {viewMode === "table" ? (
+            <>
+              {/* Desktop Movements Table */}
+              <div className="mt-4 hidden overflow-x-auto sm:block">
+                {filteredMovements.length === 0 ? (
+                  <p className="rounded-xl bg-[#FDFCF6] p-6 text-center text-xs text-[#5C7265]">
+                    Belum ada pergerakan stok pada filter ini.
+                  </p>
+                ) : (
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-[#DCE7DD] text-[11px] font-semibold text-[#5C7265]">
+                        <th className="pb-2.5 pr-3 font-semibold">Waktu</th>
+                        <th className="pb-2.5 pr-3 font-semibold">Bahan Baku</th>
+                        <th className="pb-2.5 pr-3 font-semibold">Jenis</th>
+                        <th className="pb-2.5 pr-3 font-semibold">Keterangan</th>
+                        <th className="pb-2.5 text-right font-semibold">Perubahan</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#DCE7DD]/70">
+                      {filteredMovements.map((mv) => {
+                        const badgeLabel =
+                          mv.movement_type === "sale_deduction"
+                            ? "Resep POS/QR"
+                            : mv.movement_type === "purchase"
+                            ? "Pembelian"
+                            : mv.movement_type === "waste"
+                            ? "Waste"
+                            : mv.movement_type === "void_restoration"
+                            ? "Retur Void"
+                            : "Opname";
+                        return (
+                          <tr key={mv.id} className="transition-colors hover:bg-[#FDFCF6]">
+                            <td className="tabular-nums whitespace-nowrap py-2.5 pr-3 text-[#5C7265]">
+                              {formatTimeWib(mv.created_at)}
+                            </td>
+                            <td className="py-2.5 pr-3 font-semibold text-[#1F3A2B]">
+                              {mv.ingredient_name}
+                            </td>
+                            <td className="py-2.5 pr-3">
+                              <span className="rounded bg-[#E5F3E7] px-2 py-0.5 text-[10px] font-semibold text-[#477A52]">
+                                {badgeLabel}
+                              </span>
+                            </td>
+                            <td className="max-w-md truncate py-2.5 pr-3 text-[#5C7265]">
+                              {mv.notes || mv.movement_type}
+                            </td>
+                            <td className="tabular-nums py-2.5 text-right">
+                              <span
+                                className={`inline-block rounded-md px-2 py-0.5 font-bold ${
+                                  mv.quantity_delta >= 0
+                                    ? "bg-[#E5F3E7] text-[#2F855A]"
+                                    : "bg-[#FCE4E4] text-[#DC2626]"
+                                }`}
+                              >
+                                {mv.quantity_delta >= 0 ? "+" : ""}
+                                {mv.quantity_delta.toFixed(0)}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+
+              {/* Mobile Movements List */}
+              <div className="mt-4 max-h-[60vh] space-y-2.5 overflow-y-auto pr-1 sm:hidden">
+                {filteredMovements.length === 0 ? (
+                  <p className="rounded-xl bg-[#FDFCF6] p-4 text-center text-xs text-[#5C7265]">
+                    Belum ada pergerakan stok pada filter ini.
+                  </p>
+                ) : (
+                  filteredMovements.map((mv) => {
+                    const badgeLabel =
+                      mv.movement_type === "sale_deduction"
+                        ? "RESEP POS/QR"
+                        : mv.movement_type === "purchase"
+                        ? "PEMBELIAN"
+                        : mv.movement_type === "waste"
+                        ? "WASTE"
+                        : mv.movement_type === "void_restoration"
+                        ? "RETUR VOID"
+                        : "OPNAME";
+                    return (
+                      <div
+                        key={mv.id}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] px-3.5 py-2.5 text-xs"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="font-bold text-[#1F3A2B]">{mv.ingredient_name}</p>
+                            <span className="rounded-md bg-[#E5F3E7] px-1.5 py-0.5 text-[9px] font-extrabold text-[#477A52]">
+                              {badgeLabel}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 truncate text-[11px] text-[#5C7265]">
+                            {mv.notes || mv.movement_type} • {formatTimeWib(mv.created_at)}
+                          </p>
+                        </div>
+                        <span
+                          className={`tabular-nums shrink-0 rounded-full px-2.5 py-0.5 font-extrabold ${
+                            mv.quantity_delta >= 0
+                              ? "bg-[#E5F3E7] text-[#2F855A]"
+                              : "bg-[#FCE4E4] text-[#DC2626]"
+                          }`}
+                        >
+                          {mv.quantity_delta >= 0 ? "+" : ""}
+                          {mv.quantity_delta.toFixed(0)}
                         </span>
                       </div>
-                      <p className="mt-0.5 truncate text-[11px] text-[#5C7265]">
-                        {mv.notes || mv.movement_type} • {formatTimeWib(mv.created_at)}
-                      </p>
-                    </div>
-                    <span
-                      className={`tabular-nums shrink-0 rounded-full px-2.5 py-0.5 font-extrabold ${
-                        mv.quantity_delta >= 0
-                          ? "bg-[#E5F3E7] text-[#2F855A]"
-                          : "bg-[#FCE4E4] text-[#DC2626]"
-                      }`}
+                    );
+                  })
+                )}
+              </div>
+            </>
+          ) : (
+            <div className="mt-4 max-h-[60vh] space-y-2.5 overflow-y-auto pr-1">
+              {filteredMovements.length === 0 ? (
+                <p className="rounded-xl bg-[#FDFCF6] p-4 text-center text-xs text-[#5C7265]">
+                  Belum ada pergerakan stok pada filter ini.
+                </p>
+              ) : (
+                filteredMovements.map((mv) => {
+                  const badgeLabel =
+                    mv.movement_type === "sale_deduction"
+                      ? "RESEP POS/QR"
+                      : mv.movement_type === "purchase"
+                      ? "PEMBELIAN"
+                      : mv.movement_type === "waste"
+                      ? "WASTE"
+                      : mv.movement_type === "void_restoration"
+                      ? "RETUR VOID"
+                      : "OPNAME";
+                  return (
+                    <div
+                      key={mv.id}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] px-3.5 py-2.5 text-xs"
                     >
-                      {mv.quantity_delta >= 0 ? "+" : ""}
-                      {mv.quantity_delta.toFixed(0)}
-                    </span>
-                  </div>
-                );
-              })
-            )}
-          </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="font-bold text-[#1F3A2B]">{mv.ingredient_name}</p>
+                          <span className="rounded-md bg-[#E5F3E7] px-1.5 py-0.5 text-[9px] font-extrabold text-[#477A52]">
+                            {badgeLabel}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 truncate text-[11px] text-[#5C7265]">
+                          {mv.notes || mv.movement_type} • {formatTimeWib(mv.created_at)}
+                        </p>
+                      </div>
+                      <span
+                        className={`tabular-nums shrink-0 rounded-full px-2.5 py-0.5 font-extrabold ${
+                          mv.quantity_delta >= 0
+                            ? "bg-[#E5F3E7] text-[#2F855A]"
+                            : "bg-[#FCE4E4] text-[#DC2626]"
+                        }`}
+                      >
+                        {mv.quantity_delta >= 0 ? "+" : ""}
+                        {mv.quantity_delta.toFixed(0)}
+                      </span>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          )}
         </section>
       </div>
 

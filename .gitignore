@@ -4,12 +4,14 @@
 /struk-tercetak/
 **/*.rs.bk
 
-# Next.js / Node
+# Next.js / Node / Remotion
 /web/node_modules/
 /web/.next/
 /web/out/
 /web/npm-debug.log*
 /web/.pnpm-store/
+/tutorial-video/node_modules/
+/tutorial-video/.remotion/
 *.tsbuildinfo
 
 # Environment

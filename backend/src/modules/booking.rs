@@ -1,15 +1,47 @@
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     Json,
 };
 use chrono::{DateTime, Duration, Utc};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::error::{AppError, AppResult};
-use crate::models::{Booking, BookingStatus, RoleCode, TableSession, TableStatus, WsEvent};
+use crate::models::{
+    Booking, BookingStatus, CafeTable, FloorLandmark, RoleCode, TableSession, TableStatus, WsEvent,
+};
 use crate::modules::auth::{ensure_roles, ensure_tenant_access, Claims};
 use crate::state::AppState;
+
+#[derive(Debug, Deserialize)]
+pub struct BookingLookupQuery {
+    pub code: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PublicBookingMapResponse {
+    pub booking_code: String,
+    pub customer_name: String,
+    pub guest_count: i32,
+    pub status: BookingStatus,
+    pub start_time: DateTime<Utc>,
+    pub end_time: DateTime<Utc>,
+    pub dp_amount: i64,
+    pub dp_paid: bool,
+    pub preorder_summary: Option<String>,
+    pub branch_id: Uuid,
+    pub branch_name: String,
+    pub branch_address: String,
+    pub branch_city: String,
+    pub table_id: Uuid,
+    pub table_code: String,
+    pub table_label: String,
+    pub floor: String,
+    pub capacity: i32,
+    pub floors: Vec<String>,
+    pub tables: Vec<CafeTable>,
+    pub landmarks: Vec<FloorLandmark>,
+}
 
 #[derive(Debug, Deserialize)]
 pub struct CreateBookingRequest {
@@ -161,8 +193,22 @@ pub async fn create_booking(
         )));
     }
 
+    let branch_cfg = store
+        .branches
+        .iter()
+        .find(|b| b.id == payload.branch_id)
+        .cloned();
+    let cfg_booking_fee = branch_cfg
+        .as_ref()
+        .map(|b| b.booking_fee_amount.max(0))
+        .unwrap_or(50_000);
+    let cfg_booking_mode = branch_cfg
+        .as_ref()
+        .map(|b| b.booking_fee_mode.clone())
+        .unwrap_or_else(|| "deposit".to_string());
+
     // Validate DP amount: never accept negative or absurd values (max Rp 50.000.000)
-    let raw_dp = payload.dp_amount.unwrap_or(100_000);
+    let raw_dp = payload.dp_amount.unwrap_or(cfg_booking_fee);
     if !(0..=50_000_000).contains(&raw_dp) {
         return Err(AppError::BadRequest(
             "Nominal DP booking tidak valid".into(),
@@ -188,6 +234,8 @@ pub async fn create_booking(
         start_time: payload.start_time,
         end_time,
         dp_amount,
+        booking_fee_amount: cfg_booking_fee,
+        booking_fee_mode: cfg_booking_mode,
         dp_paid: dp_amount == 0,
         dp_credit_transferred: false,
         hold_expires_at: if dp_amount > 0 {
@@ -226,6 +274,20 @@ pub async fn create_booking(
         .await;
 
     Ok(Json(booking))
+}
+
+/// Single source of truth for how much deductible DP credit a booking contributes upon check-in:
+/// - Already transferred or `table_fee` (pure table reservation fee) -> Rp0 credit
+/// - `deposit` mode with pre-order -> only `booking_fee_amount` (menu portion already paid pre-order items)
+/// - `deposit` mode table-only -> full `dp_amount`
+pub fn compute_booking_eligible_dp_credit(b: &Booking) -> i64 {
+    if b.dp_credit_transferred || b.booking_fee_mode == "table_fee" {
+        0
+    } else if b.preorder_summary.is_some() {
+        b.booking_fee_amount.min(b.dp_amount).max(0)
+    } else {
+        b.dp_amount.max(0)
+    }
 }
 
 /// POST /bookings/{booking_id}/check-in — Marks booking checked in & opens active table session (Staff JWT required)
@@ -275,12 +337,7 @@ pub async fn checkin_booking(
     }
 
     // Staff check-in confirms arrival & DP payment once; dp_credit_transferred guarantees zero double-credit!
-    let eligible_dp_credit =
-        if !store.bookings[idx].dp_credit_transferred && store.bookings[idx].dp_amount > 0 {
-            store.bookings[idx].dp_amount
-        } else {
-            0
-        };
+    let eligible_dp_credit = compute_booking_eligible_dp_credit(&store.bookings[idx]);
 
     store.bookings[idx].status = BookingStatus::CheckedIn;
     store.bookings[idx].dp_paid = true;
@@ -332,6 +389,20 @@ pub async fn checkin_booking(
         new_sess
     };
 
+    // Attach any online Pre-Order linked to this booking to the active TableSession so Open Bill
+    // displays BOTH paid pre-orders AND any unpaid remaining 50% balance for cashier collection!
+    for ord in store.orders.iter_mut() {
+        if ord.booking_id == Some(booking.id)
+            && ord.table_session_id.is_none()
+            && !matches!(
+                ord.status,
+                crate::models::OrderStatus::Cancelled | crate::models::OrderStatus::Refunded
+            )
+        {
+            ord.table_session_id = Some(session.id);
+        }
+    }
+
     drop(store);
 
     state
@@ -380,4 +451,96 @@ pub async fn cancel_booking(
     }
 
     Ok(Json(booking))
+}
+
+/// GET /public/bookings/lookup?code=BK-XXXX — Public guest wayfinding map (no phone PII, no other guests' live bills)
+pub async fn lookup_public_booking_map(
+    Query(query): Query<BookingLookupQuery>,
+    State(state): State<AppState>,
+) -> AppResult<Json<PublicBookingMapResponse>> {
+    let code = query.code.trim().to_uppercase();
+    if code.len() < 4 || code.len() > 32 {
+        return Err(AppError::BadRequest(
+            "Masukkan kode booking yang valid (contoh: BK-PWK-2041)".into(),
+        ));
+    }
+
+    let store = state.store.read().await;
+    let booking = store
+        .bookings
+        .iter()
+        .find(|b| b.booking_code.eq_ignore_ascii_case(&code))
+        .cloned()
+        .ok_or_else(|| {
+            AppError::NotFound(format!(
+                "Kode reservasi '{}' tidak ditemukan. Periksa kembali kode booking Anda.",
+                code
+            ))
+        })?;
+
+    let branch = store
+        .branches
+        .iter()
+        .find(|b| b.id == booking.branch_id)
+        .cloned()
+        .ok_or_else(|| AppError::NotFound("Cabang reservasi tidak ditemukan".into()))?;
+
+    let tables: Vec<CafeTable> = store
+        .tables
+        .iter()
+        .filter(|t| t.branch_id == booking.branch_id)
+        .cloned()
+        .collect();
+
+    let landmarks: Vec<FloorLandmark> = store
+        .floor_landmarks
+        .iter()
+        .filter(|l| l.branch_id == booking.branch_id)
+        .cloned()
+        .collect();
+
+    let target_table = tables
+        .iter()
+        .find(|t| t.id == booking.table_id)
+        .cloned()
+        .ok_or_else(|| AppError::NotFound("Meja reservasi tidak ditemukan pada denah".into()))?;
+
+    let mut floors: Vec<String> = Vec::new();
+    for t in &tables {
+        if !floors.contains(&t.floor) {
+            floors.push(t.floor.clone());
+        }
+    }
+    for l in &landmarks {
+        if !floors.contains(&l.floor) {
+            floors.push(l.floor.clone());
+        }
+    }
+    if floors.is_empty() {
+        floors.push(target_table.floor.clone());
+    }
+
+    Ok(Json(PublicBookingMapResponse {
+        booking_code: booking.booking_code,
+        customer_name: booking.customer_name,
+        guest_count: booking.guest_count,
+        status: booking.status,
+        start_time: booking.start_time,
+        end_time: booking.end_time,
+        dp_amount: booking.dp_amount,
+        dp_paid: booking.dp_paid,
+        preorder_summary: booking.preorder_summary,
+        branch_id: branch.id,
+        branch_name: branch.name,
+        branch_address: branch.address,
+        branch_city: branch.city,
+        table_id: target_table.id,
+        table_code: target_table.code,
+        table_label: target_table.label,
+        floor: target_table.floor,
+        capacity: target_table.capacity,
+        floors,
+        tables,
+        landmarks,
+    }))
 }

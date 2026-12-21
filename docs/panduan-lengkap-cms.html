@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <title>Panduan Lengkap Penggunaan CMS (Caffe Management System)</title>
+  <style>
+    @page {
+      size: A4;
+      margin: 16mm 16mm 18mm 16mm;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "Plus Jakarta Sans", Arial, sans-serif;
+      color: #1F3A2B;
+      background: #FFFFFF;
+      font-size: 10.2pt;
+      line-height: 1.55;
+    }
+    .cover {
+      page-break-after: always;
+      min-height: 256mm;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 20mm 16mm;
+      background: linear-gradient(155deg, #1F3A2B 0%, #2D533E 62%, #477A52 100%);
+      color: #FFFFFF;
+      border-radius: 14px;
+    }
+    .cover-badge {
+      display: inline-block;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: rgba(254, 245, 212, 0.18);
+      border: 1px solid rgba(254, 245, 212, 0.4);
+      color: #FEF5D4;
+      font-size: 9.5pt;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    .cover h1 {
+      margin: 18px 0 10px 0;
+      font-size: 30pt;
+      line-height: 1.12;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+    .cover p.lead {
+      font-size: 12pt;
+      color: #E5F3E7;
+      max-width: 145mm;
+      margin: 0 0 22px 0;
+    }
+    .cover-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+      margin-top: 18px;
+    }
+    .cover-card {
+      background: rgba(255, 255, 255, 0.1);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 10px;
+      padding: 10px 12px;
+    }
+    .cover-card strong {
+      display: block;
+      font-size: 10pt;
+      color: #FEF5D4;
+      margin-bottom: 3px;
+    }
+    .cover-card span {
+      font-size: 8.8pt;
+      color: #E5F3E7;
+    }
+    .cover-footer {
+      border-top: 1px solid rgba(255, 255, 255, 0.2);
+      padding-top: 14px;
+      display: flex;
+      justify-content: space-between;
+      font-size: 9pt;
+      color: #CBE2CF;
+    }
+
+    h2.chapter {
+      margin: 0 0 10px 0;
+      padding-bottom: 6px;
+      border-bottom: 2px solid #5D9668;
+      font-size: 16pt;
+      font-weight: 800;
+      color: #1F3A2B;
+      page-break-after: avoid;
+    }
+    .chapter-tag {
+      display: inline-block;
+      font-size: 8pt;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #477A52;
+      background: #E5F3E7;
+      padding: 2px 8px;
+      border-radius: 6px;
+      margin-bottom: 5px;
+    }
+    h3 {
+      margin: 14px 0 6px 0;
+      font-size: 11.5pt;
+      font-weight: 700;
+      color: #1F3A2B;
+      page-break-after: avoid;
+    }
+    p { margin: 0 0 8px 0; }
+    ul, ol { margin: 4px 0 10px 0; padding-left: 18px; }
+    li { margin-bottom: 4px; }
+    code {
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 9pt;
+      background: #F3F8F4;
+      border: 1px solid #DCE7DD;
+      padding: 1px 5px;
+      border-radius: 4px;
+      color: #1F3A2B;
+    }
+    .section-break { page-break-before: always; }
+    .avoid-break { page-break-inside: avoid; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 8px 0 12px 0;
+      font-size: 9pt;
+      page-break-inside: avoid;
+    }
+    th {
+      background: #E5F3E7;
+      color: #1F3A2B;
+      font-weight: 700;
+      text-align: left;
+      padding: 7px 8px;
+      border: 1px solid #CBE2CF;
+    }
+    td {
+      padding: 6.5px 8px;
+      border: 1px solid #DCE7DD;
+      vertical-align: top;
+    }
+    tr:nth-child(even) td { background: #FDFCF6; }
+
+    .callout {
+      border-left: 4px solid #5D9668;
+      background: #F3F8F4;
+      padding: 9px 12px;
+      border-radius: 0 8px 8px 0;
+      margin: 10px 0;
+      font-size: 9.3pt;
+      page-break-inside: avoid;
+    }
+    .callout.warn {
+      border-left-color: #EE6C4D;
+      background: #FFF6F3;
+    }
+    .callout strong { color: #1F3A2B; }
+
+    .step-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+      margin: 8px 0 12px 0;
+    }
+    .step-box {
+      border: 1px solid #DCE7DD;
+      background: #FDFCF6;
+      border-radius: 10px;
+      padding: 10px 12px;
+      page-break-inside: avoid;
+    }
+    .step-num {
+      display: inline-block;
+      width: 20px;
+      height: 20px;
+      line-height: 20px;
+      text-align: center;
+      border-radius: 999px;
+      background: #5D9668;
+      color: #FFFFFF;
+      font-size: 8.5pt;
+      font-weight: 800;
+      margin-right: 6px;
+    }
+    .toc-list {
+      list-style: none;
+      padding: 0;
+      margin: 10px 0;
+    }
+    .toc-list li {
+      display: flex;
+      justify-content: space-between;
+      border-bottom: 1px dotted #CBE2CF;
+      padding: 6px 0;
+      font-size: 10pt;
+    }
+    .flow-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+      background: #FDFCF6;
+      border: 1px solid #DCE7DD;
+      border-radius: 10px;
+      padding: 10px;
+      margin: 8px 0 12px 0;
+      font-size: 8.8pt;
+      font-weight: 700;
+    }
+    .flow-pill {
+      background: #E5F3E7;
+      color: #1F3A2B;
+      border: 1px solid #B8DABF;
+      padding: 4px 9px;
+      border-radius: 999px;
+    }
+    .flow-pill.accent {
+      background: #EE6C4D;
+      color: #FFFFFF;
+      border-color: #EE6C4D;
+    }
+    .footer-note {
+      margin-top: 16px;
+      padding-top: 8px;
+      border-top: 1px solid #DCE7DD;
+      font-size: 8.5pt;
+      color: #5C7265;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- COVER PAGE -->
+  <section class="cover">
+    <div>
+      <span class="cover-badge">Buku Panduan Resmi • Versi Produksi</span>
+      <h1>CMS — Caffe Management System</h1>
+      <p class="lead">
+        Panduan Lengkap Penggunaan Sistem Manajemen Kafe Multi-Cabang: Mulai dari Instalasi, Login Semua Peran, Pengaturan Sistem, Transaksi POS/QR/Reservasi + Peta Meja, Dapur KDS, Display TV, HR Absensi GPS/Wajah &amp; Slip Gaji, hingga Laporan Keuangan Laba Rugi (P&amp;L).
+      </p>
+
+      <div class="cover-grid">
+        <div class="cover-card">
+          <strong>1. Owner &amp; Manajer Cabang</strong>
+          <span>Dashboard ringkasan, pengaturan 5 tema &amp; modul, menu/resep HPP, stok, karyawan, payroll &amp; P&amp;L.</span>
+        </div>
+        <div class="cover-card">
+          <strong>2. Kasir (POS) &amp; Dapur (KDS)</strong>
+          <span>Transaksi pilih meja, Open Bill, potong DP, QRIS/Tunai, cetak struk otomatis, layar dapur fullscreen.</span>
+        </div>
+        <div class="cover-card">
+          <strong>3. Pelanggan &amp; Reservasi</strong>
+          <span>Website mobile-first, booking meja &amp; pre-order, Peta Lokasi Meja saat tiba, serta pesan via QR Meja.</span>
+        </div>
+        <div class="cover-card">
+          <strong>4. Karyawan &amp; Display TV</strong>
+          <span>Absensi mandiri HP dengan GPS + Deteksi Wajah, unduh Slip Gaji PDF, dan layar TV katalog + video.</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="cover-footer">
+      <span><strong>Edisi:</strong> Pendopo Coffee Purwakarta &amp; Multi-Tenant SaaS</span>
+      <span><strong>Arsitektur:</strong> Rust (Axum) + Next.js 15</span>
+    </div>
+  </section>
+
+  <!-- TABLE OF CONTENTS -->
+  <section>
+    <span class="chapter-tag">Navigasi Panduan</span>
+    <h2 class="chapter">Daftar Isi &amp; Peta Akses Halaman Sistem</h2>
+    <ul class="toc-list">
+      <li><span><strong>Bab 1.</strong> Cara Menjalankan Sistem &amp; Akses Multi-Perangkat (Wi-Fi / LAN)</span><span>Hal. 3</span></li>
+      <li><span><strong>Bab 2.</strong> Login, Setup Kafe Baru (/setup) &amp; Hak Akses 6 Peran User</span><span>Hal. 3</span></li>
+      <li><span><strong>Bab 3.</strong> Pengaturan Sistem Lengkap (/dashboard/settings — 5 Tab)</span><span>Hal. 4</span></li>
+      <li><span><strong>Bab 4.</strong> Katalog Menu, Resep BOM &amp; HPP, Stok, Fasilitas, Event, Landing &amp; Struk</span><span>Hal. 5</span></li>
+      <li><span><strong>Bab 5.</strong> Denah Meja Drag-and-Drop &amp; Kunci Perangkat POS/KDS</span><span>Hal. 6</span></li>
+      <li><span><strong>Bab 6.</strong> Panduan Pelanggan: Website, Reservasi, Peta Lokasi Meja &amp; QR Order</span><span>Hal. 7</span></li>
+      <li><span><strong>Bab 7.</strong> Operasional Harian: Layar Kasir (POS), Dapur (KDS) &amp; Display TV</span><span>Hal. 8</span></li>
+      <li><span><strong>Bab 8.</strong> Manajemen Karyawan, Absensi GPS/Wajah &amp; Penggajian (Slip Gaji)</span><span>Hal. 9</span></li>
+      <li><span><strong>Bab 9.</strong> Laporan Keuangan Eksekutif, Laba Rugi (P&amp;L), Export Excel &amp; PDF</span><span>Hal. 10</span></li>
+      <li><span><strong>Bab 10.</strong> Keamanan Transaksi &amp; Troubleshooting Cepat</span><span>Hal. 11</span></li>
+    </ul>
+
+    <h3>Peta Lengkap URL Sistem CMS</h3>
+    <table>
+      <thead>
+        <tr>
+          <th style="width: 28%;">URL / Route</th>
+          <th style="width: 24%;">Pengguna Utama</th>
+          <th>Fungsi Utama</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td><code>/</code></td><td>Pelanggan Umum</td><td>Landing Page kafe, galeri suasana, menu real-time, fasilitas karaoke &amp; event.</td></tr>
+        <tr><td><code>/booking</code> &amp; <code>/booking?tab=map</code></td><td>Pelanggan Umum</td><td>Reservasi meja + pre-order &amp; <strong>Peta Lokasi Meja Reservasi</strong> saat tiba di kafe.</td></tr>
+        <tr><td><code>/m/[cabang]/[meja]</code></td><td>Pelanggan di Meja</td><td>Scan QR di meja untuk pesan Makan di Sini (PIN meja) atau Take Away.</td></tr>
+        <tr><td><code>/login</code> &amp; <code>/setup</code></td><td>Semua Staf / Admin Baru</td><td>Login Email/Sandi atau PIN Cepat; <code>/setup</code> untuk buat Owner kafe baru.</td></tr>
+        <tr><td><code>/dashboard</code></td><td>Owner &amp; Manajer</td><td>Ringkasan omzet real-time, okupansi meja, menu terlaris &amp; audit log.</td></tr>
+        <tr><td><code>/dashboard/settings</code></td><td>Owner &amp; Manajer</td><td>5 Tab pengaturan: Identitas/Logo/Tema, Modul/Cabang, Payment/PBJT, Promo/TV, Keamanan.</td></tr>
+        <tr><td><code>/dashboard/menus</code> &amp; <code>/recipes</code></td><td>Owner &amp; Manajer</td><td>Kelola daftar menu/harga cabang &amp; editor Resep BOM (potong stok &amp; HPP otomatis).</td></tr>
+        <tr><td><code>/dashboard/inventory</code></td><td>Owner &amp; Manajer</td><td>Stok bahan baku, valuasi gudang, pembelian, waste, opname &amp; kartu stok.</td></tr>
+        <tr><td><code>/dashboard/tables</code> &amp; <code>/devices</code></td><td>Owner &amp; Manajer</td><td>Denah Live, Desainer Layout Meja &amp; Pairing Kunci Perangkat POS/KDS via WA/Telegram.</td></tr>
+        <tr><td><code>/dashboard/employees</code></td><td>Owner &amp; Manajer</td><td>Data karyawan, rekap absen GPS/Wajah, hitung payroll &amp; cetak/kirim Slip Gaji.</td></tr>
+        <tr><td><code>/dashboard/reports</code></td><td>Owner &amp; Manajer</td><td>Laporan Keuangan P&amp;L 100% transaksi nyata, OPEX, rekonsiliasi shift, Export Excel &amp; PDF.</td></tr>
+        <tr><td><code>/pos</code> &amp; <code>/kds</code> &amp; <code>/display</code></td><td>Kasir / Dapur / TV</td><td>Layar Kasir POS, Layar Dapur KDS (Fullscreen &amp; Stok 86), Display Menu TV.</td></tr>
+        <tr><td><code>/attendance</code></td><td>Semua Karyawan</td><td>Portal mandiri HP karyawan: Absen Masuk/Pulang (GPS + Wajah) &amp; Unduh Slip Gaji PDF.</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- CHAPTER 1 & 2 -->
+  <section class="section-break">
+    <span class="chapter-tag">Bab 1</span>
+    <h2 class="chapter">Menjalankan Sistem &amp; Akses Multi-Perangkat (Wi-Fi / LAN)</h2>
+    <div class="step-grid">
+      <div class="step-box">
+        <p><span class="step-num">1</span><strong>Menyalakan Sistem (1 Klik)</strong></p>
+        <p>Klik dua kali file <code>jalankan-mycaffe.bat</code> di folder <code>d:\my_caffe</code>. Jendela otomatis menjalankan Backend Rust (port <code>8080</code>) dan Frontend Web (port <code>3000</code>), lalu menampilkan alamat IP Wi-Fi lokal PC server (contoh: <code>http://192.168.100.225:3000</code>).</p>
+      </div>
+      <div class="step-box">
+        <p><span class="step-num">2</span><strong>Mematikan Sistem dengan Aman</strong></p>
+        <p>Klik dua kali file <code>hentikan-mycaffe.bat</code> untuk menghentikan seluruh proses server backend dan frontend secara bersih sebelum mematikan komputer kasir.</p>
+      </div>
+    </div>
+    <div class="callout">
+      <strong>Akses dari HP / Tablet Kasir / TV Dapur dalam 1 Wi-Fi:</strong> Pastikan Tablet/HP terhubung ke Wi-Fi yang sama dengan PC Server, lalu buka browser dan ketik alamat IP yang muncul di layar <code>jalankan-mycaffe.bat</code> (contoh: <code>http://192.168.100.225:3000/pos</code>). Sistem otomatis menghubungkan API, foto menu, dan WebSocket secara dinamis tanpa perlu ubah konfigurasi.
+    </div>
+
+    <span class="chapter-tag" style="margin-top: 14px;">Bab 2</span>
+    <h2 class="chapter">Login, Setup Kafe Baru &amp; Hak Akses 6 Peran User</h2>
+    <p>Halaman <code>/login</code> mendukung 2 mode masuk: <strong>Email &amp; Kata Sandi</strong> (untuk semua peran) dan <strong>PIN Cepat Staf (4–6 digit)</strong> agar pergantian shift kasir/dapur berlangsung cepat. Setiap peran otomatis diarahkan ke ruang kerjanya masing-masing setelah login.</p>
+
+    <table>
+      <thead>
+        <tr>
+          <th>Peran (Role)</th>
+          <th>Email Default (Demo)</th>
+          <th>Sandi / PIN</th>
+          <th>Halaman Tujuan &amp; Hak Akses</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td><strong>Owner</strong></td><td><code>owner@kopibotani.id</code></td><td><code>password123</code> / PIN <code>9999</code></td><td><code>/dashboard</code> — Kontrol penuh seluruh cabang, tema, modul, payment, laporan &amp; user.</td></tr>
+        <tr><td><strong>Manajer Cabang</strong></td><td><code>manager@kopibotani.id</code></td><td><code>password123</code> / PIN <code>1111</code></td><td><code>/dashboard</code> — Kelola cabang, menu, stok, otorisasi void/force-close, HR &amp; laporan.</td></tr>
+        <tr><td><strong>Kasir (POS)</strong></td><td><code>kasir@kopibotani.id</code></td><td><code>password123</code> / PIN <code>1234</code></td><td><code>/pos</code> — Transaksi POS, Open Bill, QRIS/Tunai, cetak struk &amp; tutup shift.</td></tr>
+        <tr><td><strong>Dapur / Barista</strong></td><td><code>dapur@kopibotani.id</code></td><td><code>password123</code> / PIN <code>5678</code></td><td><code>/kds</code> — Antrean masak real-time, panduan resep &amp; tandai menu habis (Stok 86).</td></tr>
+        <tr><td><strong>Display TV</strong></td><td><code>display@kopibotani.id</code></td><td><code>password123</code></td><td><code>/display</code> — Khusus layar TV menu katalog berjalan &amp; video produk.</td></tr>
+        <tr><td><strong>Karyawan (HR)</strong></td><td>Kode <code>EMP-001</code> s/d <code>EMP-003</code></td><td>PIN <code>1111</code> / <code>2222</code></td><td><code>/attendance</code> — Absen GPS/Wajah mandiri di HP &amp; unduh Slip Gaji PDF.</td></tr>
+      </tbody>
+    </table>
+
+    <div class="callout warn">
+      <strong>Penting untuk Kafe Baru (Zero Default Password):</strong> Jalankan server dengan environment <code>FRESH_INSTALL=true</code>. Terminal akan mencetak <em>One-Time Setup Token</em>. Buka <code>/setup</code>, masukkan token, nama kafe, email, sandi, dan PIN Owner baru. Untuk menambah atau menonaktifkan staf selanjutnya, buka <code>/dashboard/users</code>.
+    </div>
+  </section>
+
+  <!-- CHAPTER 3 -->
+  <section class="section-break">
+    <span class="chapter-tag">Bab 3</span>
+    <h2 class="chapter">Pengaturan Sistem Lengkap (/dashboard/settings)</h2>
+    <p>Halaman Pengaturan Owner kini disusun dalam <strong>5 Tab Navigasi</strong> yang ringkas agar mudah dikelola dari komputer maupun HP:</p>
+
+    <h3>Tab 1 — Identitas &amp; Tema</h3>
+    <ul>
+      <li><strong>Nama, Tagline &amp; Logo Kafe Presisi:</strong> Unggah logo format PNG transparan/JPG/WebP (rasio 1:1). Logo otomatis diterapkan presisi tanpa terpotong di Landing Page, Sidebar Admin, POS, KDS, Display TV, Struk Thermal, Slip Gaji, dan Kop Laporan PDF A4.</li>
+      <li><strong>5 Pilihan Tema Global:</strong> Pilih <em>Japandi Minimalist</em>, <em>Dark Roastery Espresso</em>, <em>Warm Terracotta</em>, <em>Vibrant Matcha</em>, atau <em>Heritage Bistro</em>. Klik kartu untuk pratinjau langsung, lalu tekan <strong>Simpan Identitas &amp; Tema</strong> agar seluruh layar langsung seragam.</li>
+    </ul>
+
+    <h3>Tab 2 — Modul &amp; Cabang</h3>
+    <ul>
+      <li><strong>Manajemen Modul CMS (Arsitektur Modular):</strong> Pilih 1-klik <strong>Mode Starter (Ringan)</strong> untuk kafe baru yang hanya butuh POS, Dapur, Menu, Stok &amp; Laporan, atau <strong>Mode Full CMS</strong> untuk menyalakan seluruh ekosistem. Anda juga dapat menyalakan/mematikan masing-masing dari 6 modul (<em>HR/Payroll, Fasilitas Karaoke, Resep BOM, Event, Display TV, Booking Online</em>). Modul nonaktif otomatis hilang dari Sidebar &amp; Landing Page tanpa menghapus data.</li>
+      <li><strong>Mode 1 Cabang vs Multi-Cabang:</strong> Pilih <em>1 Cabang Saja (Single Outlet)</em> untuk menyembunyikan dropdown cabang di website, atau <em>Multi-Cabang</em> untuk mengelola banyak outlet sekaligus.</li>
+    </ul>
+
+    <h3>Tab 3 — Payment &amp; Pajak</h3>
+    <ul>
+      <li><strong>Payment Gateway QRIS Dinamis:</strong> Pilih Midtrans, Xendit, atau DOKU; atur Merchant ID, Server Key, mode Sandbox/Production, dan kategori MDR BI (Usaha Mikro bebas MDR ≤ Rp500.000).</li>
+      <li><strong>Pajak Restoran PBJT &amp; Service Charge:</strong> Atur persentase per cabang serta pilih apakah <strong>Ditanggung Pembeli</strong> (ditambahkan ke struk) atau <strong>Ditanggung Kafe/Owner</strong> (harga nett, Rp0 tambahan di tagihan pembeli). Simulasi harga Rp100.000 tampil secara langsung.</li>
+    </ul>
+
+    <h3>Tab 4 — Promo &amp; Display TV</h3>
+    <ul>
+      <li><strong>Mesin Promo &amp; Voucher:</strong> Buat kode diskon Persen (%), Potongan Nominal (Rp), atau Beli 1 Gratis 1 (BOGO) lengkap dengan minimum belanja dan kuota. Seluruh kalkulasi divalidasi di server agar tidak dapat dimanipulasi.</li>
+      <li><strong>Display Menu TV &amp; Playlist Video Produk:</strong> Atur kecepatan pindah slide (detik), kepadatan 4 atau 6 menu per halaman, mode <em>Menu Saja / Split Video+Menu / Video Layar Penuh</em>, kontrol audio TV, dan unggah video promosi <code>.mp4/.webm</code>.</li>
+    </ul>
+
+    <h3>Tab 5 — Keamanan</h3>
+    <ul>
+      <li><strong>Ganti Kata Sandi &amp; PIN:</strong> Perbarui sandi login dan PIN otorisasi akun Anda kapan saja (dilindungi salted hash &amp; blokir otomatis 5 menit setelah 5× gagal login).</li>
+      <li><strong>Kunci Jaringan Lokal POS &amp; KDS:</strong> Aktifkan agar website publik &amp; booking tetap terbuka di internet, sementara akses API Kasir &amp; Dapur dikunci khusus Wi-Fi/LAN lokal kafe atau perangkat terdaftar.</li>
+    </ul>
+  </section>
+
+  <!-- CHAPTER 4 & 5 -->
+  <section class="section-break">
+    <span class="chapter-tag">Bab 4</span>
+    <h2 class="chapter">Katalog Menu, Resep BOM, Stok, Fasilitas, Event, Landing &amp; Struk</h2>
+    <table>
+      <thead>
+        <tr>
+          <th style="width: 24%;">Menu Admin</th>
+          <th>Langkah Penggunaan &amp; Manfaat Utama</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Menu &amp; Harga</strong><br/><code>/dashboard/menus</code></td>
+          <td>Tambah/edit menu, upload foto, atur stasiun KDS (Bar/Dapur/Pastry), harga induk, <em>price override</em> khusus per cabang, porsi harian, dan status Tersedia/Habis (86).</td>
+        </tr>
+        <tr>
+          <td><strong>Resep &amp; HPP (BOM)</strong><br/><code>/dashboard/recipes</code></td>
+          <td>Pilih menu → klik <strong>Tambah Bahan</strong> → isi takaran (gram/ml/pcs). Sistem langsung menghitung <strong>HPP Modal, Laba Kotor, Margin Profit (%)</strong>, dan kapasitas porsi live. Saat menu terjual di POS/QR, seluruh bahan terpotong otomatis! Tambahkan juga langkah racikan agar tampil di layar Dapur KDS.</td>
+        </tr>
+        <tr>
+          <td><strong>Stok Bahan</strong><br/><code>/dashboard/inventory</code></td>
+          <td>Pantau valuasi gudang &amp; peringatan stok kritis. Klik <strong>Beli</strong> (stok masuk), <strong>Waste</strong> (bahan rusak/terbuang), <strong>Opname</strong> (penyesuaian), atau <strong>Edit</strong> harga modal bahan (HPP seluruh menu terkait otomatis dihitung ulang). Pembatalan/void sebelum dimasak otomatis mengembalikan stok bahan.</td>
+        </tr>
+        <tr>
+          <td><strong>Fasilitas &amp; Karaoke</strong><br/><code>/dashboard/facilities</code></td>
+          <td>Tambahkan Karaoke Room, Billiard, Meeting Room, atau VIP Room lengkap dengan paket harga, kapasitas, jam buka, dan foto. Centang <strong>Sinkron POS</strong> agar paket fasilitas langsung dapat ditransaksikan di Kasir &amp; tampil di Landing Page.</td>
+        </tr>
+        <tr>
+          <td><strong>Event &amp; Acara</strong><br/><code>/dashboard/events</code></td>
+          <td>Buat agenda Live Music, Nobar Bola, atau Workshop Kopi (tersedia template cepat 1-klik) + upload poster. Event berstatus <em>Tayang</em> otomatis tampil di Landing Page &amp; running text Display TV.</td>
+        </tr>
+        <tr>
+          <td><strong>Landing Page CMS</strong><br/><code>/dashboard/landing</code></td>
+          <td>Atur seluruh tampilan website pembeli (Banner Promo, Hero, Galeri Foto Suasana, Judul Menu, Cerita Kafe &amp; Footer) tanpa menyentuh kode.</td>
+        </tr>
+        <tr>
+          <td><strong>Format Struk</strong><br/><code>/dashboard/receipt</code></td>
+          <td>Pilih lebar kertas thermal <strong>58mm / 80mm</strong>, header alamat, logo monokrom, info Wi-Fi, pesan footer, pilih target printer Windows, dan aktifkan <strong>Cetak Langsung Otomatis</strong> (tanpa dialog Print Preview).</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <span class="chapter-tag" style="margin-top: 10px;">Bab 5</span>
+    <h2 class="chapter">Denah Meja Drag-and-Drop &amp; Kunci Perangkat POS/KDS</h2>
+    <div class="step-grid">
+      <div class="step-box">
+        <p><span class="step-num">1</span><strong>Desainer Layout Meja (<code>/dashboard/tables</code>)</strong></p>
+        <p>Beralih ke tab <strong>Layout Meja</strong>. Seret (drag-and-drop) posisi meja bundar/persegi/booth/gazebo, tambah zona lantai baru (Indoor, Taman, Rooftop), dan tambahkan elemen ruangan (<em>Pintu Masuk, Coffee Bar, Dapur, Taman, Panggung, Toilet</em>). Klik <strong>Simpan Layout</strong> agar langsung tampil di Kasir POS dan <strong>Peta Meja Reservasi Pelanggan</strong>.</p>
+      </div>
+      <div class="step-box">
+        <p><span class="step-num">2</span><strong>Kunci Perangkat Hosting (<code>/dashboard/devices</code>)</strong></p>
+        <p>Jika server di-hosting online dengan IP Wi-Fi berubah-ubah: buat <strong>Kode Pairing 1× Pakai</strong> (berlaku 15 menit) → pilih izin POS/KDS → klik <strong>Kirim via WhatsApp / Telegram</strong> atau <strong>Salin Link</strong> → buka link tersebut di Tablet Kasir / TV Dapur. Setelah seluruh perangkat terdaftar, aktifkan <strong>Kunci Perangkat</strong> agar orang luar terblokir permanen.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- CHAPTER 6 -->
+  <section class="section-break">
+    <span class="chapter-tag">Bab 6</span>
+    <h2 class="chapter">Panduan Pelanggan: Website, Reservasi + Peta Meja &amp; QR Order</h2>
+
+    <h3>1. Eksplorasi Kafe di Ponsel (Landing Page <code>/</code>)</h3>
+    <p>Saat calon pembeli membuka website kafe lewat HP, sistem menyajikan <strong>Strip Visual Suasana Kafe</strong> di bagian atas yang dapat digeser dan diperbesar penuh (Lightbox), daftar menu real-time beserta harga &amp; stok, katalog Fasilitas/Karaoke, jadwal Event, serta <strong>Dock Navigasi Bawah</strong> (Suasana, Menu, Pesan QR, Booking) agar nyaman dijelajahi dengan 1 tangan.</p>
+
+    <h3>2. Reservasi Meja Online &amp; Peta Lokasi Meja Saat Tiba (<code>/booking</code>)</h3>
+    <div class="flow-bar">
+      <span class="flow-pill">1. Pilih Cabang &amp; Meja</span> →
+      <span class="flow-pill">2. Pesan di Tempat / Pre-Order</span> →
+      <span class="flow-pill">3. Isi Data &amp; Bayar DP / Lunas</span> →
+      <span class="flow-pill accent">4. Dapat Kode Booking &amp; Peta Meja</span>
+    </div>
+    <ul>
+      <li><strong>Opsi Menu Fleksibel:</strong> Pelanggan dapat memilih <em>Pesan di Tempat (via QR Meja)</em> atau <em>Pre-Order Menu Sekarang</em> (bisa bayar DP 50% atau Lunas 100%). Kredit DP otomatis tercatat di sesi meja saat check-in.</li>
+      <li><strong>Fitur Baru — Peta Meja Reservasi Pelanggan:</strong>
+        <ol>
+          <li>Segera setelah reservasi berhasil, layar konfirmasi menampilkan <strong>Denah Lokasi Meja Anda</strong> dengan penanda berdenyut <strong>MEJA ANDA</strong> serta tombol <strong>Salin Link Peta Meja</strong> (<code>/booking?code=BK-XXXX</code>).</li>
+          <li>Ketika pelanggan tiba di kafe, cukup buka link tersebut atau masuk ke menu <code>/booking</code> → tab <strong>Peta Meja Reservasi Saya</strong> → masukkan Kode Booking (contoh demo: <code>BK-PWK-2041</code>).</li>
+          <li>Peta langsung menampilkan lantai/zona tujuan, petunjuk arah dari <em>Pintu Masuk</em>, dan posisi pasti meja yang dipesan sehingga pelanggan dapat langsung menuju mejanya tanpa bingung.</li>
+        </ol>
+      </li>
+    </ul>
+
+    <h3>3. Pesan Mandiri via Scan QR Meja (<code>/m/[cabang]/[meja]</code>)</h3>
+    <ol>
+      <li>Pelanggan memindai QR Code di meja, memilih menu, lalu mengisi catatan khusus per menu (misal: <em>less ice, less sugar, sambal dipisah</em>).</li>
+      <li>Klik <strong>Bayar &amp; Konfirmasi</strong>, pilih <strong>Makan di Sini</strong> (masukkan PIN 4 digit dari struk/kasir agar aman dari order iseng orang luar) atau <strong>Take Away</strong>.</li>
+      <li>Pelanggan dapat memantau status pesanan secara langsung (<em>Diterima → Dimasak → Siap Antar</em>) atau menekan tombol <strong>Pelayan</strong> untuk memanggil staf.</li>
+    </ol>
+  </section>
+
+  <!-- CHAPTER 7 -->
+  <section class="section-break">
+    <span class="chapter-tag">Bab 7</span>
+    <h2 class="chapter">Operasional Harian: Kasir POS, Dapur KDS &amp; Display TV</h2>
+
+    <h3>1. Layar Kasir POS (<code>/pos</code>) — Support PC, Tablet &amp; HP</h3>
+    <div class="flow-bar">
+      <span class="flow-pill">Wajib Pilih Meja / Take Away</span> →
+      <span class="flow-pill">Tambah Menu + Catatan</span> →
+      <span class="flow-pill">Bayar Langsung / Open Bill</span> →
+      <span class="flow-pill accent">Cetak Struk Otomatis &amp; Masuk Dapur</span>
+    </div>
+    <ul>
+      <li><strong>Wajib Pilih Meja Pertama Kali:</strong> Saat membuka POS, kasir langsung memilih meja (mode <em>Peta Denah</em> di Tablet/PC atau <em>Grid Cepat</em> di HP) agar pesanan tidak pernah salah meja.</li>
+      <li><strong>Menangani 3 Alur Pembayaran Kafe:</strong>
+        <ul>
+          <li><em>Bayar Langsung di Kasir (Tunai/QRIS):</em> Konfirmasi uang diterima &amp; kembalian → centang cetak otomatis → struk thermal tercetak &amp; pesanan masuk KDS.</li>
+          <li><em>Pesan Dahulu, Bayar Nanti (Open Bill):</em> Klik <strong>Simpan Open Bill</strong>. Jika tamu menambah order, cukup pilih meja yang sama lalu tambahkan item ke tab <strong>Order Baru</strong>. Saat tamu selesai, buka tab <strong>Open Bill</strong> → klik <strong>Lunasi Gabungan</strong> untuk mencetak 1 struk total.</li>
+          <li><em>Tamu Reservasi dengan DP Web:</em> Setelah Check-In dari <code>/dashboard/tables</code>, kredit DP otomatis muncul di tagihan meja dan langsung memotong sisa pembayaran.</li>
+        </ul>
+      </li>
+      <li><strong>Pengosongan Meja Aman (Anti Kebocoran Kas):</strong> Setelah lunas, kasir memilih status meja: <em>Perlu Bersih</em>, <em>Langsung Kosong</em>, atau <em>Masih Duduk</em>. Jika mencoba mengosongkan meja yang masih memiliki tagihan belum lunas, sistem mewajibkan <strong>PIN Otorisasi Manajer/Owner</strong> beserta alasan (tercatat di Audit Log).</li>
+      <li><strong>Tutup Shift &amp; Hitung Kas:</strong> Di akhir shift, klik <strong>Tutup Shift</strong> lalu masukkan uang tunai fisik di laci. Sistem otomatis menghitung selisih kas (<em>variance</em>) ke Laporan Keuangan.</li>
+    </ul>
+
+    <h3>2. Layar Dapur &amp; Bar — KDS (<code>/kds</code>)</h3>
+    <ul>
+      <li>Filter tiket berdasarkan stasiun (<strong>Semua Stasiun / Barista &amp; Bar / Dapur Panas / Pastry</strong>) dan klik tombol <strong>Layar Penuh</strong> untuk tampilan monitor dapur.</li>
+      <li>Alur status ketat satu arah: <strong>Mulai Masak</strong> → <strong>Tandai Siap Antar</strong> → <strong>Selesai Diantar</strong>. Klik item untuk melihat <strong>Standar Resep &amp; Takaran</strong> di panel bawah.</li>
+      <li>Jika bahan habis mendadak, klik <strong>Stok Menu (86)</strong> di pojok kanan atas untuk menonaktifkan menu secara instan di POS dan Website (akun Dapur hanya dapat mengubah ketersediaan stok, tidak dapat mengubah harga).</li>
+    </ul>
+
+    <h3>3. Layar Display Menu TV (<code>/display</code>)</h3>
+    <p>Login menggunakan akun khusus Display TV lalu klik <strong>Layar Penuh</strong>. Daftar menu, harga, status habis, promo berjalan, event mendatang, serta video produk otomatis tampil bergantian mengikuti pengaturan di <code>/dashboard/settings</code>.</p>
+  </section>
+
+  <!-- CHAPTER 8 & 9 -->
+  <section class="section-break">
+    <span class="chapter-tag">Bab 8</span>
+    <h2 class="chapter">Manajemen Karyawan, Absensi GPS/Wajah &amp; Penggajian</h2>
+
+    <h3>1. Portal Mandiri Karyawan di HP (<code>/attendance</code>)</h3>
+    <ol>
+      <li>Karyawan membuka <code>/attendance</code> dari browser HP, lalu login menggunakan <strong>Kode Karyawan</strong> (misal <code>EMP-003</code>) dan <strong>PIN Absen</strong>.</li>
+      <li><strong>Tab Absen GPS &amp; Wajah:</strong> Izinkan akses Lokasi GPS dan Kamera. Sistem memvalidasi jarak koordinat (Haversine radius meter kafe) serta verifikasi wajah (<em>Face Detection</em>) secara live. Tekan <strong>Absen Masuk</strong> saat mulai shift dan <strong>Absen Pulang</strong> saat selesai.</li>
+      <li><strong>Tab Riwayat &amp; Slip Gaji:</strong> Karyawan dapat memeriksa catatan kehadiran bulanan, status tepat waktu/terlambat, serta mengunduh <strong>Slip Gaji PDF resmi</strong> yang sudah disetujui Owner/Manajer.</li>
+    </ol>
+
+    <h3>2. Pengelolaan HR &amp; Payroll oleh Owner/Admin (<code>/dashboard/employees</code>)</h3>
+    <ul>
+      <li><strong>Tab Daftar Karyawan:</strong> Tambah/edit data staf, jabatan, cabang, skema gaji (Gaji Pokok, Tunjangan, Uang Makan/Hadir, Tarif Lembur, Rekening Bank) serta PIN absensi.</li>
+      <li><strong>Tab Absensi GPS &amp; Wajah:</strong> Pantau log absen lengkap dengan foto selfie, jarak GPS, status keterlambatan, dan input absen manual/izin jika diperlukan.</li>
+      <li><strong>Tab Payroll &amp; Slip Gaji:</strong> Pilih bulan → klik <strong>Hitung Payroll Bulanan</strong> (otomatis menghitung pokok, tunjangan, uang hadir, lembur, bonus, potongan telat &amp; kasbon) → tambahkan bonus/kasbon bila ada → ubah status ke <strong>Approve</strong> / <strong>Paid</strong> → <strong>Cetak Slip Gaji</strong> atau <strong>Kirim via WhatsApp</strong> ke karyawan.</li>
+      <li><strong>Tab Pengaturan GPS &amp; Face:</strong> Atur titik koordinat Latitude/Longitude kafe (1-klik ambil lokasi saat ini), radius maksimum absensi (meter), jam masuk standar, dan toleransi terlambat.</li>
+    </ul>
+
+    <span class="chapter-tag" style="margin-top: 12px;">Bab 9</span>
+    <h2 class="chapter">Laporan Keuangan Eksekutif &amp; Laba Rugi (P&amp;L)</h2>
+    <p>Halaman <code>/dashboard/reports</code> menyajikan pembukuan <strong>100% berbasis transaksi nyata</strong> tanpa angka simulasi, terdiri dari 5 tab analitik:</p>
+    <ol>
+      <li><strong>Ringkasan &amp; Laba Rugi (P&amp;L):</strong> Menghitung bertingkat dari <em>Penjualan Kotor (Gross) − Diskon = Penjualan Bersih (Net Sales) − HPP Resep BOM = Laba Kotor + Service Charge − Biaya MDR QRIS − Beban Gaji Karyawan (Approved/Paid) − Biaya Operasional (OPEX) = Laba Bersih Operasional</em>. Pajak PBJT dipisahkan rapi sebagai kewajiban setor Pemda.</li>
+      <li><strong>Arus Kas, Pajak &amp; Shift:</strong> Komposisi pembayaran QRIS vs Tunai, piutang Open Bill berjalan, titipan pajak PBJT, dan tabel <strong>Rekonsiliasi Tutup Shift Kasir</strong> (Kas Sistem vs Kas Fisik &amp; Selisih).</li>
+      <li><strong>Menu &amp; Kategori:</strong> Kontribusi omzet per kategori (Kopi, Makanan, Fasilitas Karaoke, dll.) dan tabel profitabilitas &amp; margin setiap menu.</li>
+      <li><strong>Pengeluaran (OPEX) &amp; Gaji:</strong> Catat biaya operasional harian (Listrik, Air, Gas LPG, Sewa, Belanja) langsung masuk ke P&amp;L, serta ringkasan beban Payroll bulanan.</li>
+      <li><strong>Transaksi &amp; Audit Void:</strong> Filter seluruh transaksi (Lunas, Open Bill, Void), log audit pembatalan order, serta daftar bahan baku menipis.</li>
+    </ol>
+    <div class="callout">
+      <strong>Export Laporan Siap Audit:</strong> Klik <strong>Export Excel</strong> di kanan atas untuk mengunduh workbook <strong>5-Sheet lengkap</strong> (P&amp;L, Metode Bayar &amp; Shift, Menu &amp; Kategori, Pengeluaran &amp; Payroll, Rincian Transaksi), atau klik <strong>Cetak / PDF A4</strong> untuk mencetak laporan eksekutif berkop logo kafe.
+    </div>
+  </section>
+
+  <!-- CHAPTER 10 -->
+  <section class="section-break">
+    <span class="chapter-tag">Bab 10</span>
+    <h2 class="chapter">Keamanan Transaksi &amp; Panduan Troubleshooting</h2>
+    <h3>Lapisan Perlindungan Transaksi Web &amp; QR Meja</h3>
+    <ul>
+      <li><strong>Kalkulasi Harga &amp; Promo 100% di Server:</strong> Harga menu, varian, diskon promo, service charge, dan pajak PBJT selalu dihitung ulang oleh backend Rust sehingga kebal manipulasi browser.</li>
+      <li><strong>Verifikasi Webhook HMAC-SHA256 &amp; Anti Double-Payment:</strong> Status lunas QRIS hanya diproses melalui tanda tangan kriptografi terverifikasi, bersifat idempoten, menolak order void/lunas, serta mengunci exact daftar order pada pelunasan gabungan Open Bill.</li>
+      <li><strong>Proteksi Sesi QR &amp; Otorisasi Peran:</strong> PIN sesi meja tidak pernah dibocorkan ke publik dan dilindungi rate-limit; pembatalan order wajib melalui endpoint <code>/void</code> dengan otorisasi Owner/Manajer; akun Dapur tidak bisa mengubah harga menu; serta mode Production otomatis memblokir simulasi pembayaran.</li>
+    </ul>
+
+    <h3>Troubleshooting Cepat</h3>
+    <table>
+      <thead>
+        <tr>
+          <th style="width: 30%;">Kendala</th>
+          <th>Solusi Cepat</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>HP/Tablet tidak bisa membuka IP lokal PC</td><td>Pastikan HP &amp; PC di Wi-Fi yang sama, cek Windows Firewall mengizinkan port <code>3000</code> dan <code>8080</code>, dan gunakan IP yang tampil di <code>jalankan-mycaffe.bat</code>.</td></tr>
+        <tr><td>Kamera / GPS tidak muncul saat absen HP</td><td>Browser mewajibkan HTTPS (atau localhost) untuk kamera/GPS penuh. Di jaringan HTTP lokal, sistem menyediakan mode fallback foto selfie agar absensi tetap lancar.</td></tr>
+        <tr><td>Struk masuk ke folder <code>struk-tercetak/</code> bukan ke kertas</td><td>Printer default Windows saat ini masih Virtual PDF. Buka <code>/dashboard/receipt</code> lalu pilih printer thermal fisik (Epson/Xprinter/Panda) dan simpan.</td></tr>
+        <tr><td>POS/KDS muncul pesan "Perangkat Belum Terdaftar"</td><td>Kunci Perangkat sedang aktif. Minta Owner membuat Kode Pairing di <code>/dashboard/devices</code> lalu buka link aktivasinya di perangkat tersebut.</td></tr>
+        <tr><td>Perubahan terbaru belum muncul di browser</td><td>Jalankan <code>hentikan-mycaffe.bat</code> lalu buka kembali <code>jalankan-mycaffe.bat</code> dan tekan <code>Ctrl + F5</code> di browser.</td></tr>
+      </tbody>
+    </table>
+
+    <div class="footer-note">
+      Dokumen Panduan Resmi CMS (Caffe Management System) • Pendopo Coffee Purwakarta • Seluruh modul telah teruji otomatis &amp; siap operasional.
+    </div>
+  </section>
+
+</body>
+</html>

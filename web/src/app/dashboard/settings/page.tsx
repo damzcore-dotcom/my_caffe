@@ -179,6 +179,10 @@ function AdminSettingsContent({
   const [openingHours, setOpeningHours] = useState("07:00 - 22:00");
   const [lateMins, setLateMins] = useState(15);
   const [dpPolicy, setDpPolicy] = useState("");
+  const [bookingFeeAmount, setBookingFeeAmount] = useState(50000);
+  const [bookingFeeMode, setBookingFeeMode] = useState<"deposit" | "table_fee">(
+    "deposit"
+  );
   const [branchOpen, setBranchOpen] = useState(true);
 
   // New promo form
@@ -257,6 +261,10 @@ function AdminSettingsContent({
         setOpeningHours(b.opening_hours);
         setLateMins(b.late_policy_minutes);
         setDpPolicy(b.dp_refund_policy);
+        setBookingFeeAmount(b.booking_fee_amount ?? 50000);
+        setBookingFeeMode(
+          b.booking_fee_mode === "table_fee" ? "table_fee" : "deposit"
+        );
         setBranchOpen(b.is_open);
       }
     } catch (e) {
@@ -282,6 +290,10 @@ function AdminSettingsContent({
       setOpeningHours(b.opening_hours);
       setLateMins(b.late_policy_minutes);
       setDpPolicy(b.dp_refund_policy);
+      setBookingFeeAmount(b.booking_fee_amount ?? 50000);
+      setBookingFeeMode(
+        b.booking_fee_mode === "table_fee" ? "table_fee" : "deposit"
+      );
       setBranchOpen(b.is_open);
     }
   }
@@ -374,6 +386,8 @@ function AdminSettingsContent({
           service_borne_by: serviceBorneBy,
           late_policy_minutes: Number(lateMins),
           dp_refund_policy: dpPolicy,
+          booking_fee_amount: Math.max(0, Number(bookingFeeAmount) || 0),
+          booking_fee_mode: bookingFeeMode,
           is_open: branchOpen,
         }),
       });
@@ -1670,6 +1684,73 @@ function AdminSettingsContent({
                     className="tabular-nums mt-1.5 w-full rounded-lg border border-[#DCE7DD] bg-[#FDFCF6] px-3 py-2 text-[#1F3A2B]"
                   />
                 </label>
+              </div>
+
+              {/* Booking Fee & Reservation Mode Configuration */}
+              <div className="space-y-3 rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-[#1F3A2B]">
+                    Pengaturan Booking Fee Meja (Reservasi Online)
+                  </p>
+                  <span className="tabular-nums rounded-md bg-[#E5F3E7] px-2 py-0.5 text-[11px] font-bold text-[#477A52]">
+                    {bookingFeeAmount === 0
+                      ? "Gratis Booking Meja"
+                      : formatRp(bookingFeeAmount)}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <label className="font-medium text-[#1F3A2B]">
+                    Nominal Booking Fee Meja (Rp)
+                    <input
+                      type="number"
+                      min={0}
+                      max={10000000}
+                      step={5000}
+                      value={bookingFeeAmount}
+                      onChange={(e) =>
+                        setBookingFeeAmount(Math.max(0, Number(e.target.value)))
+                      }
+                      className="tabular-nums mt-1.5 w-full rounded-lg border border-[#DCE7DD] bg-white px-3 py-2 text-[#1F3A2B]"
+                    />
+                    <span className="mt-1 block text-[10px] font-normal text-[#5C7265]">
+                      Isi 0 jika reservasi meja gratis. Jika pelanggan Pre-Order menu, Booking Fee tetap dijumlahkan secara terpisah.
+                    </span>
+                  </label>
+
+                  <div className="font-medium text-[#1F3A2B]">
+                    Perlakuan Booking Fee saat Check-In
+                    <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setBookingFeeMode("deposit")}
+                        className={`rounded-lg border px-2.5 py-2 text-left text-[11px] font-semibold transition-colors ${
+                          bookingFeeMode === "deposit"
+                            ? "border-[#5D9668] bg-[#5D9668] text-white"
+                            : "border-[#DCE7DD] bg-white text-[#5C7265] hover:bg-[#E5F3E7]"
+                        }`}
+                      >
+                        Saldo Deposit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setBookingFeeMode("table_fee")}
+                        className={`rounded-lg border px-2.5 py-2 text-left text-[11px] font-semibold transition-colors ${
+                          bookingFeeMode === "table_fee"
+                            ? "border-[#EE6C4D] bg-[#EE6C4D] text-white"
+                            : "border-[#DCE7DD] bg-white text-[#5C7265] hover:bg-[#FEF5D4]"
+                        }`}
+                      >
+                        Biaya Meja Murni
+                      </button>
+                    </div>
+                    <p className="mt-1 text-[10px] font-normal text-[#5C7265]">
+                      {bookingFeeMode === "deposit"
+                        ? "Booking Fee menjadi saldo deposit meja yang memotong tagihan saat makan di kafe."
+                        : "Booking Fee adalah biaya sewa/reservasi meja murni (tidak memotong tagihan menu)."}
+                    </p>
+                  </div>
+                </div>
               </div>
 
               <label className="block font-medium text-[#1F3A2B]">

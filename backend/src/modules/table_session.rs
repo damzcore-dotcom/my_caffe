@@ -16,6 +16,7 @@ use crate::modules::auth::{
     check_rate_limit, clear_failed_attempts, ensure_roles, ensure_tenant_access,
     record_failed_attempt, verify_secret, Claims, OptionalClaims,
 };
+use crate::modules::booking::compute_booking_eligible_dp_credit;
 use crate::modules::payment::compute_qris_mdr;
 use crate::state::{AppState, DataStore};
 
@@ -75,6 +76,8 @@ pub struct TableActiveBillResponse {
     pub unpaid_tax: i64,
     pub unpaid_total: i64,
     pub dp_credit: i64,
+    /// Exact deductible DP credit that will unlock if `active_booking` is checked in (0 for table_fee mode)
+    pub pending_booking_dp_credit: i64,
     pub net_unpaid_total: i64,
     pub paid_total: i64,
     pub elapsed_minutes: i64,
@@ -666,6 +669,11 @@ pub async fn get_table_active_bill(
 
     let now = Utc::now();
     let dp_credit = active_session.as_ref().map(|s| s.dp_credit).unwrap_or(0);
+    let pending_booking_dp_credit = active_booking
+        .as_ref()
+        .filter(|b| b.status != BookingStatus::CheckedIn)
+        .map(compute_booking_eligible_dp_credit)
+        .unwrap_or(0);
     let net_unpaid_total = (unpaid_total - dp_credit).max(0);
     let elapsed_minutes = active_session
         .as_ref()
@@ -693,6 +701,7 @@ pub async fn get_table_active_bill(
         unpaid_tax,
         unpaid_total,
         dp_credit,
+        pending_booking_dp_credit,
         net_unpaid_total,
         paid_total,
         elapsed_minutes,
@@ -831,13 +840,27 @@ pub async fn settle_table_session(
             )));
         }
 
+        // Distribute dp_credit_applied across settled orders so Payment.amount, Order.grand_total,
+        // Shift expected_cash, and Financial Reports all reconcile to the EXACT Rupiah collected!
+        let mut remaining_dp = dp_credit_applied;
         let mut broadcast_payments: Vec<(Uuid, Uuid, i64)> = Vec::new();
         for &idx in &unpaid_indices {
+            let ord_gross = store.orders[idx].grand_total;
+            let ord_dp_share = remaining_dp.min(ord_gross).max(0);
+            remaining_dp -= ord_dp_share;
+            let ord_net_cash = (ord_gross - ord_dp_share).max(0);
+
+            if ord_dp_share > 0 {
+                store.orders[idx].discount_amount += ord_dp_share;
+                store.orders[idx].grand_total = ord_net_cash;
+                if store.orders[idx].promo_code.is_none() {
+                    store.orders[idx].promo_code = Some("DP-BOOKING".to_string());
+                }
+            }
             store.orders[idx].payment_status = PaymentStatus::Paid;
             store.orders[idx].updated_at = now;
             let ord_id = store.orders[idx].id;
             let ord_num = store.orders[idx].order_number.clone();
-            let ord_total = store.orders[idx].grand_total;
 
             let pay = Payment {
                 id: Uuid::new_v4(),
@@ -848,15 +871,15 @@ pub async fn settle_table_session(
                 provider: "cash".to_string(),
                 external_ref: format!("CASH-TAB-{}", ord_num),
                 qris_payload: None,
-                amount: ord_total,
+                amount: ord_net_cash,
                 mdr_fee: 0,
                 status: PaymentStatus::Paid,
                 settled_order_ids: vec![ord_id],
-                dp_credit_applied: 0,
+                dp_credit_applied: ord_dp_share,
                 paid_at: Some(now),
                 created_at: now,
             };
-            broadcast_payments.push((ord_id, pay.id, ord_total));
+            broadcast_payments.push((ord_id, pay.id, ord_net_cash));
             store.payments.push(pay);
         }
 

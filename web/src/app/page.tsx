@@ -653,6 +653,15 @@ export default function PublicLandingPage() {
                   {landing.hero_secondary_cta_label}
                 </Link>
               </div>
+              <div className="mt-3">
+                <Link
+                  href="/booking?tab=map"
+                  className="inline-flex items-center gap-1.5 text-xs font-bold text-[#477A52] hover:underline"
+                >
+                  <MapPin className="h-3.5 w-3.5 text-[#EE6C4D]" />
+                  Sudah reservasi? Lihat Peta Lokasi Meja Anda →
+                </Link>
+              </div>
 
               {/* Balanced 3-Card Trust Highlights */}
               <div className="mt-7 grid grid-cols-3 gap-2 sm:mt-9 sm:gap-3.5">

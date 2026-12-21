@@ -327,6 +327,10 @@ pub fn build_router(state: AppState) -> Router {
             "/public/{cafe_slug}/branches",
             get(tenant::get_public_cafe_branches),
         )
+        .route(
+            "/public/bookings/lookup",
+            get(booking::lookup_public_booking_map),
+        )
         // Admin Landing Page CMS, Events, Receipt Template & Direct Image Uploads
         .route(
             "/admin/events",
@@ -2607,5 +2611,445 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(bad_booking.status(), StatusCode::BAD_REQUEST);
+
+        // 8. Public booking map lookup returns exact table & floor layout without exposing customer phone
+        let map_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/public/bookings/lookup?code=BK-PWK-2041")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(map_res.status(), StatusCode::OK);
+        let map_json = read_json(map_res).await;
+        assert_eq!(map_json["booking_code"], "BK-PWK-2041");
+        assert_eq!(map_json["table_code"], "M03");
+        assert!(!map_json["tables"].as_array().unwrap().is_empty());
+        assert!(map_json.get("customer_phone").is_none());
+    }
+
+    #[tokio::test]
+    async fn test_booking_fee_and_preorder_qris_pricing() {
+        let (app, state) = test_app();
+        let owner_token = login_as_owner(&app).await;
+
+        // 1. Owner configures Booking Fee = Rp75.000 in "table_fee" mode
+        let upd_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("PATCH")
+                    .uri(format!("/admin/branches/{}/settings", BRANCH_KEMANG))
+                    .header("authorization", format!("Bearer {}", owner_token))
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({
+                            "booking_fee_amount": 75000,
+                            "booking_fee_mode": "table_fee"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(upd_res.status(), StatusCode::OK);
+        let upd_branch = read_json(upd_res).await;
+        assert_eq!(upd_branch["booking_fee_amount"], 75000);
+        assert_eq!(upd_branch["booking_fee_mode"], "table_fee");
+
+        // Grab a free table & Eskober / Kopi Susu Warga menu
+        let (table_id, menu_id) = {
+            let store = state.store.read().await;
+            let table = store
+                .tables
+                .iter()
+                .find(|t| t.branch_id == BRANCH_KEMANG && t.status == crate::models::TableStatus::Available)
+                .unwrap();
+            let menu = store.menus.iter().find(|m| m.sku == "PND-SIG-01").unwrap();
+            (table.id, menu.id)
+        };
+
+        // 2. Create booking + pre-order (2x menu) & request QRIS with payment_plan = "dp50"
+        let start = (chrono::Utc::now() + chrono::Duration::hours(4)).to_rfc3339();
+        let bk_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/bookings")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({
+                            "branch_id": BRANCH_KEMANG,
+                            "table_id": table_id,
+                            "customer_name": "Budi Preorder",
+                            "customer_phone": "081234567890",
+                            "guest_count": 2,
+                            "start_time": start,
+                            "preorder_summary": "2x Kopi Susu Warga"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bk_res.status(), StatusCode::OK);
+        let bk_json = read_json(bk_res).await;
+        assert_eq!(bk_json["booking_fee_amount"], 75000);
+        assert_eq!(bk_json["booking_fee_mode"], "table_fee");
+        let bk_id = bk_json["id"].as_str().unwrap().to_string();
+
+        let ord_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/orders")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({
+                            "branch_id": BRANCH_KEMANG,
+                            "order_type": "booking_preorder",
+                            "booking_id": bk_id,
+                            "items": [{"menu_id": menu_id, "quantity": 2}]
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(ord_res.status(), StatusCode::OK);
+        let ord_json = read_json(ord_res).await;
+        let ord_id = ord_json["id"].as_str().unwrap().to_string();
+        let menu_grand_total = ord_json["grand_total"].as_i64().unwrap();
+        let expected_dp50_menu = (menu_grand_total + 1) / 2;
+
+        // Request QRIS with "dp50" -> must charge Booking Fee (75.000) + 50% of Menu Grand Total
+        let qris_dp_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/payments/qris")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({
+                            "order_id": ord_id,
+                            "provider": "midtrans",
+                            "payment_plan": "dp50"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(qris_dp_res.status(), StatusCode::OK);
+        let qris_dp_json = read_json(qris_dp_res).await;
+        assert_eq!(
+            qris_dp_json["amount"].as_i64().unwrap(),
+            75000 + expected_dp50_menu
+        );
+
+        // Request QRIS with "full" -> must charge Booking Fee (75.000) + 100% Menu Grand Total
+        let qris_full_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/payments/qris")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({
+                            "order_id": ord_id,
+                            "provider": "midtrans",
+                            "payment_plan": "full"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(qris_full_res.status(), StatusCode::OK);
+        let qris_full_json = read_json(qris_full_res).await;
+        assert_eq!(
+            qris_full_json["amount"].as_i64().unwrap(),
+            75000 + menu_grand_total
+        );
+
+        // Settle via sandbox QRIS webhook & check in -> table_fee mode must NOT add dp_credit
+        let sim_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/payments/qris/simulate-paid")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({ "external_ref": qris_full_json["external_ref"] }).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(sim_res.status(), StatusCode::OK);
+
+        let ci_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/bookings/{}/check-in", bk_id))
+                    .header("authorization", format!("Bearer {}", owner_token))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(ci_res.status(), StatusCode::OK);
+        let ci_json = read_json(ci_res).await;
+        assert_eq!(ci_json["table_session"]["dp_credit"], 0);
+
+        // Verify pre-order is automatically attached to TableSession & visible in Cashier Open Bill as Paid!
+        let bill_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/branches/{}/tables/{}/active-bill", BRANCH_KEMANG, table_id))
+                    .header("authorization", format!("Bearer {}", owner_token))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bill_res.status(), StatusCode::OK);
+        let bill_json = read_json(bill_res).await;
+        assert_eq!(bill_json["orders"].as_array().unwrap().len(), 1);
+        assert_eq!(bill_json["unpaid_orders_count"], 0);
+        assert_eq!(bill_json["paid_total"].as_i64().unwrap(), menu_grand_total);
+        assert_eq!(bill_json["dp_credit"], 0);
+
+        // 3. Now test DP 50% Pre-Order + "deposit" Booking Fee (Rp50.000) -> Cashier Open Bill MUST show exact 50% remaining balance + Rp50.000 deposit credit!
+        let upd_dep_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("PATCH")
+                    .uri(format!("/admin/branches/{}/settings", BRANCH_KEMANG))
+                    .header("authorization", format!("Bearer {}", owner_token))
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({
+                            "booking_fee_amount": 50000,
+                            "booking_fee_mode": "deposit"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(upd_dep_res.status(), StatusCode::OK);
+
+        let table2_id = {
+            let store = state.store.read().await;
+            store
+                .tables
+                .iter()
+                .find(|t| t.branch_id == BRANCH_KEMANG && t.status == crate::models::TableStatus::Available)
+                .unwrap()
+                .id
+        };
+        let bk2_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/bookings")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({
+                            "branch_id": BRANCH_KEMANG,
+                            "table_id": table2_id,
+                            "customer_name": "Sari DP50",
+                            "customer_phone": "081299988877",
+                            "guest_count": 2,
+                            "start_time": (chrono::Utc::now() + chrono::Duration::hours(5)).to_rfc3339(),
+                            "dp_amount": 50000 + expected_dp50_menu,
+                            "preorder_summary": "2x Kopi Susu Warga"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bk2_res.status(), StatusCode::OK);
+        let bk2_id = read_json(bk2_res).await["id"].as_str().unwrap().to_string();
+
+        let ord2_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/orders")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({
+                            "branch_id": BRANCH_KEMANG,
+                            "order_type": "booking_preorder",
+                            "booking_id": bk2_id,
+                            "items": [{"menu_id": menu_id, "quantity": 2}]
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(ord2_res.status(), StatusCode::OK);
+        let ord2_id = read_json(ord2_res).await["id"].as_str().unwrap().to_string();
+
+        // Pay Booking Fee (50.000) + DP 50% Menu via QRIS
+        let qris2_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/payments/qris")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({
+                            "order_id": ord2_id,
+                            "provider": "midtrans",
+                            "payment_plan": "dp50"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(qris2_res.status(), StatusCode::OK);
+        let qris2_ref = read_json(qris2_res).await["external_ref"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        let sim2_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/payments/qris/simulate-paid")
+                    .header("content-type", "application/json")
+                    .body(Body::from(json!({ "external_ref": qris2_ref }).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(sim2_res.status(), StatusCode::OK);
+
+        // Before check-in, POS active-bill must report pending_booking_dp_credit == 50000 (NOT 50000 + menu DP!)
+        let pre_bill_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/branches/{}/tables/{}/active-bill", BRANCH_KEMANG, table2_id))
+                    .header("authorization", format!("Bearer {}", owner_token))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(pre_bill_res.status(), StatusCode::OK);
+        let pre_bill_json = read_json(pre_bill_res).await;
+        assert_eq!(pre_bill_json["pending_booking_dp_credit"], 50000);
+
+        // Check-in attaches remaining 50% unpaid pre-order + Rp50.000 deposit credit
+        let ci2_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/bookings/{}/check-in", bk2_id))
+                    .header("authorization", format!("Bearer {}", owner_token))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(ci2_res.status(), StatusCode::OK);
+        let sess2_id = read_json(ci2_res).await["table_session"]["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        let bill2_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/branches/{}/tables/{}/active-bill", BRANCH_KEMANG, table2_id))
+                    .header("authorization", format!("Bearer {}", owner_token))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bill2_res.status(), StatusCode::OK);
+        let bill2_json = read_json(bill2_res).await;
+        let expected_remaining_menu = menu_grand_total - expected_dp50_menu;
+        assert_eq!(bill2_json["unpaid_orders_count"], 1);
+        assert_eq!(
+            bill2_json["unpaid_total"].as_i64().unwrap(),
+            expected_remaining_menu
+        );
+        assert_eq!(bill2_json["dp_credit"], 50000);
+        // Remaining 50% menu (28.875) covered cleanly by Rp50.000 deposit -> net_unpaid_total == 0!
+        assert_eq!(
+            bill2_json["net_unpaid_total"].as_i64().unwrap(),
+            (expected_remaining_menu - 50000).max(0)
+        );
+
+        // Settle combined Open Bill -> verify Payment.amount matches net_payable (0 cash collected, dp_credit_applied == remaining_menu)
+        let settle_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/table-sessions/{}/settle", sess2_id))
+                    .header("authorization", format!("Bearer {}", owner_token))
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({
+                            "method": "cash",
+                            "cash_received": 0,
+                            "close_table": true,
+                            "mark_cleaning": false
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(settle_res.status(), StatusCode::OK);
+        let settle_json = read_json(settle_res).await;
+        assert_eq!(
+            settle_json["dp_credit_applied"].as_i64().unwrap(),
+            expected_remaining_menu
+        );
+        assert_eq!(settle_json["total_paid"].as_i64().unwrap(), 0);
     }
 }

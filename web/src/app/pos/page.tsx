@@ -335,18 +335,27 @@ function CashierPosContent({
     : Math.floor(((net + serviceCharge) * pbjtBps) / 10000);
   const grandTotal = net + serviceCharge + pbjtTax;
 
-  // Auto-detect Reservation DP Credit (either already checked-in session dp_credit OR pending/confirmed booking on this table!)
-  const pendingBookingWithDp =
+  // Auto-detect any unchecked-in Reservation on this table & exact server-computed deductible DP credit!
+  // Respects Branch setting: "table_fee" (Biaya Meja Murni -> Rp0 credit) vs "deposit" (Saldo Deposit -> booking_fee_amount)
+  const pendingBooking =
     needsTable &&
     tableBill?.active_booking &&
-    tableBill.active_booking.status !== "checked_in" &&
-    tableBill.active_booking.dp_amount > 0
+    tableBill.active_booking.status !== "checked_in"
       ? tableBill.active_booking
       : null;
+  const pendingBookingEligibleDp = pendingBooking
+    ? typeof tableBill?.pending_booking_dp_credit === "number"
+      ? tableBill.pending_booking_dp_credit
+      : pendingBooking.booking_fee_mode === "table_fee"
+      ? 0
+      : pendingBooking.preorder_summary
+      ? Math.min(pendingBooking.booking_fee_amount ?? 0, pendingBooking.dp_amount)
+      : pendingBooking.dp_amount
+    : 0;
   const availableDpCredit = needsTable
     ? tableBill?.dp_credit && tableBill.dp_credit > 0
       ? tableBill.dp_credit
-      : pendingBookingWithDp?.dp_amount || 0
+      : pendingBookingEligibleDp
     : 0;
   const appliedDpPreview =
     applyDpInDirectPay && availableDpCredit > 0
@@ -449,12 +458,12 @@ function CashierPosContent({
           : selectedTable!.label;
 
       // 0. For Dine-In / Booking, ensure an active TableSession exists.
-      // If table has an unchecked-in reservation, automatically check-in so DP credit attaches!
+      // If table has an unchecked-in reservation, automatically check-in so DP credit & pre-orders attach!
       let activeSessionId: string | null = null;
       if (needsTable && selectedTable) {
-        if (pendingBookingWithDp) {
+        if (pendingBooking) {
           const checkin = await authFetch<{ table_session: TableSession }>(
-            `/bookings/${pendingBookingWithDp.id}/check-in`,
+            `/bookings/${pendingBooking.id}/check-in`,
             { method: "POST" }
           );
           activeSessionId = checkin.table_session.id;
@@ -1208,21 +1217,31 @@ function CashierPosContent({
             </div>
           )}
 
-          {/* Active Reservation DP Credit Banner (Instant Check-In + DP Visibility) */}
-          {needsTable && pendingBookingWithDp && (
+          {/* Active Reservation Banner (Instant Check-In + Exact Deposit vs Table Fee Visibility) */}
+          {needsTable && pendingBooking && (
             <div className="mt-2.5 shrink-0 rounded-xl border border-[#F5DF98] bg-[#FEF5D4] px-3 py-2 text-[11px]">
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
                   <p className="truncate font-extrabold text-[#92400E]">
-                    📅 Reservasi: {pendingBookingWithDp.customer_name}
+                    📅 Reservasi: {pendingBooking.customer_name} ({pendingBooking.booking_code})
                   </p>
                   <p className="text-[10px] font-bold text-[#B45309]">
-                    Kredit DP {formatRp(pendingBookingWithDp.dp_amount)} siap memotong tagihan
+                    {pendingBookingEligibleDp > 0
+                      ? `Saldo Deposit ${formatRp(pendingBookingEligibleDp)} siap memotong tagihan`
+                      : pendingBooking.booking_fee_mode === "table_fee" &&
+                        (pendingBooking.booking_fee_amount ?? 0) > 0
+                      ? `Booking Fee ${formatRp(pendingBooking.booking_fee_amount ?? 0)} (Biaya Meja Murni — tidak memotong menu)`
+                      : "Reservasi terkonfirmasi • Klik Check-In saat tamu tiba"}
                   </p>
+                  {pendingBooking.preorder_summary && (
+                    <p className="mt-0.5 truncate text-[10px] font-semibold text-[#1F3A2B]">
+                      Pre-Order: {pendingBooking.preorder_summary}
+                    </p>
+                  )}
                 </div>
                 <button
                   disabled={busy}
-                  onClick={() => handleQuickCheckInBooking(pendingBookingWithDp.id)}
+                  onClick={() => handleQuickCheckInBooking(pendingBooking.id)}
                   className="shrink-0 rounded-lg bg-[#5D9668] px-2.5 py-1.5 text-[10px] font-extrabold text-white hover:bg-[#477A52]"
                 >
                   Check-In
@@ -1326,9 +1345,18 @@ function CashierPosContent({
                         className="rounded-2xl border border-[#F5DF98] bg-[#FEF5D4]/35 p-3 text-xs"
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="font-extrabold text-[#1F3A2B]">
-                            Order #{idx + 1} • {ord.order_number}
-                          </span>
+                          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                            <span className="font-extrabold text-[#1F3A2B]">
+                              Order #{idx + 1} • {ord.order_number}
+                            </span>
+                            {ord.order_type === "booking_preorder" && (
+                              <span className="rounded-md bg-[#E3F0FB] px-1.5 py-0.5 text-[10px] font-extrabold text-[#1D4ED8]">
+                                {ord.promo_code === "DP-50%-PREORDER"
+                                  ? "Pre-Order (Sisa 50%)"
+                                  : "Pre-Order Web"}
+                              </span>
+                            )}
+                          </div>
                           <div className="flex items-center gap-1">
                             <span className="rounded-md bg-[#E5F3E7] px-1.5 py-0.5 text-[10px] font-bold text-[#2F855A]">
                               {kitchenBadge}
@@ -1362,7 +1390,11 @@ function CashierPosContent({
                           ))}
                         </div>
                         <div className="mt-2 flex justify-between border-t border-dashed border-[#DCE7DD] pt-1.5 text-[11px] font-extrabold">
-                          <span className="text-[#5C7265]">Total (+Service &amp; PBJT)</span>
+                          <span className="text-[#5C7265]">
+                            {ord.promo_code === "DP-50%-PREORDER" && !isPaid
+                              ? `Sisa 50% (Sudah DP ${formatRp(ord.discount_amount)})`
+                              : "Total (+Service & PBJT)"}
+                          </span>
                           <span className="tabular-nums text-[#1F3A2B]">
                             {formatRp(ord.grand_total)}
                           </span>
@@ -1906,8 +1938,8 @@ function CashierPosContent({
                     </p>
                     <p className="text-[10px] font-semibold text-[#115E59]">
                       DP tersedia {formatRp(availableDpCredit)}
-                      {pendingBookingWithDp
-                        ? ` (${pendingBookingWithDp.customer_name} • otomatis Check-In)`
+                      {pendingBooking
+                        ? ` (${pendingBooking.customer_name} • otomatis Check-In)`
                         : ""}
                     </p>
                   </div>

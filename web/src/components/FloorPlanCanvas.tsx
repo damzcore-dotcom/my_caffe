@@ -220,6 +220,7 @@ export interface FloorPlanCanvasProps {
   zoom?: number;
   selectedTableId?: string | null;
   selectedLandmarkId?: string | null;
+  guestHighlightTableId?: string | null;
   onSelectTable?: (table: CafeTable) => void;
   onSelectLandmark?: (landmark: FloorLandmark) => void;
   onMoveTable?: (tableId: string, x: number, y: number) => void;
@@ -237,6 +238,7 @@ export function FloorPlanCanvas({
   zoom = 1,
   selectedTableId,
   selectedLandmarkId,
+  guestHighlightTableId,
   onSelectTable,
   onSelectLandmark,
   onMoveTable,
@@ -384,6 +386,10 @@ export function FloorPlanCanvas({
             const x = table.pos_x <= 20 && table.pos_y <= 20 ? table.pos_x * 150 : table.pos_x;
             const y = table.pos_x <= 20 && table.pos_y <= 20 ? table.pos_y * 130 : table.pos_y;
             const isSel = selectedTableId === table.id;
+            const isGuestTarget =
+              Boolean(guestHighlightTableId) && guestHighlightTableId === table.id;
+            const isGuestDimmed =
+              Boolean(guestHighlightTableId) && guestHighlightTableId !== table.id;
             const isDraggingThis = drag?.kind === "table" && drag.id === table.id;
 
             const shapeCls =
@@ -428,19 +434,32 @@ export function FloorPlanCanvas({
                   height: `${h}px`,
                   transform: `rotate(${table.rotation || 0}deg)`,
                 }}
-                className={`absolute z-20 flex flex-col items-center justify-center border-2 p-2 text-center shadow-sm transition-shadow ${shapeCls} ${meta.bg} ${meta.border} ${
+                className={`absolute flex flex-col items-center justify-center border-2 p-2 text-center shadow-sm transition-all ${shapeCls} ${
+                  isGuestTarget
+                    ? "z-40 border-[#EE6C4D] bg-[#FEF5D4] ring-4 ring-[#EE6C4D]/55 shadow-xl scale-[1.06]"
+                    : `z-20 ${meta.bg} ${meta.border}`
+                } ${
+                  isGuestDimmed ? "opacity-45" : ""
+                } ${
                   editable
                     ? "cursor-grab active:cursor-grabbing"
                     : "cursor-pointer hover:scale-[1.03] hover:shadow-md"
-                } ${isSel ? "z-30 ring-4 ring-[#EE6C4D]/55 shadow-lg" : ""} ${
+                } ${isSel && !isGuestTarget ? "z-30 ring-4 ring-[#EE6C4D]/55 shadow-lg" : ""} ${
                   isDraggingThis ? "z-40 opacity-95 shadow-2xl" : ""
                 }`}
               >
                 <TableChairs
                   capacity={table.capacity}
                   shape={table.shape}
-                  chairClass={meta.chair}
+                  chairClass={isGuestTarget ? "bg-[#EE6C4D]" : meta.chair}
                 />
+
+                {/* Pulsing Beacon Pin for Reserved Guest Table Wayfinding */}
+                {isGuestTarget && (
+                  <span className="pointer-events-none absolute -top-3.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#EE6C4D] px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-white shadow-md animate-bounce">
+                    MEJA ANDA
+                  </span>
+                )}
 
                 {/* Live Timer Badge for Occupied Tables */}
                 {!editable && table.status === "occupied" && summary?.session_id && (

@@ -771,7 +771,12 @@ pub async fn get_admin_reports(
             d_entry.2 += order_cogs;
         }
 
-        let pay = store.payments.iter().find(|p| p.order_id == o.id);
+        // Match ONLY settled (Paid) payment covering this order (including multi-order Combined Open Bill QRIS)
+        // so expired/failed QRIS attempts never misclassify a later Cash payment!
+        let pay = store.payments.iter().find(|p| {
+            p.status == PaymentStatus::Paid
+                && (p.order_id == o.id || p.settled_order_ids.contains(&o.id))
+        });
         let payment_method = match pay.map(|p| &p.method) {
             Some(PaymentMethod::Cash) => {
                 if !is_void {
@@ -784,7 +789,10 @@ pub async fn get_admin_reports(
                 if !is_void {
                     qris_count += 1;
                     qris_total += o.grand_total;
-                    qris_mdr += pay.map(|p| p.mdr_fee).unwrap_or(0);
+                    // Count QRIS MDR fee only once per payment (on primary order_id) to avoid double counting combined bills
+                    if pay.map(|p| p.order_id == o.id).unwrap_or(false) {
+                        qris_mdr += pay.map(|p| p.mdr_fee).unwrap_or(0);
+                    }
                 }
                 "QRIS Dinamis".to_string()
             }

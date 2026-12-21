@@ -368,12 +368,24 @@ pub struct Branch {
     pub service_borne_by: String, // "customer" | "cafe"
     pub late_policy_minutes: i32,
     pub dp_refund_policy: String,
+    #[serde(default = "default_booking_fee_amount")]
+    pub booking_fee_amount: i64,
+    #[serde(default = "default_booking_fee_mode")]
+    pub booking_fee_mode: String, // "deposit" (cuts bill) | "table_fee" (separate table reservation fee)
     pub is_open: bool,
     pub active_cashier_name: Option<String>,
 }
 
 fn default_customer_payer() -> String {
     "customer".to_string()
+}
+
+fn default_booking_fee_amount() -> i64 {
+    50_000
+}
+
+fn default_booking_fee_mode() -> String {
+    "deposit".to_string()
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -514,6 +526,10 @@ pub struct Booking {
     pub start_time: DateTime<Utc>,
     pub end_time: DateTime<Utc>,
     pub dp_amount: i64,
+    #[serde(default = "default_booking_fee_amount")]
+    pub booking_fee_amount: i64,
+    #[serde(default = "default_booking_fee_mode")]
+    pub booking_fee_mode: String, // "deposit" | "table_fee"
     pub dp_paid: bool,
     #[serde(default)]
     pub dp_credit_transferred: bool,

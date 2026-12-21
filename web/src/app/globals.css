@@ -891,6 +891,16 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* Prevent bare CSS Grid containers & grid children from blowing out horizontally on mobile */
+@layer base {
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .grid > * {
+    min-width: 0;
+  }
+}
+
 .font-display {
   font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
   letter-spacing: -0.025em;

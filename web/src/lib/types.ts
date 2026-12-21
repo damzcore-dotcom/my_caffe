@@ -61,6 +61,8 @@ export interface Branch {
   service_borne_by?: "customer" | "cafe";
   late_policy_minutes: number;
   dp_refund_policy: string;
+  booking_fee_amount?: number;
+  booking_fee_mode?: "deposit" | "table_fee";
   is_open: boolean;
   active_cashier_name?: string | null;
 }
@@ -246,6 +248,7 @@ export interface TableActiveBillResponse {
   unpaid_tax: number;
   unpaid_total: number;
   dp_credit: number;
+  pending_booking_dp_credit?: number;
   net_unpaid_total: number;
   paid_total: number;
   elapsed_minutes: number;
@@ -282,6 +285,8 @@ export interface Booking {
   start_time: string;
   end_time: string;
   dp_amount: number;
+  booking_fee_amount?: number;
+  booking_fee_mode?: "deposit" | "table_fee";
   dp_paid: boolean;
   hold_expires_at?: string | null;
   status: BookingStatus;

@@ -160,9 +160,13 @@ pub async fn create_order(
         ensure_tenant_access(claims, branch.tenant_id)?;
     }
 
-    // Strict session validation: ONLY DineIn orders may attach to a table_session_id (prevents cross-table bill injection!)
+    // Strict session validation:
+    // - Public guest QR orders may ONLY attach to DineIn with verified 4-digit session PIN.
+    // - Authenticated staff POS orders may attach to an active table session for DineIn or BookingPreorder.
     let mut resolved_table_label = payload.table_label.clone();
-    let validated_session_id: Option<Uuid> = if payload.order_type == OrderType::DineIn {
+    let validated_session_id: Option<Uuid> = if payload.order_type == OrderType::DineIn
+        || (is_from_pos && payload.order_type == OrderType::BookingPreorder)
+    {
         if !is_from_pos {
             let session_id = payload.table_session_id.ok_or_else(|| {
                 AppError::BadRequest("Sesi meja aktif wajib dipilih untuk order QR meja".into())

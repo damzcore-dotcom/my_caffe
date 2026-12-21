@@ -9,7 +9,10 @@ import {
   CheckCircle2,
   Clock,
   Coffee,
+  Copy,
+  MapPin,
   Minus,
+  Navigation,
   Plus,
   QrCode,
   Search,
@@ -18,16 +21,43 @@ import {
   Users,
   UtensilsCrossed,
 } from "lucide-react";
-import { apiFetch, DEFAULT_CAFE_SLUG, formatRp } from "@/lib/api";
+import { apiFetch, DEFAULT_CAFE_SLUG, formatRp, formatTimeWib } from "@/lib/api";
 import type {
   Booking,
   Branch,
+  BranchFloorLayoutResponse,
   CafeTable,
+  FloorLandmark,
   Order,
   Payment,
   PublicMenuItem,
 } from "@/lib/types";
 import { QrisModal } from "@/components/QrisModal";
+import { FloorPlanCanvas } from "@/components/FloorPlanCanvas";
+
+interface PublicBookingMapLookup {
+  booking_code: string;
+  customer_name: string;
+  guest_count: number;
+  status: string;
+  start_time: string;
+  end_time: string;
+  dp_amount: number;
+  dp_paid: boolean;
+  preorder_summary?: string | null;
+  branch_id: string;
+  branch_name: string;
+  branch_address: string;
+  branch_city: string;
+  table_id: string;
+  table_code: string;
+  table_label: string;
+  floor: string;
+  capacity: number;
+  floors: string[];
+  tables: CafeTable[];
+  landmarks: FloorLandmark[];
+}
 
 interface PreorderLine {
   menu: PublicMenuItem;
@@ -40,10 +70,22 @@ function PublicBookingContent() {
   const initialBranch = searchParams.get("branch") || "purwakarta";
   const initialGuests = Number(searchParams.get("guests") || 2);
   const initialFacility = searchParams.get("facility") || "";
+  const initialCode = (searchParams.get("code") || "").trim().toUpperCase();
+  const initialTabParam = searchParams.get("tab");
+
+  const [pageMode, setPageMode] = useState<"reserve" | "map">(
+    initialCode || initialTabParam === "map" ? "map" : "reserve"
+  );
+  const [lookupCode, setLookupCode] = useState(initialCode);
+  const [lookupLoading, setLookupLoading] = useState(false);
+  const [lookupError, setLookupError] = useState<string | null>(null);
+  const [lookupResult, setLookupResult] = useState<PublicBookingMapLookup | null>(null);
+  const [copiedMapLink, setCopiedMapLink] = useState(false);
 
   const [branches, setBranches] = useState<Branch[]>([]);
   const [selectedSlug, setSelectedSlug] = useState(initialBranch);
   const [tables, setTables] = useState<CafeTable[]>([]);
+  const [landmarks, setLandmarks] = useState<FloorLandmark[]>([]);
   const [selectedTableId, setSelectedTableId] = useState("");
 
   // Menu catalog for interactive Pre-Order
@@ -55,7 +97,7 @@ function PublicBookingContent() {
   // 2-Mode Booking Choice: "at_venue" (Pesan di Tempat) | "preorder" (Pre-Order Sekarang)
   const [orderOption, setOrderOption] = useState<"at_venue" | "preorder">("at_venue");
   const [preorderCart, setPreorderCart] = useState<PreorderLine[]>([]);
-  const [paymentChoice, setPaymentChoice] = useState<"dp50" | "full">("dp50");
+  const [paymentChoice, setPaymentChoice] = useState<"dp50" | "full">("full");
 
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
@@ -94,16 +136,68 @@ function PublicBookingContent() {
   const activeBranch =
     branches.find((b) => b.slug === selectedSlug) || branches[0];
 
+  const fetchBookingMap = useCallback(async (codeToSearch: string) => {
+    const clean = codeToSearch.trim().toUpperCase();
+    if (!clean) {
+      setLookupError("Masukkan kode reservasi Anda (contoh: BK-PWK-2041).");
+      return;
+    }
+    setLookupLoading(true);
+    setLookupError(null);
+    try {
+      const res = await apiFetch<PublicBookingMapLookup>(
+        `/public/bookings/lookup?code=${encodeURIComponent(clean)}`
+      );
+      setLookupResult(res);
+    } catch (err) {
+      setLookupResult(null);
+      setLookupError(
+        err instanceof Error
+          ? err.message
+          : "Kode reservasi tidak ditemukan. Periksa kembali kode Anda."
+      );
+    } finally {
+      setLookupLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (initialCode) {
+      fetchBookingMap(initialCode);
+    }
+  }, [initialCode, fetchBookingMap]);
+
+  function copyReservationMapLink(code: string) {
+    if (typeof window === "undefined") return;
+    const url = `${window.location.origin}/booking?code=${encodeURIComponent(code)}`;
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(url).catch(() => {});
+    } else {
+      const ta = document.createElement("textarea");
+      ta.value = url;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      document.body.removeChild(ta);
+    }
+    setCopiedMapLink(true);
+    setTimeout(() => setCopiedMapLink(false), 2600);
+  }
+
   const loadBranchData = useCallback(async () => {
     if (!activeBranch) return;
     try {
-      const [tablesRes, menuRes] = await Promise.all([
-        apiFetch<CafeTable[]>(`/branches/${activeBranch.id}/tables`),
+      const [layoutRes, menuRes] = await Promise.all([
+        apiFetch<BranchFloorLayoutResponse>(`/branches/${activeBranch.id}/floor-layout`),
         apiFetch<{ categories: string[]; items: PublicMenuItem[] }>(
           `/public/${DEFAULT_CAFE_SLUG}/${activeBranch.slug}/menu`
         ),
       ]);
+      const tablesRes = layoutRes.tables || [];
       setTables(tablesRes);
+      setLandmarks(layoutRes.landmarks || []);
       setMenuItems(menuRes.items);
       setMenuCategories(["Favorit", ...menuRes.categories]);
 
@@ -175,15 +269,28 @@ function PublicBookingContent() {
       : Math.floor(((preorderSubtotal + estService) * pbjtBps) / 10000);
   const preorderGrandTotal = preorderSubtotal + estService + estPbjt;
 
-  // DP Calculation:
-  // - Pesan di Tempat: DP komitmen Rp100.000 (memotong tagihan akhir)
-  // - Pre-Order Sekarang: DP 50% (min Rp50.000) atau Lunas 100%
-  const payableNow =
+  // Configurable Booking Fee Meja (from Branch Settings) + Separate Pre-Order Menu Calculation:
+  // - Pesan di Tempat: Booking Fee Meja (default Rp50.000, configurable in Admin)
+  // - Pre-Order Sekarang:
+  //   - Lunas 100%: Booking Fee Meja + 100% Total Pre-Order Menu & Pajak
+  //   - DP 50% Menu: Booking Fee Meja + 50% Total Pre-Order Menu & Pajak (sisa 50% menu dibayar di kasir)
+  const bookingFeeAmount = Math.max(0, activeBranch?.booking_fee_amount ?? 50000);
+  const bookingFeeMode =
+    activeBranch?.booking_fee_mode === "table_fee" ? "table_fee" : "deposit";
+  const menuPayableNow =
     orderOption === "preorder" && preorderCart.length > 0
       ? paymentChoice === "full"
         ? preorderGrandTotal
-        : Math.max(50000, Math.round(preorderGrandTotal * 0.5))
-      : 100000;
+        : Math.ceil(preorderGrandTotal / 2)
+      : 0;
+  const remainingMenuAtCashier =
+    orderOption === "preorder" && preorderCart.length > 0
+      ? Math.max(0, preorderGrandTotal - menuPayableNow)
+      : 0;
+  const totalCombinedOrder =
+    bookingFeeAmount +
+    (orderOption === "preorder" && preorderCart.length > 0 ? preorderGrandTotal : 0);
+  const payableNow = bookingFeeAmount + menuPayableNow;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -251,12 +358,13 @@ function PublicBookingContent() {
           }),
         });
 
-        // Open dynamic QRIS immediately for Pre-Order checkout
+        // Open dynamic QRIS immediately for Pre-Order checkout (exact server-verified Booking Fee + payment_plan)
         const payment = await apiFetch<Payment>("/payments/qris", {
           method: "POST",
           body: JSON.stringify({
             order_id: createdOrder.id,
             provider: "midtrans",
+            payment_plan: paymentChoice,
           }),
         });
         setActiveQris({ payment, orderNumber: createdOrder.order_number });
@@ -301,73 +409,312 @@ function PublicBookingContent() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-4 py-8 sm:py-10">
-        {confirmed ? (
-          <div className="mx-auto max-w-lg rounded-3xl border-2 border-[#B8DABF] bg-white p-8 text-center shadow-lg">
-            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-[#E5F3E7] text-[#2F855A]">
-              <CheckCircle2 className="h-9 w-9" />
-            </div>
-            <span className="mt-4 inline-block rounded-full bg-[#FEF5D4] px-3 py-1 text-xs font-extrabold text-[#B45309]">
-              Meja Ditahan 10 Menit Selama Pembayaran
-            </span>
-            <h1 className="font-display mt-2 text-3xl font-extrabold">
-              {confirmed.booking.booking_code}
-            </h1>
-            <p className="mt-2 text-sm text-[#5C7265]">
-              Atas nama <strong>{confirmed.booking.customer_name}</strong> untuk{" "}
-              <strong>{confirmed.booking.guest_count} orang</strong> di{" "}
-              <strong>{confirmed.booking.table_label}</strong> ({activeBranch?.name}).
+      <main className="mx-auto max-w-6xl px-4 py-6 sm:py-10">
+        {/* Top 2-Mode Switcher: Buat Reservasi vs Peta Meja Reservasi Saya */}
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+          <div className="inline-flex w-full rounded-2xl border border-[#B8DABF] bg-white p-1 shadow-2xs sm:w-auto">
+            <button
+              type="button"
+              onClick={() => setPageMode("reserve")}
+              className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-extrabold transition sm:flex-none sm:px-4 ${
+                pageMode === "reserve"
+                  ? "bg-[#5D9668] text-white shadow-xs"
+                  : "text-[#5C7265] hover:text-[#1F3A2B]"
+              }`}
+            >
+              <Calendar className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">Buat Reservasi Baru</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setPageMode("map")}
+              className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-extrabold transition sm:flex-none sm:px-4 ${
+                pageMode === "map"
+                  ? "bg-[#EE6C4D] text-white shadow-xs"
+                  : "text-[#5C7265] hover:text-[#1F3A2B]"
+              }`}
+            >
+              <Navigation className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">Peta Meja Reservasi Saya</span>
+            </button>
+          </div>
+          {pageMode === "reserve" && (
+            <p className="text-xs font-medium text-[#5C7265]">
+              Sudah punya kode booking? Klik <strong>Peta Meja Reservasi Saya</strong> untuk lihat denah lokasi meja Anda.
             </p>
-            <div className="mt-5 space-y-2 rounded-2xl bg-[#E5F3E7]/60 p-4 text-left text-xs">
-              <div className="flex justify-between">
-                <span className="text-[#5C7265]">DP / Pembayaran</span>
-                <span className="tabular-nums font-extrabold text-[#1F3A2B]">
-                  {formatRp(confirmed.booking.dp_amount)}
+          )}
+        </div>
+
+        {/* ==================== MODE 2: PETA MEJA RESERVASI SAYA ==================== */}
+        {pageMode === "map" ? (
+          <div className="space-y-6">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                fetchBookingMap(lookupCode);
+              }}
+              className="rounded-3xl border-2 border-[#B8DABF] bg-white p-5 shadow-xs sm:p-6"
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E5F3E7] px-3 py-1 text-[11px] font-extrabold text-[#477A52]">
+                  <MapPin className="h-3.5 w-3.5" />
+                  Panduan Lokasi Meja Saat Tiba di Kafe
                 </span>
               </div>
-              {confirmed.booking.preorder_summary ? (
-                <div className="flex justify-between gap-4">
-                  <span className="text-[#5C7265]">Pre-Order Menu</span>
-                  <span className="text-right font-bold">
-                    {confirmed.booking.preorder_summary}
-                  </span>
+              <h1 className="font-display mt-2 text-2xl font-extrabold text-[#1F3A2B] sm:text-3xl">
+                Temukan Nomor &amp; Posisi Meja Reservasi Anda
+              </h1>
+              <p className="mt-1 text-xs text-[#5C7265] sm:text-sm">
+                Masukkan kode reservasi Anda untuk melihat peta denah ruangan beserta penanda <strong>MEJA ANDA</strong> dari Pintu Masuk.
+              </p>
+
+              <div className="mt-4 flex flex-col gap-2.5 sm:flex-row">
+                <div className="relative flex-1">
+                  <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#5D9668]" />
+                  <input
+                    type="text"
+                    required
+                    value={lookupCode}
+                    onChange={(e) => setLookupCode(e.target.value.toUpperCase())}
+                    placeholder="Masukkan Kode Booking (contoh: BK-PWK-2041)"
+                    className="w-full rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] py-3 pl-10 pr-4 font-mono text-sm font-extrabold uppercase text-[#1F3A2B] focus:border-[#5D9668] focus:outline-none"
+                  />
                 </div>
-              ) : (
-                <div className="flex justify-between gap-4">
-                  <span className="text-[#5C7265]">Pilihan Menu</span>
-                  <span className="font-bold text-[#477A52]">
-                    Pesan di Tempat (via QR Meja)
-                  </span>
+                <button
+                  type="submit"
+                  disabled={lookupLoading}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#EE6C4D] px-6 py-3 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#DC5A3B] disabled:opacity-60"
+                >
+                  <Navigation className="h-4 w-4" />
+                  {lookupLoading ? "Mencari Denah..." : "Tampilkan Peta Meja"}
+                </button>
+              </div>
+
+              <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] text-[#5C7265]">
+                <span>Contoh kode aktif demo:</span>
+                {["BK-PWK-2041", "BK-PWK-2042", "BK-PWK-2043"].map((sample) => (
+                  <button
+                    key={sample}
+                    type="button"
+                    onClick={() => {
+                      setLookupCode(sample);
+                      fetchBookingMap(sample);
+                    }}
+                    className="rounded-lg border border-[#DCE7DD] bg-[#FDFCF6] px-2.5 py-1 font-mono font-bold text-[#1F3A2B] hover:border-[#5D9668] hover:bg-[#E5F3E7]"
+                  >
+                    {sample}
+                  </button>
+                ))}
+              </div>
+
+              {lookupError && (
+                <div className="mt-4 rounded-xl border border-[#F3BFC2] bg-[#FCE4E4] px-4 py-3 text-xs font-bold text-[#DC2626]">
+                  {lookupError}
                 </div>
               )}
-              {confirmed.order && (
-                <div className="flex justify-between border-t border-[#B8DABF] pt-2">
-                  <span className="text-[#5C7265]">Nomor Pre-Order Dapur</span>
-                  <span className="font-extrabold text-[#EE6C4D]">
-                    {confirmed.order.order_number}
+            </form>
+
+            {lookupResult && (
+              <div className="space-y-5">
+                {/* Guest Wayfinding Ticket Card */}
+                <div className="rounded-3xl border-2 border-[#EE6C4D]/50 bg-white p-5 shadow-sm sm:p-6">
+                  <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#DCE7DD] pb-4">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="rounded-full bg-[#FEF5D4] px-3 py-0.5 font-mono text-xs font-extrabold text-[#92400E]">
+                          {lookupResult.booking_code}
+                        </span>
+                        <span className="rounded-full bg-[#E5F3E7] px-3 py-0.5 text-[11px] font-extrabold uppercase text-[#2F855A]">
+                          {lookupResult.status === "checked_in"
+                            ? "Sudah Check-In"
+                            : lookupResult.status === "confirmed"
+                            ? "Terkonfirmasi"
+                            : lookupResult.status === "pending_payment"
+                            ? "Menunggu DP"
+                            : lookupResult.status}
+                        </span>
+                      </div>
+                      <h2 className="font-display mt-2 text-2xl font-extrabold text-[#1F3A2B] sm:text-3xl">
+                        Meja Anda: {lookupResult.table_label}{" "}
+                        <span className="text-[#EE6C4D]">({lookupResult.table_code})</span>
+                      </h2>
+                      <p className="mt-1 text-xs font-semibold text-[#5C7265] sm:text-sm">
+                        Atas nama <strong>{lookupResult.customer_name}</strong> •{" "}
+                        {lookupResult.guest_count} Tamu • {lookupResult.branch_name}
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => copyReservationMapLink(lookupResult.booking_code)}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-[#B8DABF] bg-[#E5F3E7] px-3.5 py-2 text-xs font-extrabold text-[#1F3A2B] hover:bg-[#D5ECDA]"
+                    >
+                      <Copy className="h-3.5 w-3.5 text-[#477A52]" />
+                      {copiedMapLink ? "Link Peta Tersalin!" : "Salin Link Peta"}
+                    </button>
+                  </div>
+
+                  {/* Quick Wayfinding Info Pills */}
+                  <div className="mt-4 grid gap-3 sm:grid-cols-3">
+                    <div className="rounded-2xl border border-[#DCE7DD] bg-[#FDFCF6] p-3.5 text-xs">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-[#5C7265]">
+                        Zona / Lantai
+                      </p>
+                      <p className="mt-1 font-extrabold text-[#1F3A2B]">
+                        {lookupResult.floor}
+                      </p>
+                    </div>
+                    <div className="rounded-2xl border border-[#DCE7DD] bg-[#FDFCF6] p-3.5 text-xs">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-[#5C7265]">
+                        Jadwal Reservasi
+                      </p>
+                      <p className="tabular-nums mt-1 font-extrabold text-[#1F3A2B]">
+                        {formatTimeWib(lookupResult.start_time)} –{" "}
+                        {formatTimeWib(lookupResult.end_time)}
+                      </p>
+                    </div>
+                    <div className="rounded-2xl border border-[#DCE7DD] bg-[#FDFCF6] p-3.5 text-xs">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-[#5C7265]">
+                        Petunjuk Arah
+                      </p>
+                      <p className="mt-1 font-bold text-[#477A52]">
+                        Dari Pintu Masuk menuju zona {lookupResult.floor}, cari penanda MEJA ANDA ({lookupResult.table_code}).
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Interactive Guest Floor Plan Map */}
+                  <div className="mt-5">
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <p className="font-extrabold text-[#1F3A2B]">
+                        Denah Lokasi — {lookupResult.floor}
+                      </p>
+                      <span className="text-[11px] font-semibold text-[#5C7265]">
+                        Geser peta ke kanan/kiri di HP untuk melihat seluruh ruangan
+                      </span>
+                    </div>
+                    <FloorPlanCanvas
+                      tables={lookupResult.tables}
+                      landmarks={lookupResult.landmarks}
+                      floorName={lookupResult.floor}
+                      editable={false}
+                      zoom={0.85}
+                      guestHighlightTableId={lookupResult.table_id}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        ) : confirmed ? (
+          <div className="mx-auto max-w-4xl space-y-6">
+            <div className="rounded-3xl border-2 border-[#B8DABF] bg-white p-6 text-center shadow-lg sm:p-8">
+              <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-[#E5F3E7] text-[#2F855A]">
+                <CheckCircle2 className="h-9 w-9" />
+              </div>
+              <span className="mt-4 inline-block rounded-full bg-[#FEF5D4] px-3 py-1 text-xs font-extrabold text-[#B45309]">
+                Meja Ditahan 10 Menit Selama Pembayaran
+              </span>
+              <h1 className="font-display mt-2 text-3xl font-extrabold">
+                {confirmed.booking.booking_code}
+              </h1>
+              <p className="mt-2 text-sm text-[#5C7265]">
+                Atas nama <strong>{confirmed.booking.customer_name}</strong> untuk{" "}
+                <strong>{confirmed.booking.guest_count} orang</strong> di{" "}
+                <strong>{confirmed.booking.table_label}</strong> ({activeBranch?.name}).
+              </p>
+              <div className="mx-auto mt-5 max-w-md space-y-2 rounded-2xl bg-[#E5F3E7]/60 p-4 text-left text-xs">
+                <div className="flex justify-between">
+                  <span className="text-[#5C7265]">DP / Pembayaran</span>
+                  <span className="tabular-nums font-extrabold text-[#1F3A2B]">
+                    {formatRp(confirmed.booking.dp_amount)}
                   </span>
                 </div>
-              )}
-            </div>
-            <div className="mt-6 flex flex-wrap justify-center gap-3">
-              <Link
-                href="/"
-                className="rounded-xl bg-[#5D9668] px-5 py-2.5 text-xs font-bold text-white"
-              >
-                Kembali ke Beranda
-              </Link>
-              <button
-                onClick={() => setConfirmed(null)}
-                className="rounded-xl border border-[#DCE7DD] px-5 py-2.5 text-xs font-bold"
-              >
-                Buat Booking Lain
-              </button>
+                {confirmed.booking.preorder_summary ? (
+                  <div className="flex justify-between gap-4">
+                    <span className="text-[#5C7265]">Pre-Order Menu</span>
+                    <span className="text-right font-bold">
+                      {confirmed.booking.preorder_summary}
+                    </span>
+                  </div>
+                ) : (
+                  <div className="flex justify-between gap-4">
+                    <span className="text-[#5C7265]">Pilihan Menu</span>
+                    <span className="font-bold text-[#477A52]">
+                      Pesan di Tempat (via QR Meja)
+                    </span>
+                  </div>
+                )}
+                {confirmed.order && (
+                  <div className="flex justify-between border-t border-[#B8DABF] pt-2">
+                    <span className="text-[#5C7265]">Nomor Pre-Order Dapur</span>
+                    <span className="font-extrabold text-[#EE6C4D]">
+                      {confirmed.order.order_number}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* Embedded Interactive Table Map Right on Confirmation Screen */}
+              {(() => {
+                const bookedTable = tables.find(
+                  (t) => t.id === confirmed.booking.table_id
+                );
+                if (!bookedTable) return null;
+                return (
+                  <div className="mt-6 text-left">
+                    <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h2 className="font-display text-base font-extrabold text-[#1F3A2B]">
+                          Peta Lokasi Meja Anda: {bookedTable.label} ({bookedTable.code})
+                        </h2>
+                        <p className="text-xs text-[#5C7265]">
+                          Zona <strong>{bookedTable.floor}</strong> — simpan link peta ini agar mudah menemukan meja saat tiba di kafe.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          copyReservationMapLink(confirmed.booking.booking_code)
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-[#B8DABF] bg-[#E5F3E7] px-3 py-1.5 text-xs font-extrabold text-[#1F3A2B] hover:bg-[#D5ECDA]"
+                      >
+                        <Copy className="h-3.5 w-3.5 text-[#477A52]" />
+                        {copiedMapLink ? "Link Peta Tersalin!" : "Salin Link Peta Meja"}
+                      </button>
+                    </div>
+                    <FloorPlanCanvas
+                      tables={tables}
+                      landmarks={landmarks}
+                      floorName={bookedTable.floor}
+                      editable={false}
+                      zoom={0.85}
+                      guestHighlightTableId={bookedTable.id}
+                    />
+                  </div>
+                );
+              })()}
+
+              <div className="mt-6 flex flex-wrap justify-center gap-3">
+                <Link
+                  href="/"
+                  className="rounded-xl bg-[#5D9668] px-5 py-2.5 text-xs font-bold text-white"
+                >
+                  Kembali ke Beranda
+                </Link>
+                <button
+                  onClick={() => setConfirmed(null)}
+                  className="rounded-xl border border-[#DCE7DD] px-5 py-2.5 text-xs font-bold"
+                >
+                  Buat Booking Lain
+                </button>
+              </div>
             </div>
           </div>
         ) : (
-          <div className="grid gap-8 lg:grid-cols-12">
+          <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
             {/* LEFT COLUMN: 1. Choose Table + 2. Optional Interactive Pre-Order Menu Picker */}
-            <section className="space-y-8 lg:col-span-7">
+            <section className="min-w-0 space-y-8 lg:col-span-7">
               {/* Step 1: Branch & Table Grid */}
               <div>
                 <span className="inline-block rounded-full bg-[#E5F3E7] px-3 py-1 text-[11px] font-extrabold text-[#477A52]">
@@ -449,7 +796,7 @@ function PublicBookingContent() {
               </div>
 
               {/* Step 2: 2-Mode Choice — Pesan di Tempat vs Pre-Order Menu Sekarang */}
-              <div className="rounded-3xl border-2 border-[#B8DABF] bg-white p-5 shadow-2xs">
+              <div className="min-w-0 rounded-3xl border-2 border-[#B8DABF] bg-white p-4 shadow-2xs sm:p-5">
                 <span className="inline-block rounded-full bg-[#FEF5D4] px-3 py-1 text-[11px] font-extrabold text-[#92400E]">
                   Langkah 2 • Pilihan Pemesanan Menu
                 </span>
@@ -481,7 +828,13 @@ function PublicBookingContent() {
                       <QrCode className="h-4 w-4 text-[#5D9668]" />
                     </div>
                     <p className="mt-1 text-[11px] text-[#5C7265]">
-                      Kunci meja dulu (DP komitmen Rp100.000 memotong tagihan), lalu pilih menu via QR saat tiba.
+                      {bookingFeeAmount > 0
+                        ? `Kunci meja dulu (Booking Fee ${formatRp(bookingFeeAmount)}${
+                            bookingFeeMode === "deposit"
+                              ? " sebagai saldo deposit pemotong tagihan"
+                              : " biaya reservasi meja"
+                          }), lalu pesan menu via QR saat tiba.`
+                        : "Kunci meja gratis tanpa DP, lalu pesan menu via QR saat tiba di kafe."}
                     </p>
                   </button>
 
@@ -501,7 +854,7 @@ function PublicBookingContent() {
                       <UtensilsCrossed className="h-4 w-4 text-[#EE6C4D]" />
                     </div>
                     <p className="mt-1 text-[11px] text-[#5C7265]">
-                      Pilih langsung dari 109 menu Pendopo. Makanan dimasak pas jam kedatangan, bayar DP 50% / Lunas QRIS.
+                      Pilih langsung dari menu Pendopo. Total = Booking Fee {formatRp(bookingFeeAmount)} + pesanan menu (bisa Lunas 100% atau DP 50% menu).
                     </p>
                   </button>
                 </div>
@@ -520,7 +873,7 @@ function PublicBookingContent() {
                       />
                     </div>
 
-                    <div className="mt-2.5 flex gap-1.5 overflow-x-auto pb-1">
+                    <div className="mt-2.5 flex w-full max-w-full gap-1.5 overflow-x-auto pb-1">
                       {menuCategories.map((cat) => (
                         <button
                           key={cat}
@@ -540,7 +893,7 @@ function PublicBookingContent() {
                       ))}
                     </div>
 
-                    <div className="mt-3 grid max-h-80 gap-2.5 overflow-y-auto pr-1 sm:grid-cols-2">
+                    <div className="mt-3 grid max-h-80 grid-cols-1 gap-2.5 overflow-y-auto pr-1 sm:grid-cols-2">
                       {filteredMenu.map((item) => {
                         const qty =
                           preorderCart.find((c) => c.menu.id === item.id)
@@ -548,7 +901,7 @@ function PublicBookingContent() {
                         return (
                           <div
                             key={item.id}
-                            className={`flex items-center gap-2.5 rounded-xl border p-2.5 text-xs transition ${
+                            className={`flex min-w-0 items-center gap-2.5 rounded-xl border p-2.5 text-xs transition ${
                               qty > 0
                                 ? "border-[#EE6C4D] bg-[#FEF5D4]/60"
                                 : "border-[#DCE7DD] bg-[#FDFCF6]"
@@ -571,12 +924,12 @@ function PublicBookingContent() {
                               <button
                                 type="button"
                                 onClick={() => stepPreorder(item, 1)}
-                                className="rounded-lg bg-[#5D9668] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#477A52]"
+                                className="shrink-0 whitespace-nowrap rounded-lg bg-[#5D9668] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#477A52]"
                               >
                                 + Pilih
                               </button>
                             ) : (
-                              <div className="inline-flex items-center gap-1 rounded-lg border border-[#5D9668] bg-white p-0.5">
+                              <div className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#5D9668] bg-white p-0.5">
                                 <button
                                   type="button"
                                   aria-label="Kurangi jumlah"
@@ -610,7 +963,7 @@ function PublicBookingContent() {
             {/* RIGHT COLUMN: Sticky Reservation Summary & Checkout Form */}
             <form
               onSubmit={handleSubmit}
-              className="h-fit rounded-3xl border-2 border-[#B8DABF] bg-white p-6 shadow-sm lg:sticky lg:top-6 lg:col-span-5"
+              className="h-fit min-w-0 rounded-3xl border-2 border-[#B8DABF] bg-white p-4 shadow-sm sm:p-6 lg:sticky lg:top-6 lg:col-span-5"
             >
               <h2 className="font-display text-xl font-extrabold">
                 Detail Reservasi
@@ -618,27 +971,27 @@ function PublicBookingContent() {
 
               <div className="mt-4 space-y-3.5 text-xs">
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <label className="font-bold">
+                  <label className="block min-w-0 font-bold">
                     Tanggal
-                    <div className="mt-1 flex items-center gap-1.5 rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] px-2.5 py-2">
-                      <Calendar className="h-3.5 w-3.5 text-[#5D9668]" />
+                    <div className="mt-1 flex min-w-0 items-center gap-1.5 rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] px-2.5 py-2">
+                      <Calendar className="h-3.5 w-3.5 shrink-0 text-[#5D9668]" />
                       <input
                         required
                         type="date"
                         value={dateStr}
                         onChange={(e) => setDateStr(e.target.value)}
-                        className="w-full bg-transparent font-bold focus:outline-none"
+                        className="w-full min-w-0 bg-transparent font-bold focus:outline-none"
                       />
                     </div>
                   </label>
-                  <label className="font-bold">
+                  <label className="block min-w-0 font-bold">
                     Jam Kedatangan
-                    <div className="mt-1 flex items-center gap-1.5 rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] px-2.5 py-2">
-                      <Clock className="h-3.5 w-3.5 text-[#5D9668]" />
+                    <div className="mt-1 flex min-w-0 items-center gap-1.5 rounded-xl border border-[#DCE7DD] bg-[#FDFCF6] px-2.5 py-2">
+                      <Clock className="h-3.5 w-3.5 shrink-0 text-[#5D9668]" />
                       <select
                         value={timeStr}
                         onChange={(e) => setTimeStr(e.target.value)}
-                        className="w-full bg-transparent font-bold focus:outline-none"
+                        className="w-full min-w-0 bg-transparent font-bold focus:outline-none"
                       >
                         <option value="11:00">11:00 WIB</option>
                         <option value="14:00">14:00 WIB</option>
@@ -750,19 +1103,8 @@ function PublicBookingContent() {
                       <div className="mt-3 grid grid-cols-2 gap-1.5 border-t border-[#F5DF98] pt-2.5">
                         <button
                           type="button"
-                          onClick={() => setPaymentChoice("dp50")}
-                          className={`rounded-lg py-1.5 text-[11px] font-bold ${
-                            paymentChoice === "dp50"
-                              ? "bg-[#5D9668] text-white"
-                              : "bg-white text-[#5C7265]"
-                          }`}
-                        >
-                          Bayar DP 50%
-                        </button>
-                        <button
-                          type="button"
                           onClick={() => setPaymentChoice("full")}
-                          className={`rounded-lg py-1.5 text-[11px] font-bold ${
+                          className={`rounded-lg py-1.5 text-[11px] font-bold transition ${
                             paymentChoice === "full"
                               ? "bg-[#5D9668] text-white"
                               : "bg-white text-[#5C7265]"
@@ -770,11 +1112,90 @@ function PublicBookingContent() {
                         >
                           Bayar Lunas 100%
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => setPaymentChoice("dp50")}
+                          className={`rounded-lg py-1.5 text-[11px] font-bold transition ${
+                            paymentChoice === "dp50"
+                              ? "bg-[#5D9668] text-white"
+                              : "bg-white text-[#5C7265]"
+                          }`}
+                        >
+                          DP 50% Menu + Fee
+                        </button>
                       </div>
                     </>
                   )}
                 </div>
               )}
+
+              {/* Transparent Line-by-Line Payment Breakdown (Booking Fee + Pre-Order Menu + Tax) */}
+              <div className="mt-4 space-y-2 rounded-2xl border border-[#DCE7DD] bg-[#FDFCF6] p-3.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-[#5C7265]">
+                    Booking Fee Meja{" "}
+                    <span className="ml-1 rounded bg-[#E5F3E7] px-1.5 py-0.5 text-[10px] font-bold text-[#477A52]">
+                      {bookingFeeMode === "deposit" ? "Saldo Deposit" : "Biaya Meja"}
+                    </span>
+                  </span>
+                  <span className="tabular-nums font-bold text-[#1F3A2B]">
+                    {bookingFeeAmount === 0 ? "Gratis" : formatRp(bookingFeeAmount)}
+                  </span>
+                </div>
+
+                {orderOption === "preorder" && preorderCart.length > 0 && (
+                  <>
+                    <div className="flex items-center justify-between gap-2 text-[#5C7265]">
+                      <span>Subtotal Menu ({preorderItemCount} item)</span>
+                      <span className="tabular-nums font-semibold text-[#1F3A2B]">
+                        {formatRp(preorderSubtotal)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-[#5C7265]">
+                      <span>Service Charge ({(svcBps / 100).toFixed(0)}%)</span>
+                      <span className="tabular-nums">
+                        {estService === 0 ? "Ditanggung Kafe" : formatRp(estService)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-[#5C7265]">
+                      <span>PBJT ({(pbjtBps / 100).toFixed(0)}%)</span>
+                      <span className="tabular-nums">
+                        {estPbjt === 0 ? "Ditanggung Kafe" : formatRp(estPbjt)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 border-t border-dashed border-[#DCE7DD] pt-2 text-[11px] font-semibold text-[#5C7265]">
+                      <span>Total Reservasi + Menu</span>
+                      <span className="tabular-nums font-bold text-[#1F3A2B]">
+                        {formatRp(totalCombinedOrder)}
+                      </span>
+                    </div>
+                  </>
+                )}
+
+                <div className="flex items-center justify-between gap-2 border-t border-[#DCE7DD] pt-2.5 text-sm font-extrabold text-[#1F3A2B]">
+                  <span>Dibayar Sekarang</span>
+                  <span className="tabular-nums text-[#EE6C4D]">
+                    {formatRp(payableNow)}
+                  </span>
+                </div>
+
+                {remainingMenuAtCashier > 0 && (
+                  <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-[#92400E]">
+                    <span>Sisa 50% Menu (Bayar di Kasir)</span>
+                    <span className="tabular-nums font-bold">
+                      {formatRp(remainingMenuAtCashier)}
+                    </span>
+                  </div>
+                )}
+
+                {bookingFeeAmount > 0 && (
+                  <p className="pt-0.5 text-[10px] leading-relaxed text-[#5C7265]">
+                    {bookingFeeMode === "deposit"
+                      ? `Booking Fee ${formatRp(bookingFeeAmount)} tercatat sebagai saldo deposit meja yang memotong tagihan pesanan di kafe saat check-in.`
+                      : `Booking Fee ${formatRp(bookingFeeAmount)} merupakan biaya reservasi meja terpisah dari harga makanan/minuman.`}
+                  </p>
+                )}
+              </div>
 
               <div className="mt-4 flex items-start gap-2 rounded-xl bg-[#E5F3E7] p-3 text-[11px] font-medium text-[#1F3A2B]">
                 <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#477A52]" />
@@ -797,7 +1218,9 @@ function PublicBookingContent() {
                   ? "Memproses Reservasi..."
                   : orderOption === "preorder"
                   ? `Booking & Bayar QRIS (${formatRp(payableNow)})`
-                  : `Konfirmasi Booking Meja (DP ${formatRp(payableNow)})`}
+                  : bookingFeeAmount > 0
+                  ? `Konfirmasi Booking Meja (Fee ${formatRp(payableNow)})`
+                  : "Konfirmasi Booking Meja (Gratis)"}
               </button>
             </form>
           </div>

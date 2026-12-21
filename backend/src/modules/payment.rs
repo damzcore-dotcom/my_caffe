@@ -10,7 +10,10 @@ use sha2::Sha256;
 use uuid::Uuid;
 
 use crate::error::{AppError, AppResult};
-use crate::models::{MerchantTier, Payment, PaymentMethod, PaymentStatus, RoleCode, WsEvent};
+use crate::models::{
+    BookingStatus, MerchantTier, OrderType, Payment, PaymentMethod, PaymentStatus, RoleCode,
+    WsEvent,
+};
 use crate::modules::auth::{
     constant_time_eq, ensure_roles, ensure_tenant_access, Claims, OptionalClaims,
 };
@@ -23,6 +26,8 @@ pub struct CreateQrisPaymentRequest {
     pub order_id: Uuid,
     pub provider: Option<String>,
     pub apply_dp_credit: Option<bool>,
+    /// For booking_preorder orders: "full" (Booking Fee + 100% Menu) | "dp50" (Booking Fee + 50% Menu)
+    pub payment_plan: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -151,7 +156,33 @@ pub async fn create_qris_payment(
         }
     }
 
-    let payable = (cur_order_total - dp_applied).max(0);
+    // For online BookingPreorder orders (linked to a booking_id), include server-configured Booking Fee + chosen payment plan ("full" or "dp50")
+    let mut ref_prefix = "QRIS".to_string();
+    let payable = if store.orders[order_idx].order_type == OrderType::BookingPreorder
+        && store.orders[order_idx].booking_id.is_some()
+    {
+        let booking_fee = store.orders[order_idx]
+            .booking_id
+            .and_then(|bid| store.bookings.iter().find(|b| b.id == bid))
+            .map(|b| b.booking_fee_amount.max(0))
+            .unwrap_or(0);
+        let plan = payload
+            .payment_plan
+            .as_deref()
+            .unwrap_or("full")
+            .trim()
+            .to_lowercase();
+        if plan == "dp50" {
+            ref_prefix = "QRIS-BDP50".to_string();
+            let menu_dp = (cur_order_total + 1) / 2;
+            booking_fee.saturating_add(menu_dp).max(0)
+        } else {
+            ref_prefix = "QRIS-BFULL".to_string();
+            booking_fee.saturating_add(cur_order_total).max(0)
+        }
+    } else {
+        (cur_order_total - dp_applied).max(0)
+    };
 
     // Only apply DP immediately when payable == 0 (settled instantly via DP without pending QRIS)
     if payable == 0 && dp_applied > 0 {
@@ -181,7 +212,12 @@ pub async fn create_qris_payment(
         .unwrap_or(MerchantTier::Micro);
 
     let mdr_fee = compute_qris_mdr(&tier, payable);
-    let external_ref = format!("QRIS-{}-{}", order.order_number, &Uuid::new_v4().to_string()[..8]);
+    let external_ref = format!(
+        "{}-{}-{}",
+        ref_prefix,
+        order.order_number,
+        &Uuid::new_v4().to_string()[..8]
+    );
     let provider = payload.provider.unwrap_or_else(|| "midtrans".to_string());
 
     // EMVCo-style dynamic QRIS payload string
@@ -473,6 +509,7 @@ pub async fn handle_payment_webhook(
                 .and_then(|o| o.table_session_id);
 
             let has_snapshot = !payment.settled_order_ids.is_empty();
+            let mut remaining_dp = payment.dp_credit_applied;
             for ord in store.orders.iter_mut() {
                 let is_target = if has_snapshot {
                     payment.settled_order_ids.contains(&ord.id)
@@ -484,6 +521,15 @@ pub async fn handle_payment_webhook(
                     && ord.status != crate::models::OrderStatus::Refunded
                     && ord.payment_status != PaymentStatus::Paid
                 {
+                    let ord_dp_share = remaining_dp.min(ord.grand_total).max(0);
+                    remaining_dp -= ord_dp_share;
+                    if ord_dp_share > 0 {
+                        ord.discount_amount += ord_dp_share;
+                        ord.grand_total = (ord.grand_total - ord_dp_share).max(0);
+                        if ord.promo_code.is_none() {
+                            ord.promo_code = Some("DP-BOOKING".into());
+                        }
+                    }
                     ord.payment_status = PaymentStatus::Paid;
                     ord.updated_at = now;
                 }
@@ -496,25 +542,70 @@ pub async fn handle_payment_webhook(
                     }
                 }
             }
-        } else if let Some(order) = store.orders.iter_mut().find(|o| o.id == payment.order_id) {
-            let sess_id = order.table_session_id;
-            if payment.dp_credit_applied > 0 {
-                order.discount_amount += payment.dp_credit_applied;
-                order.grand_total = (order.grand_total - payment.dp_credit_applied).max(0);
-                if order.promo_code.is_none() {
-                    order.promo_code = Some("DP-RESERVASI".into());
+        } else if let Some(order_pos) = store.orders.iter().position(|o| o.id == payment.order_id) {
+            let sess_id = store.orders[order_pos].table_session_id;
+            let booking_id = store.orders[order_pos].booking_id;
+
+            if payment.external_ref.starts_with("QRIS-BDP50-") {
+                // Booking Fee + 50% Pre-Order Menu paid online: confirm booking & record remaining 50% menu balance for cashier
+                let booking_fee = booking_id
+                    .and_then(|bid| store.bookings.iter().find(|b| b.id == bid))
+                    .map(|b| b.booking_fee_amount.max(0))
+                    .unwrap_or(0);
+                let menu_dp_paid = (payment.amount - booking_fee)
+                    .clamp(0, store.orders[order_pos].grand_total);
+                let remaining = (store.orders[order_pos].grand_total - menu_dp_paid).max(0);
+                store.orders[order_pos].discount_amount += menu_dp_paid;
+                store.orders[order_pos].grand_total = remaining;
+                if store.orders[order_pos].promo_code.is_none() {
+                    store.orders[order_pos].promo_code = Some("DP-50%-PREORDER".into());
                 }
-            }
-            order.payment_status = PaymentStatus::Paid;
-            order.updated_at = now;
-            if payment.dp_credit_applied > 0 {
-                if let Some(sid) = sess_id {
-                    if let Some(sess) = store
-                        .table_sessions
-                        .iter_mut()
-                        .find(|s| s.id == sid && s.status == "active")
-                    {
-                        sess.dp_credit = (sess.dp_credit - payment.dp_credit_applied).max(0);
+                store.orders[order_pos].payment_status = if remaining == 0 {
+                    PaymentStatus::Paid
+                } else {
+                    PaymentStatus::Pending
+                };
+                store.orders[order_pos].updated_at = now;
+                if let Some(bid) = booking_id {
+                    if let Some(bk) = store.bookings.iter_mut().find(|b| b.id == bid) {
+                        bk.dp_paid = true;
+                        bk.hold_expires_at = None;
+                        if bk.status == BookingStatus::PendingPayment {
+                            bk.status = BookingStatus::Confirmed;
+                        }
+                    }
+                }
+            } else {
+                if payment.dp_credit_applied > 0 {
+                    store.orders[order_pos].discount_amount += payment.dp_credit_applied;
+                    store.orders[order_pos].grand_total =
+                        (store.orders[order_pos].grand_total - payment.dp_credit_applied).max(0);
+                    if store.orders[order_pos].promo_code.is_none() {
+                        store.orders[order_pos].promo_code = Some("DP-RESERVASI".into());
+                    }
+                }
+                store.orders[order_pos].payment_status = PaymentStatus::Paid;
+                store.orders[order_pos].updated_at = now;
+                if payment.external_ref.starts_with("QRIS-BFULL-") {
+                    if let Some(bid) = booking_id {
+                        if let Some(bk) = store.bookings.iter_mut().find(|b| b.id == bid) {
+                            bk.dp_paid = true;
+                            bk.hold_expires_at = None;
+                            if bk.status == BookingStatus::PendingPayment {
+                                bk.status = BookingStatus::Confirmed;
+                            }
+                        }
+                    }
+                }
+                if payment.dp_credit_applied > 0 {
+                    if let Some(sid) = sess_id {
+                        if let Some(sess) = store
+                            .table_sessions
+                            .iter_mut()
+                            .find(|s| s.id == sid && s.status == "active")
+                        {
+                            sess.dp_credit = (sess.dp_credit - payment.dp_credit_applied).max(0);
+                        }
                     }
                 }
             }
